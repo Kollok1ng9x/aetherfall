@@ -73,10 +73,20 @@ from aetherfall.core.savegame import (
     require_floor,
     require_in_bounds,
     rooms_from_data,
+    shrine_from_dict,
+    shrine_to_dict,
     trap_from_dict,
     trap_to_dict,
 )
 from aetherfall.core.seeds import random_seed, resolve_seed
+from aetherfall.core.shrines import (
+    Shrine,
+    ShrineSettings,
+    place_shrine,
+    shrine_at,
+    shrine_settings_from_template,
+    use_shrine,
+)
 from aetherfall.core.status import (
     StatusEffect,
     apply_status,
@@ -102,6 +112,7 @@ from aetherfall.sprites import (
     draw_fighter,
     draw_item,
     draw_minimap,
+    draw_shrine,
     draw_stairs,
     draw_tile,
     draw_trap,
@@ -181,6 +192,18 @@ def load_enemy_templates() -> dict:
             "ranged_range": 5,
             "ranged_attack": 5,
             "status_on_hit": "poison",
+        },
+        "frost_wraith": {
+            "name": "Frost Wraith",
+            "hp": 18,
+            "attack": 6,
+            "defense": 1,
+            "speed": 9,
+            "tier": 3,
+            "color": [165, 225, 255],
+            "ranged_range": 5,
+            "ranged_attack": 5,
+            "status_on_hit": "frozen",
         },
         "aether_warden": {
             "name": "Aether Warden",
@@ -346,6 +369,30 @@ def load_trap_templates() -> dict:
     }
 
 
+def load_shrine_templates() -> dict:
+    """Load shrine definitions from data/shrines.json (with a fallback)."""
+    templates = _load_data("shrines.json")
+    if templates is not None:
+        return templates
+    return {
+        "healing_shrine": {
+            "name": "Healing Shrine",
+            "heal_fraction": 0.4,
+            "min_level": 2,
+            "chance": 0.5,
+            "glyph": "&",
+            "color": [95, 235, 170],
+        },
+    }
+
+
+def load_shrine_settings() -> ShrineSettings:
+    """Healing-shrine tuning from data/shrines.json (defaults if absent)."""
+    return shrine_settings_from_template(
+        "healing_shrine", load_shrine_templates().get("healing_shrine")
+    )
+
+
 def load_elite_settings() -> EliteSettings:
     """Elite modifiers from data/elites.json (defaults if absent)."""
     templates = _load_data("elites.json")
@@ -419,6 +466,9 @@ class Game:
         self.choosing_difficulty = choosing_difficulty
         self.entering_seed = False
         self.seed_entry = ""
+        # Free-action overlay ("inventory" / "help" / None); transient
+        # UI, never saved, and opening/closing never spends a turn.
+        self.overlay: str | None = None
         self.level = 1
         self.player = Fighter(
             name="Hero",
@@ -444,6 +494,7 @@ class Game:
         self.items: list[Item] = []
         self.traps: list[Trap] = []
         self.doors: list[LockedDoor] = []
+        self.shrines: list[Shrine] = []
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
         self.explored: set[tuple[int, int]] = set()
@@ -506,6 +557,277 @@ class Game:
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
 
+    # -- inventory / help overlays (free actions) ------------------------
+
+    def toggle_overlay(self, name: str) -> str | None:
+        """Open ``name`` ("inventory"/"help"), switch to it, or close it.
+
+        A free action like the palette/large-text toggles: it never
+        spends a turn, ticks a status, or wastes a stunned/frozen
+        recovery, on the difficulty menu or in game.
+        """
+        self.overlay = None if self.overlay == name else name
+        return self.overlay
+
+    def close_overlay(self) -> bool:
+        """Close any open overlay; True if one was open. Free action."""
+        was_open = self.overlay is not None
+        self.overlay = None
+        return was_open
+
+    def overlay_lines(self) -> list[str]:
+        """Text for the open overlay, or [] when none is open."""
+        if self.overlay == "inventory":
+            return self.inventory_lines()
+        if self.overlay == "help":
+            return self.help_lines()
+        return []
+
+    def _overlay_footer(self, action: str) -> str:
+        keys = [self._key_text(action), "Esc"]
+        cancel = self._key_text("cancel")
+        if cancel not in keys:
+            keys.append(cancel)
+        return (
+            f"{' or '.join(keys)} closes; other keys wait "
+            "until it is closed."
+        )
+
+    @staticmethod
+    def _status_detail(template: dict) -> str:
+        """Short rules text for a status definition, from its fields."""
+        duration = template.get("duration", 0)
+        if template.get("skips_turn"):
+            word = "action" if duration == 1 else "actions"
+            detail = f"skips {duration} {word}"
+            if template.get("breaks_on_damage"):
+                detail += "; damage shatters it"
+            return detail
+        if template.get("healing_per_turn"):
+            return (
+                f"+{template['healing_per_turn']} HP/turn "
+                f"for {duration} turns"
+            )
+        if template.get("damage_per_turn"):
+            return (
+                f"{template['damage_per_turn']} damage/turn "
+                f"for {duration} turns"
+            )
+        return f"lasts {duration} turns"
+
+    def _item_description(
+        self, template: dict, status_templates: dict
+    ) -> str:
+        """What a carried item does, built from its data-file fields."""
+
+        def status_name(key: str) -> str:
+            return str(status_templates.get(key, {}).get("name", key))
+
+        def status_detail(key: str) -> str:
+            return self._status_detail(status_templates.get(key, {}))
+
+        kind = template.get("kind", "")
+        if kind == "potion":
+            effects = []
+            if template.get("heal", 0) >= 999:
+                effects.append("heal to full")
+            elif template.get("heal", 0) > 0:
+                effects.append(f"heal {template['heal']} HP")
+            if template.get("cures_status"):
+                effects.append(
+                    f"cure {status_name(template['cures_status']).lower()}"
+                )
+            if template.get("grants_status"):
+                granted = template["grants_status"]
+                effects.append(
+                    f"gain {status_name(granted)} ({status_detail(granted)})"
+                )
+            action = (
+                "regen"
+                if template.get("grants_status") == "regeneration"
+                else "heal"
+            )
+            return f"{self._key_text(action)} drink: {', '.join(effects)}."
+        if kind == "weapon":
+            text = (
+                f"{self._key_text('shoot')} shoot / "
+                f"{self._key_text('target')} target: "
+                f"{template.get('damage', 0)} damage, "
+                f"range {template.get('range', 0)}"
+            )
+            if template.get("status_on_hit"):
+                text += (
+                    f", inflicts "
+                    f"{status_name(template['status_on_hit']).lower()}"
+                )
+            return text + "; uses arrows."
+        if kind == "ammo":
+            return "bow ammunition; each shot uses 1."
+        if kind == "bomb":
+            status_key = template.get("status_on_hit", "")
+            action = "frost" if status_key == "frozen" else "stun"
+            return (
+                f"{self._key_text(action)} throw / "
+                f"{self._key_text('target')} target: "
+                f"range {template.get('range', 0)}, inflicts "
+                f"{status_name(status_key)} ({status_detail(status_key)})."
+            )
+        if kind == "armor":
+            return (
+                f"+{template.get('defense_bonus', 0)} defense when "
+                "equipped (walk over better armor to equip)."
+            )
+        if kind == "melee_weapon":
+            return (
+                f"+{template.get('attack_bonus', 0)} melee attack when "
+                "equipped (walk over a better weapon to equip)."
+            )
+        if kind == "scroll" and template.get("effect") == "blink":
+            return (
+                f"{self._key_text('blink')} read: teleport to a random "
+                "visible safe tile (costs a turn)."
+            )
+        if kind == "key":
+            return "walk into a locked door to unlock it (key is spent)."
+        return "carried item."
+
+    def inventory_lines(self) -> list[str]:
+        """Inventory overlay text: carried items, equipment, statuses.
+
+        Kept as data (like ``hud_lines``) so tests can assert the
+        wording headlessly. Item effects are built from
+        ``data/items.json`` / ``data/status_effects.json`` fields and
+        the active keybindings, so data or remap changes show here
+        without code changes. Zero counts are not carried and are
+        omitted; unknown keys (e.g. from a hand-edited save) still
+        list instead of crashing.
+        """
+        templates = load_item_templates()
+        status_templates = load_status_templates()
+        lines = ["Inventory — inspecting is free (no turn spent)"]
+        carried = [
+            key for key in templates if self.inventory.get(key, 0) > 0
+        ]
+        carried += sorted(
+            key
+            for key, count in self.inventory.items()
+            if count > 0 and key not in templates
+        )
+        if not carried:
+            lines.append("You carry nothing.")
+        for key in carried:
+            template = templates.get(key, {"name": key})
+            lines.append(
+                f"{template.get('name', key)} x{self.inventory[key]} — "
+                f"{self._item_description(template, status_templates)}"
+            )
+        lines.append(
+            f"Equipped: {self.armor_text()}; {self.weapon_text()} "
+            "(melee only)."
+        )
+        entries = [
+            (
+                f"{status.name} ({status.turns_remaining} "
+                f"{'turn' if status.turns_remaining == 1 else 'turns'} left)"
+            )
+            for status in self.player.statuses
+        ]
+        if self.player.stun_immunity > 0:
+            entries.append("Steadied (next stun/freeze will not take hold)")
+        if not entries:
+            lines.append("Active statuses: none.")
+        else:
+            for index in range(0, len(entries), 2):
+                prefix = "Active statuses: " if index == 0 else "  "
+                lines.append(prefix + "; ".join(entries[index:index + 2]))
+        lines.append(self._overlay_footer("inventory"))
+        return lines
+
+    def help_lines(self) -> list[str]:
+        """Help overlay text: active controls plus the core rules.
+
+        Key labels come from the active bindings, so remaps are what
+        the overlay advertises; the fixed difficulty-menu keys are
+        named too, since they take precedence at run start.
+        """
+        shrine = load_shrine_settings()
+        shrine_percent = round(shrine.heal_fraction * 100)
+        return [
+            "Help — controls and rules (free to read)",
+            (
+                f"Move {move_keys_text(self.keybindings)}: bump an enemy "
+                f"to attack. Wait: {self._key_text('wait')}."
+            ),
+            (
+                f"Target {self._key_text('target')}; shoot "
+                f"{self._key_text('shoot')}; stun bomb "
+                f"{self._key_text('stun')}; frost bomb "
+                f"{self._key_text('frost')}."
+            ),
+            (
+                f"Heal {self._key_text('heal')}; regeneration "
+                f"{self._key_text('regen')}; blink scroll "
+                f"{self._key_text('blink')}; descend "
+                f"{self._key_text('descend', limit=1)}."
+            ),
+            (
+                f"Inventory {self._key_text('inventory')}; help "
+                f"{self._key_text('help')}; palette "
+                f"{self._key_text('palette')}; large text "
+                f"{self._key_text('large_text')}."
+            ),
+            (
+                f"Cancel {self._key_text('cancel')}; save "
+                f"{self._key_text('save')}; load "
+                f"{self._key_text('load')}; restart "
+                f"{self._key_text('restart')}."
+            ),
+            (
+                "Menu keys are fixed: 1/2/3 difficulty, S seed, "
+                "C palette, T large text, I inventory, F1 help."
+            ),
+            "Goal: find the stairs (>) and descend as deep as you can.",
+            (
+                "Every 5th level the Aether Warden's ward seals the "
+                "stairs until it falls."
+            ),
+            (
+                "Locked doors guard optional loot: a brass key opens "
+                "one, but the stairs never need it."
+            ),
+            (
+                "Traps hide until you step beside one; revealed traps "
+                "still spring — walk around them."
+            ),
+            (
+                f"Shrines ({shrine.glyph}) heal {shrine_percent}% max HP "
+                "once: step on one while hurt."
+            ),
+            "At full HP it stays ready; spent shrines are ordinary floor.",
+            (
+                "Poison ticks each turn; regeneration heals first. "
+                "Health potions cure poison."
+            ),
+            (
+                "Stun/frozen skip actions; any damage shatters frozen. "
+                "Recovering steadies you"
+            ),
+            "against the next stun or freeze, so neither can lock you out.",
+            (
+                "Ranged enemies aim for a turn first — break line of "
+                "sight, close in, or shoot first."
+            ),
+            (
+                "Star-marked elites (level 3+) are tougher and always "
+                "drop a health potion."
+            ),
+            (
+                "Free actions: targeting/cancel, palette, large text, "
+                "inventory, and help."
+            ),
+            self._overlay_footer("help"),
+        ]
+
     def _opening_log(self) -> list[str]:
         lines = [
             (
@@ -542,10 +864,22 @@ class Game:
                     f"{self._key_text('large_text')} toggles large text."
                 ),
                 (
+                    f"Press {self._key_text('inventory')} to inspect "
+                    f"your inventory and {self._key_text('help')} for "
+                    "help; both are free. Frost wraiths freeze with "
+                    "telegraphed shots — break their line of sight!"
+                ),
+                (
                     "From level 2, a locked door guards loot: find the "
                     "brass key on the floor and walk into the door to "
                     "unlock it. Frost bombs freeze enemies, but any "
                     "damage shatters the ice."
+                ),
+                (
+                    "From level 2, some floors hold a Healing Shrine "
+                    "(&): step onto it while hurt to restore "
+                    f"{round(load_shrine_settings().heal_fraction * 100)}% "
+                    "of max HP once. At full HP it stays ready."
                 ),
             ]
         )
@@ -564,6 +898,7 @@ class Game:
         self.choosing_difficulty = False
         self.entering_seed = False
         self.seed_entry = ""
+        self.overlay = None
         self._new_record_note = ""
         self.level = 1
         self.turn_count = 0
@@ -629,6 +964,7 @@ class Game:
             + ("on" if self.large_text else "off")
             + " (T toggles; --large-text also works)"
         )
+        lines.append("I inventory. F1 help. (Free; Esc closes.)")
         if self.entering_seed:
             lines.append(
                 f"Enter seed: {self.seed_entry}_ "
@@ -670,6 +1006,7 @@ class Game:
             "items": [item_to_dict(item) for item in self.items],
             "traps": [trap_to_dict(trap) for trap in self.traps],
             "doors": [door_to_dict(door) for door in self.doors],
+            "shrines": [shrine_to_dict(shrine) for shrine in self.shrines],
             "inventory": dict(self.inventory),
             "explored": sorted(list(position) for position in self.explored),
             "log": list(self.log[-50:]),
@@ -719,6 +1056,7 @@ class Game:
         game.choosing_difficulty = False
         game.entering_seed = False
         game.seed_entry = ""
+        game.overlay = None
         game.seed_message = None
         # Records are front-end state; handle_key reattaches the
         # records file after a load, like keybindings and sounds.
@@ -828,6 +1166,32 @@ class Game:
             if door.position in door_positions or door.position == game.stairs:
                 raise SaveError("Save has a door on an impossible tile.")
             door_positions.add(door.position)
+        # Shrines are an additive field: older saves load with none.
+        # A shrine can share its tile with the hero, an enemy, or a
+        # dropped item (all reachable in play), but never with the
+        # stairs, a trap, a door/alcove, or another shrine — placement
+        # guarantees those exclusions, so overlap means a corrupt save.
+        shrines_data = data.get("shrines", [])
+        if not isinstance(shrines_data, list):
+            raise SaveError("Save field 'shrines' must be a list.")
+        game.shrines = [
+            shrine_from_dict(entry, f"shrines[{index}]")
+            for index, entry in enumerate(shrines_data)
+        ]
+        shrine_positions = set()
+        door_tiles = door_positions | {door.alcove for door in game.doors}
+        for index, shrine in enumerate(game.shrines):
+            require_floor(
+                game.grid, shrine.position, f"shrines[{index}].position"
+            )
+            if (
+                shrine.position == game.stairs
+                or shrine.position in trap_positions
+                or shrine.position in door_tiles
+                or shrine.position in shrine_positions
+            ):
+                raise SaveError("Save has a shrine on an impossible tile.")
+            shrine_positions.add(shrine.position)
         inventory = data.get("inventory")
         if not isinstance(inventory, dict) or not all(
             isinstance(key, str)
@@ -948,6 +1312,11 @@ class Game:
                     item_from_template(loot_key, templates[loot_key], door.alcove)
                 )
         self.traps = self._spawn_traps()
+        # Healing shrine (level 2+, some floors): placed last with
+        # its own RNG stream (level seed + 6) on a tile nothing else
+        # claimed, so it never changes a seed's layout or spawns.
+        shrine = self._spawn_shrine()
+        self.shrines = [shrine] if shrine is not None else []
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
@@ -1339,6 +1708,62 @@ class Game:
         if not trap.damage and not trap.status_key:
             self.log.append(f"You step on a {trap.name}! It clicks, spent.")
 
+    def _spawn_shrine(self) -> Shrine | None:
+        """Place this floor's healing shrine, if the floor has one.
+
+        Shrines spawn after traps with their own floor-seeded RNG
+        stream (level seed + 6; enemies +1, items +2, traps +3,
+        elites +4, doors +5), on a tile nothing else claimed, so
+        adding shrines never changes a seed's layout, spawns, items,
+        traps, doors, or elites. The shrine avoids the spawn room,
+        stairs, hero/enemy/item/trap tiles, and the locked-door
+        tile and alcove, so it is always reachable without a key;
+        on boss floors it also avoids the stairs/boss room. See
+        core/shrines.py for the full rules.
+        """
+        occupied = {self.player.position, self.stairs}
+        occupied.update(enemy.position for enemy in self.enemies)
+        occupied.update(item.position for item in self.items)
+        occupied.update(trap.position for trap in self.traps)
+        occupied.update(door.position for door in self.doors)
+        occupied.update(door.alcove for door in self.doors)
+        return place_shrine(
+            self.grid,
+            self.rooms,
+            load_shrine_settings(),
+            seed=self._level_seed() + 6,
+            level=self.level,
+            occupied=occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
+    def _step_on_shrine(self, shrine: Shrine) -> None:
+        """Use (or decline) a shrine the hero just stepped onto.
+
+        Hurt: heal once and spend the shrine; the move that stepped
+        here is the turn, so enemies still act afterwards. Full HP:
+        the shrine stays ready and the log says so — leave and step
+        back on when hurt. Spent: ordinary floor, quiet log, and no
+        cost beyond the normal move. Healing cures no status.
+        """
+        if not self.player.is_alive:
+            return
+        if shrine.spent:
+            self.log.append(f"The {shrine.name} is spent and quiet.")
+            return
+        healed = use_shrine(shrine, self.player)
+        if healed > 0:
+            self.log.append(
+                f"You step onto the {shrine.name} and its light "
+                f"restores {healed} HP. The shrine goes quiet."
+            )
+            self._play("regen")
+        else:
+            self.log.append(
+                f"The {shrine.name} glows, but you are already at "
+                "full health. It stays ready — step onto it when hurt."
+            )
+
     # -- player actions --------------------------------------------------
 
     def potion_count(self) -> int:
@@ -1396,10 +1821,11 @@ class Game:
 
         Costs the scroll and a turn only on success. The destination
         is a uniformly chosen visible floor tile that is never a wall,
-        the stairs, a living enemy, a trap, or a floor item (see
-        core/blink.py), so blinking never springs a trap or silently
-        picks up equipment; landing beside one is possible and trap
-        spotting applies as usual. Field of view is recomputed at the
+        the stairs, a living enemy, a trap, a floor item, or a
+        healing shrine (see core/blink.py), so blinking never springs
+        a trap, silently picks up equipment, or spends a shrine by
+        accident; landing beside one is possible and trap spotting
+        applies as usual. Field of view is recomputed at the
         new tile before enemies act. With nowhere legal to blink to,
         the scroll fizzles and neither scroll nor turn is spent
         (like a failed shot). While stunned, the attempt is the lost
@@ -1431,6 +1857,7 @@ class Game:
                 if door.locked
                 for tile in (door.position, door.alcove)
             ],
+            shrine_positions=[shrine.position for shrine in self.shrines],
             rng=rng
             if rng is not None
             else random.Random(
@@ -1492,8 +1919,9 @@ class Game:
         frozen hero, the ice breaking frees them to act this turn
         instead (statuses already ticked, so the turn finish does
         not tick again). Free actions (targeting cancel, save/load,
-        restart, palette/large-text toggles) never call this, so
-        they cannot waste the recovery. Returns True when the lost
+        restart, palette/large-text toggles, inventory/help
+        overlays) never call this, so they cannot waste the
+        recovery. Returns True when the lost
         action was resolved.
         """
         skip = self._skip_status(self.player)
@@ -1512,11 +1940,22 @@ class Game:
             return False
         consume_stun(self.player)
         adjective = "stunned" if skip.key == "stun" else skip.name.lower()
-        self.log.append(
-            f"You are {adjective} and lose your turn! "
-            "You steady yourself; the next stun or freeze will not "
-            "take hold."
-        )
+        remaining = self._skip_status(self.player)
+        if remaining is not None:
+            # Frozen with a turn still to lose: immunity is only
+            # granted once the last skipped action is spent.
+            word = "turn" if remaining.turns_remaining == 1 else "turns"
+            self.log.append(
+                f"You are {adjective} and lose your turn! "
+                f"{remaining.turns_remaining} {word} of "
+                f"{remaining.name.lower()} remain."
+            )
+        else:
+            self.log.append(
+                f"You are {adjective} and lose your turn! "
+                "You steady yourself; the next stun or freeze will not "
+                "take hold."
+            )
         self._play("stun")
         self._enemy_turns()
         return True
@@ -1869,6 +2308,11 @@ class Game:
             trap = trap_at(self.traps, target)
             if trap is not None:
                 self._trigger_trap(trap)
+            shrine = shrine_at(self.shrines, target)
+            if shrine is not None:
+                # Stepping onto a shrine uses it if hurt (see
+                # _step_on_shrine); the move is the turn either way.
+                self._step_on_shrine(shrine)
         else:
             return  # Bumped into a wall: no turn is spent.
         if not self.player.is_alive:
@@ -2105,8 +2549,9 @@ class Game:
         (the boss room) rather than tracking the boss through walls.
         Revealed traps are marked once their tile is explored (live
         and spent traps are distinguished), as are explored doors
-        (locked vs opened); hidden traps, enemies, and items are
-        never marked.
+        (locked vs opened) and explored healing shrines (ready vs
+        spent); hidden traps, unexplored shrines, enemies, and items
+        are never marked.
         """
         boss = self.living_boss()
         boss_marker = None
@@ -2129,6 +2574,11 @@ class Game:
                 (door.position, door.locked)
                 for door in self.doors
                 if door.position in self.explored
+            ),
+            "shrines": sorted(
+                (shrine.position, shrine.spent)
+                for shrine in self.shrines
+                if shrine.position in self.explored
             ),
         }
 
@@ -2156,7 +2606,10 @@ class Game:
                 f"shatters the ice, {self._key_text('wait')} recovers"
             )
         if poison is not None:
-            effects.append(f"POISONED ({poison.turns_remaining} turns, Q cures)")
+            effects.append(
+                f"POISONED ({poison.turns_remaining} turns, "
+                f"{self._key_text('heal')} cures)"
+            )
         if regeneration is not None:
             effects.append(
                 f"REGENERATING (+{regeneration.healing_per_turn} HP/turn, "
@@ -2164,6 +2617,20 @@ class Game:
             )
         if self.player.stun_immunity > 0 and stun is None and frozen is None:
             effects.append("STEADIED (next stun/freeze will not take hold)")
+        # An explored shrine is named in the HUD (ready vs spent) so
+        # its state is never color/glyph alone; an unexplored shrine
+        # is never hinted at.
+        explored_shrines = [
+            shrine for shrine in self.shrines
+            if shrine.position in self.explored
+        ]
+        if explored_shrines:
+            ready = next(
+                (s for s in explored_shrines if not s.spent), None
+            )
+            shown = ready if ready is not None else explored_shrines[0]
+            state = "READY" if ready is not None else "SPENT"
+            effects.append(f"SHRINE {shown.glyph} {state}")
         effects_text = (
             self.run_summary()
             if not self.player.is_alive
@@ -2210,7 +2677,9 @@ class Game:
                     f"{self._key_text('save')} save  "
                     f"{self._key_text('load')} load  "
                     f"{self._key_text('restart')} restart  "
-                    f"{self._key_text('cancel')} cancel"
+                    f"{self._key_text('cancel')} cancel  "
+                    f"{self._key_text('inventory')} items  "
+                    f"{self._key_text('help')} help"
                 ),
             ]
         return [
@@ -2234,7 +2703,9 @@ class Game:
             (
                 effects_text
                 + f"   Palette: {self.palette_label} "
-                f"({self._key_text('palette')})"
+                f"({self._key_text('palette')})   "
+                f"{self._key_text('inventory')} inventory   "
+                f"{self._key_text('help')} help"
             ),
             controls_text(self.keybindings),
         ]
@@ -2300,6 +2771,15 @@ def draw(
             draw_door(
                 screen, door, font, tile=TILE_SIZE, mode=mode,
                 dimmed=door.position not in game.visible, palette=palette,
+            )
+    for shrine in game.shrines:
+        # Explored shrines stay drawn from memory (dimmed), like
+        # stairs and doors; unexplored ones draw nothing.
+        if shrine.position in game.explored:
+            draw_shrine(
+                screen, shrine, font, tile=TILE_SIZE, mode=mode,
+                dimmed=shrine.position not in game.visible,
+                palette=palette,
             )
     for item in game.items:
         if item.position in game.visible:
@@ -2449,7 +2929,75 @@ def draw(
     )
     if game.choosing_difficulty:
         _draw_difficulty_menu(screen, game, font, palette)
+    if game.overlay is not None:
+        # Overlays sit above the board and the difficulty menu.
+        _draw_overlay(screen, game, font, palette)
     pygame.display.flip()
+
+
+def overlay_panel_rect(
+    lines: list[str], *, large_text: bool = False
+) -> tuple[tuple[int, int, int, int], int]:
+    """Panel rect + line spacing for an overlay, inside the grid area.
+
+    Sized from the line count so the full inventory and the help
+    text fit the window in both text modes (asserted in tests with
+    real font metrics); large text gets a wider panel and the
+    larger bold font, mirroring the difficulty menu.
+    """
+    width = 980 if large_text else 880
+    spacing = 26 if large_text else 23
+    height = 56 + len(lines) * spacing
+    left = (GRID_WIDTH * TILE_SIZE - width) // 2
+    top = max(12, (GRID_HEIGHT * TILE_SIZE - height) // 2)
+    return (left, top, width, height), spacing
+
+
+def _fit_overlay_line(
+    font: pygame.font.Font, text: str, max_width: int
+) -> str:
+    """Truncate ``text`` with an ellipsis so it fits ``max_width``.
+
+    Known lines fit by construction; this guards hand-edited data
+    (a very long item name) from spilling off the panel.
+    """
+    if font.size(text)[0] <= max_width:
+        return text
+    while text and font.size(text + "…")[0] > max_width:
+        text = text[:-1]
+    return text + "…"
+
+
+def _draw_overlay(
+    screen: pygame.Surface, game: Game, font: pygame.font.Font,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Inventory/help overlay: shared panel, title first, footer last.
+
+    High contrast in large-text mode (bold white on black, like the
+    HUD); the title uses the target color in both modes so the
+    panel reads as UI, not dungeon.
+    """
+    lines = game.overlay_lines()
+    if not lines:
+        return
+    if game.large_text:
+        font = pygame.font.SysFont(None, 24, bold=True)
+    (left, top, width, height), spacing = overlay_panel_rect(
+        lines, large_text=game.large_text
+    )
+    color_target = semantic_color(palette, "target")
+    background = (0, 0, 0) if game.large_text else (18, 18, 30)
+    text_color = (255, 255, 255) if game.large_text else COLOR_TEXT
+    pygame.draw.rect(screen, background, (left, top, width, height))
+    pygame.draw.rect(screen, color_target, (left, top, width, height), 2)
+    for index, text in enumerate(lines):
+        color = color_target if index == 0 else text_color
+        fitted = _fit_overlay_line(font, text, width - 48)
+        screen.blit(
+            font.render(fitted, True, color),
+            (left + 24, top + 20 + index * spacing),
+        )
 
 
 def _draw_difficulty_menu(
@@ -2484,16 +3032,38 @@ def handle_key(
     """Dispatch one key press through the active keybindings.
 
     Returns the game to continue with (a fresh game on restart, the
-    loaded game on load, otherwise the same object). While the
+    loaded game on load, otherwise the same object). While an
+    inventory/help overlay is open, its own key, the other overlay
+    key (switch), Esc, or the cancel key closes/switches it and
+    every other key waits — overlays are free actions and never
+    spend a turn or waste a stunned/frozen recovery. While the
     difficulty menu is open, 1/2/3 choose, Enter/Esc start on
     Normal, S opens seed entry (digits, Backspace, Enter to
-    confirm, Esc to cancel), C toggles the palette, and T toggles
-    large text; menu keys
-    take precedence over bindings so a remapped action can never
-    soft-lock run start.
+    confirm, Esc to cancel), C toggles the palette, T toggles
+    large text, and I/F1 open the inventory/help overlays (the
+    remapped inventory/help actions work too unless they collide
+    with a fixed menu key); menu keys take precedence over
+    bindings so a remapped action can never soft-lock run start.
     """
+    if game.overlay is not None:
+        action = action_for_key(game.keybindings, key)
+        if key == pygame.K_ESCAPE or action == "cancel":
+            game.close_overlay()
+        elif action in ("inventory", "help"):
+            game.toggle_overlay(action)
+        elif game.choosing_difficulty and key == pygame.K_i:
+            game.toggle_overlay("inventory")
+        elif game.choosing_difficulty and key == pygame.K_F1:
+            game.toggle_overlay("help")
+        return game
     if game.choosing_difficulty:
         if game.entering_seed:
+            if key == pygame.K_F1:
+                game.toggle_overlay("help")
+                return game
+            if key == pygame.K_i:
+                game.toggle_overlay("inventory")
+                return game
             digit_keys = {
                 pygame.K_0: "0", pygame.K_1: "1", pygame.K_2: "2",
                 pygame.K_3: "3", pygame.K_4: "4", pygame.K_5: "5",
@@ -2514,7 +3084,20 @@ def handle_key(
                 game.seed_entry = ""
             return game
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
-        if key in menu_keys:
+        fixed_menu_keys = {
+            *menu_keys, pygame.K_s, pygame.K_c, pygame.K_t,
+            pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE,
+        }
+        menu_action = action_for_key(game.keybindings, key)
+        if key == pygame.K_F1 or (
+            menu_action == "help" and key not in fixed_menu_keys
+        ):
+            game.toggle_overlay("help")
+        elif key == pygame.K_i or (
+            menu_action == "inventory" and key not in fixed_menu_keys
+        ):
+            game.toggle_overlay("inventory")
+        elif key in menu_keys:
             game.choose_difficulty(menu_keys[key])
         elif key == pygame.K_s:
             game.entering_seed = True
@@ -2546,6 +3129,8 @@ def handle_key(
         game.toggle_palette()
     elif action == "large_text":
         game.toggle_large_text()
+    elif action in ("inventory", "help"):
+        game.toggle_overlay(action)
     elif action == "frost":
         game.throw_frost_bomb()
     elif action == "shoot":

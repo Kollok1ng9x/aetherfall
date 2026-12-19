@@ -15,8 +15,10 @@ on top of the silhouettes/glyphs/labels that never rely on color.
 Elite enemies additionally get a star marker + ring in both modes
 and both palettes, blink scrolls have their own sprite/glyph, locked
 doors draw as a barred door with a keyhole (``+`` glyph in shapes),
-brass keys have their own sprite/glyph, and frozen fighters get a
-snowflake marker.
+brass keys have their own sprite/glyph, frozen fighters get a
+snowflake marker, and healing shrines draw as a stone altar with a
+glowing orb (``&`` glyph in shapes; spent shrines are dimmed and
+cracked, with the orb gone).
 
 Renderer modes:
 
@@ -51,9 +53,11 @@ from aetherfall.core.palette import (
     fighter_color,
     item_color,
     semantic_color,
+    shrine_color,
     status_color,
     trap_color,
 )
+from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import get_status
 from aetherfall.core.traps import Trap
 
@@ -276,6 +280,102 @@ def draw_door(
     pygame.draw.rect(screen, color, (left + 2, top + 2, tile - 4, tile - 4), 2)
     if door.locked:
         glyph = font.render("+", True, color)
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+def draw_shrine(
+    screen: pygame.Surface,
+    shrine: Shrine,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """A healing shrine: stone altar plus glowing orb, both modes.
+
+    The altar silhouette (slab, two pillars, orb with a cross) and
+    the ``&`` glyph — drawn in both modes, like trap glyphs — carry
+    the meaning without color. A spent shrine is dimmed, cracked,
+    and its orb is gone, so ready vs spent never depends on color
+    alone either. Only explored shrines are ever passed here.
+    """
+    left, top = shrine.position[0] * tile, shrine.position[1] * tile
+    center = _center(shrine.position, tile)
+    base = shrine_color(palette, key=shrine.key, default_color=shrine.color)
+    color = dim(base, 2) if dimmed or shrine.spent else base
+    stone = dim(color, 2)
+    if mode == RENDERER_SPRITES:
+        try:
+            # Altar slab and steps.
+            pygame.draw.rect(
+                screen, stone, (left + 3, top + tile - 8, tile - 6, 5)
+            )
+            pygame.draw.rect(
+                screen, color, (left + 3, top + tile - 8, tile - 6, 5), 1
+            )
+            pygame.draw.rect(
+                screen, stone, (left + 6, top + tile - 12, tile - 12, 4)
+            )
+            # Two pillars holding the orb.
+            for offset in (7, tile - 9):
+                pygame.draw.rect(
+                    screen, stone, (left + offset, top + 9, 3, tile - 21)
+                )
+                pygame.draw.rect(
+                    screen, color, (left + offset, top + 9, 3, tile - 21), 1
+                )
+            if shrine.spent:
+                # Crack across the slab; no orb, no glow.
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (left + 8, top + tile - 12), (left + 13, top + tile - 4), 2,
+                )
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (left + 13, top + tile - 8), (left + 18, top + tile - 11), 2,
+                )
+            else:
+                # Glowing orb with a healing cross.
+                pygame.draw.circle(screen, color, (center[0], top + 8), 5)
+                pygame.draw.circle(
+                    screen, COLOR_OUTLINE, (center[0], top + 8), 5, 1
+                )
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (center[0] - 3, top + 8), (center[0] + 3, top + 8), 2,
+                )
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (center[0], top + 5), (center[0], top + 11), 2,
+                )
+                for dx, dy in ((-8, -2), (8, -2), (0, -7)):  # sparkles
+                    pygame.draw.line(
+                        screen, color,
+                        (center[0] + dx, top + 8 + dy),
+                        (center[0] + dx, top + 11 + dy), 1,
+                    )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
+        pygame.draw.rect(screen, stone, rect)
+        pygame.draw.rect(screen, color, rect, 2)
+    glyph = font.render(shrine.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        # Corner glyph, like traps, so an item dropped on the shrine
+        # tile cannot hide what the tile is.
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
         screen.blit(
             glyph,
             (center[0] - glyph.get_width() // 2,
@@ -660,6 +760,50 @@ def _draw_imp_sprite(screen, fighter, center, tile, color, palette):
     )
 
 
+def _draw_wraith_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Tattered ghost cloak with a wavy hem: no legs, unlike the
+    # cultist's solid robe triangle or the warden's broad mantle.
+    pygame.draw.polygon(
+        screen,
+        color,
+        [
+            (x, y - 11), (x + 7, y - 5), (x + 8, y + 5), (x + 5, y + 2),
+            (x + 3, y + 9), (x, y + 4), (x - 3, y + 10), (x - 5, y + 3),
+            (x - 8, y + 6), (x - 7, y - 5),
+        ],
+    )
+    pygame.draw.polygon(
+        screen,
+        COLOR_OUTLINE,
+        [
+            (x, y - 11), (x + 7, y - 5), (x + 8, y + 5), (x + 5, y + 2),
+            (x + 3, y + 9), (x, y + 4), (x - 3, y + 10), (x - 5, y + 3),
+            (x - 8, y + 6), (x - 7, y - 5),
+        ],
+        1,
+    )
+    # Hollow hooded face.
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 5), 4)
+    frost = status_color(palette, "frozen", COLOR_FROZEN)
+    pygame.draw.circle(screen, frost, (x - 2, y - 6), 1)
+    pygame.draw.circle(screen, frost, (x + 2, y - 6), 1)
+    # Ice-shard crown: three spikes, the frozen tell.
+    for dx, height in ((-5, 5), (0, 8), (5, 5)):
+        pygame.draw.polygon(
+            screen,
+            frost,
+            [(x + dx - 2, y - 9), (x + dx, y - 9 - height), (x + dx + 2, y - 9)],
+        )
+    # Snowflake orb in hand: the ranged freeze tell, mirroring the
+    # ember imp's flame but with crossed spokes.
+    cx, cy = x + 10, y + 5
+    for dx, dy in ((0, 4), (0, -4), (4, 0), (-4, 0),
+                   (3, 3), (-3, -3), (3, -3), (-3, 3)):
+        pygame.draw.line(screen, frost, (cx, cy), (cx + dx, cy + dy), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), 1)
+
+
 _FIGHTER_SPRITES = {
     "cave_bat": _draw_bat_sprite,
     "goblin_skirmisher": _draw_goblin_sprite,
@@ -667,6 +811,7 @@ _FIGHTER_SPRITES = {
     "skeleton_archer": _draw_archer_sprite,
     "cultist": _draw_cultist_sprite,
     "ember_imp": _draw_imp_sprite,
+    "frost_wraith": _draw_wraith_sprite,
     "obsidian_golem": _draw_golem_sprite,
     "aether_warden": _draw_warden_sprite,
 }
@@ -783,6 +928,8 @@ COLOR_MINIMAP_STAIRS = (255, 255, 255)
 COLOR_MINIMAP_BOSS = (255, 90, 240)
 COLOR_MINIMAP_TRAP = (255, 150, 60)
 COLOR_MINIMAP_TRAP_SPENT = (130, 130, 140)
+COLOR_MINIMAP_SHRINE = (95, 235, 170)
+COLOR_MINIMAP_SHRINE_SPENT = (130, 130, 140)
 
 MINIMAP_SCALE = 3
 
@@ -816,10 +963,13 @@ def draw_minimap(
     Only explored tiles are drawn (visible ones brighter); unexplored
     tiles stay panel-dark, and enemies/items are never marked. Only
     revealed traps are marked (live ones as an orange X, spent ones
-    as a gray dot); hidden traps never appear. The
-    caller decides marker eligibility (see ``Game.minimap_markers``);
-    this function only renders what it is given, identically in sprite
-    and shapes modes apart from marker shape (round vs square).
+    as a gray dot); hidden traps never appear. Explored healing
+    shrines mark as a triangle (bright while ready, gray once
+    spent), distinct from the stairs cross, boss diamond, trap X,
+    and door square. The caller decides marker eligibility (see
+    ``Game.minimap_markers``); this function only renders what it is
+    given, identically in sprite and shapes modes apart from marker
+    shape (round vs square).
     """
     left, top = rect[0], rect[1]
     pygame.draw.rect(screen, COLOR_MINIMAP_PANEL, rect)
@@ -881,6 +1031,25 @@ def draw_minimap(
         pygame.draw.rect(screen, door_marker, (cx - 3, cy - 3, 6, 6), 1)
         if locked:
             pygame.draw.circle(screen, door_marker, (cx, cy), 1)
+    for position, spent in markers.get("shrines", []):
+        cx, cy = marker_center(position)
+        # Triangle outline: a shrine altar. Bright mint/bluish-green
+        # while ready, gray and thinner once spent — shape first,
+        # so it never reads as the stairs cross or boss diamond.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                [(cx, cy - 3), (cx + 3, cy + 2), (cx - 3, cy + 2)],
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine"),
+                [(cx, cy - 4), (cx + 4, cy + 3), (cx - 4, cy + 3)],
+                2,
+            )
     stairs = markers.get("stairs")
     if stairs is not None:
         cx, cy = marker_center(stairs)

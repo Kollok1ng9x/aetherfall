@@ -41,6 +41,8 @@ ACTIONS = (
     "blink",
     "palette",
     "large_text",
+    "inventory",
+    "help",
     "wait",
     "descend",
     "cancel",
@@ -63,6 +65,9 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "blink": (pygame.K_b,),
     "palette": (pygame.K_c,),
     "large_text": (pygame.K_t,),
+    # H stays heal's alternate (classic controls), so help is F1.
+    "inventory": (pygame.K_i,),
+    "help": (pygame.K_F1,),
     "wait": (pygame.K_SPACE,),
     "descend": (pygame.K_GREATER, pygame.K_PERIOD, pygame.K_RETURN, pygame.K_KP_ENTER),
     "cancel": (pygame.K_ESCAPE,),
