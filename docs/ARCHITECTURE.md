@@ -216,7 +216,8 @@ deterministically in tests; the loop passes `pygame.time.get_ticks()`.
 Lighting (F2 / `lighting` action / `--no-lighting`, default on) and
 reduced motion (F3 / `reduced_motion` / `--reduced-motion`,
 default off) persist in the settings file like the other
-preferences; shapes mode ignores both and stays flat/static.
+preferences; shapes mode ignores lighting and keeps flat tiles
+(since 0.19.0 it shares the animation offsets/flash/numbers).
 
 Living light + particles (0.16.0, also pure `core/visuals.py`):
 `torch_flicker(now_ms)` is a deterministic ±3% sine sum;
@@ -236,6 +237,26 @@ queued descend burst that survives the per-floor reset; particles
 are a deterministic golden-angle fan drawn under
 telegraphs/markers/floaters, disabled by reduced motion, and
 absent from the shapes fallback (which shows a `*` torch glyph).
+
+Movement/combat juice (0.19.0, math in pure `core/motion.py`):
+`VisualEffects.observe` also tracks per-fighter tile slides — a
+visible single-tile step by a living fighter starts a 120ms
+ease-out slide from its previous tile (or from its current visual
+position when a step interrupts a slide, so rapid input retargets
+without snapping and is never delayed); teleports, unseen moves,
+deaths, and first sightings never slide, and slides/shake reset
+with the observer per floor/load. `fighter_offset` combines slide
++ bob + lunge/recoil and is applied in both renderers; the ground
+shadow follows the slide component only. Hero HP loss stamps a
+board shake (`shake_offset`: deterministic damped oscillation,
+≤3px, 180ms); `main.draw` renders the board to a scratch surface
+only while shaking and blits it offset, so the HUD/log/minimap
+never move. Floating numbers are capped (`MAX_FLOATERS`, oldest
+dropped), outlined, larger in large-text mode, and drawn below
+telegraphs/markers in both renderers; the hit flash adds a ring
+to the wash so it reads by shape in both palettes. Reduced motion
+zeroes slide/lunge/shake/rise (numbers static, flash remains). No
+gameplay RNG is consumed and nothing is saved.
 
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
