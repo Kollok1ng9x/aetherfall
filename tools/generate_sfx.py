@@ -71,6 +71,15 @@ SOUNDS = {
     "shoot": lambda: _tone(180, 720, 0.14, volume=0.45, noise=0.2, seed=4),
     # Short warning tick when an archer takes aim (the telegraph).
     "aim": lambda: _tone(880, 880, 0.06, volume=0.35) + _tone(880, 880, 0.06, volume=0.35),
+    # Soft lock-on blip for manual bow targeting.
+    "target": lambda: _tone(1046, 1046, 0.06, volume=0.32)
+    + _tone(1568, 1568, 0.08, volume=0.32),
+    # Gentle rising shimmer for regeneration.
+    "regen": lambda: _tone(523, 784, 0.22, volume=0.38)
+    + _tone(784, 1046, 0.18, volume=0.34),
+    # Low warning pulse for the boss ward.
+    "boss": lambda: _tone(98, 73, 0.28, volume=0.58, noise=0.08, seed=5)
+    + _tone(98, 73, 0.28, volume=0.58, noise=0.08, seed=6),
     # Deep descending tones for going down the stairs.
     "descend": lambda: _tone(330, 330, 0.12, volume=0.45)
     + _tone(247, 247, 0.12, volume=0.45)
