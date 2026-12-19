@@ -22,6 +22,18 @@ glowing orb (``&`` glyph in shapes) and ward shrines as a shield
 (``§`` glyph); spent shrines are dimmed and cracked, orb/shield gone.
 Smoke bombs draw as a canister under a cloud of puffs (``~`` glyph).
 
+Pseudo-3D depth (0.15.0, see ``core/visuals.py``): in the sprites
+renderer, walls are extruded inside their tile (lit top face,
+darker front/side), floors are beveled, and fighters/items/shrines
+cast a soft drop shadow offset down-right from one upper-left
+light. Torch lighting dims visible tiles toward the view edge
+under a vignette (markers are drawn above it in ``main.draw``),
+and fighters bob/lunge/flash with floating damage numbers and a
+death ghost — all rendering-only, all off in the shapes fallback,
+which stays flat and static. Compare before/after by toggling
+lighting (F2) / reduced motion (F3) or launching with
+``AETHERFALL_RENDERER=shapes`` for the original flat look.
+
 Renderer modes:
 
 * ``sprites`` (default) — the code-drawn tiles below.
@@ -62,6 +74,7 @@ from aetherfall.core.palette import (
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import get_status
 from aetherfall.core.traps import Trap
+from aetherfall.core.visuals import floor_bevel, lit_color, shade, wall_faces
 
 RENDERER_SPRITES = "sprites"
 RENDERER_SHAPES = "shapes"
@@ -95,6 +108,134 @@ def _center(position: tuple[int, int], tile: int) -> tuple[int, int]:
     return (position[0] * tile + tile // 2, position[1] * tile + tile // 2)
 
 
+def draw_shadow(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    *,
+    tile: int,
+    mode: str,
+    scale: float = 1.0,
+) -> None:
+    """Soft drop shadow under a fighter/item/shrine (sprites only).
+
+    Offset down-right, matching the upper-left light that shades
+    the wall faces. The shadow stays on the ground tile while the
+    sprite bobs/lunges above it, which is what sells the height.
+    """
+    if mode != RENDERER_SPRITES:
+        return
+    center = _center(position, tile)
+    width = max(6, round(tile * 0.72 * scale))
+    height = max(3, round(tile * 0.26 * scale))
+    shadow = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.ellipse(shadow, (0, 0, 0, 110), (0, 0, width, height))
+    screen.blit(
+        shadow,
+        (center[0] - width // 2 + 2, center[1] + tile // 2 - height - 1),
+    )
+
+
+def draw_vignette(
+    screen: pygame.Surface,
+    width: int,
+    height: int,
+    *,
+    mode: str,
+    center: tuple[int, int] | None = None,
+    radius: int = 192,
+) -> None:
+    """Radial torch vignette around the hero (sprites + lighting).
+
+    Transparent inside the torch radius, darkening smoothly
+    beyond it — a pool of light, not a rectangle. Drawn over tiles
+    but under entities/markers by the caller, so telegraphs,
+    status markers, and HUD text never sit under it, and it only
+    ever darkens (explored memory is never brightened).
+    """
+    if mode != RENDERER_SPRITES:
+        return
+    if center is None:
+        center = (width // 2, height // 2)
+    overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+    ring_width = 12
+    max_radius = int((width**2 + height**2) ** 0.5) + ring_width
+    ring = radius
+    while ring < max_radius:
+        fraction = min(1.0, (ring - radius) / (radius * 1.6))
+        alpha = round(88 * fraction**1.5)
+        if alpha > 0:
+            pygame.draw.circle(
+                overlay, (0, 0, 0, alpha), center, ring + ring_width,
+                ring_width,
+            )
+        ring += ring_width
+    screen.blit(overlay, (0, 0))
+
+
+def draw_death_ghost(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    name: str,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    rise: int = 0,
+    alpha: int = 200,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Brief fading silhouette where a fighter fell (sprites only)."""
+    if mode != RENDERER_SPRITES or alpha <= 0:
+        return
+    center = _center(position, tile)
+    ghost = pygame.Surface((tile, tile), pygame.SRCALPHA)
+    color = semantic_color(palette, "stairs")
+    pygame.draw.ellipse(ghost, (*color, alpha), (3, 4, tile - 6, tile - 7))
+    glyph = font.render((name[:1].upper() or "?"), True, COLOR_OUTLINE)
+    glyph.set_alpha(alpha)
+    ghost.blit(
+        glyph,
+        (tile // 2 - glyph.get_width() // 2, tile // 2 - glyph.get_height() // 2),
+    )
+    screen.blit(
+        ghost, (center[0] - tile // 2, center[1] - tile // 2 - rise)
+    )
+
+
+def draw_floater(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    text: str,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    heal: bool = False,
+    rise: int = 0,
+    alpha: int = 255,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Floating damage/heal number above a fighter (sprites only).
+
+    The sign carries the meaning (``-4`` / ``+6``), never color
+    alone; heal uses the regeneration color, damage the aim color.
+    """
+    if mode != RENDERER_SPRITES or alpha <= 0:
+        return
+    center = _center(position, tile)
+    color = (
+        status_color(palette, "regeneration", COLOR_REGENERATION)
+        if heal
+        else semantic_color(palette, "aim")
+    )
+    label = font.render(text, True, color)
+    label.set_alpha(alpha)
+    screen.blit(
+        label,
+        (center[0] - label.get_width() // 2, center[1] - tile - rise),
+    )
+
+
 # -- tiles and stairs ----------------------------------------------------
 
 
@@ -109,11 +250,26 @@ def draw_tile(
     tile: int,
     mode: str,
     palette: str = PALETTE_DEFAULT,
+    brightness: float = 1.0,
+    front_face: bool = False,
 ) -> None:
-    """One dungeon tile; explored-but-unseen tiles are dimmed memory."""
+    """One dungeon tile; explored-but-unseen tiles are dimmed memory.
+
+    In the sprites renderer a wall is extruded inside its tile —
+    lit top face, base front face with brick courses, darker right
+    side — and a floor is beveled with a lit top/left edge, so
+    rooms read as raised blocks under one upper-left light without
+    the grid shifting or any tile hiding its neighbour. Only a
+    wall with a known floor tile below it (``front_face``, decided
+    by the caller from explored tiles only) shows the front face;
+    a wall buried in wall mass is all top face, so thick walls do
+    not stripe and unseen layout is never revealed. ``brightness`` is the torch
+    falloff for visible tiles; memory tiles are never brightened.
+    The shapes fallback stays flat.
+    """
     base = semantic_color(palette, "floor" if tile_value == FLOOR else "wall")
     if visible:
-        color = base
+        color = lit_color(base, brightness, visible=True)
     elif explored:
         color = dim(base)
     else:
@@ -125,6 +281,24 @@ def draw_tile(
     try:
         left, top = x * tile, y * tile
         if tile_value == FLOOR:
+            # Bevel: lit top/left edges, shadowed bottom/right, so
+            # the floor plane sits below the extruded walls. A faint
+            # checker (deterministic per tile) adds ground texture.
+            if (x + y) % 2 == 0:
+                pygame.draw.rect(
+                    screen, shade(color, 1.12), (left, top, tile - 1, tile - 1)
+                )
+            lit, shadow = floor_bevel(color)
+            pygame.draw.line(screen, lit, (left, top), (left + tile - 2, top))
+            pygame.draw.line(screen, lit, (left, top), (left, top + tile - 2))
+            pygame.draw.line(
+                screen, shadow,
+                (left, top + tile - 2), (left + tile - 2, top + tile - 2),
+            )
+            pygame.draw.line(
+                screen, shadow,
+                (left + tile - 2, top), (left + tile - 2, top + tile - 2),
+            )
             # Deterministic speckles so floors have texture, not noise.
             speckle = dim(color, 2)
             offset = (x * 7 + y * 13) % 12
@@ -133,15 +307,60 @@ def draw_tile(
                 screen, speckle, (left + 14 - offset // 2, top + 16, 2, 2)
             )
         else:
-            # Brick courses on walls.
-            mortar = dim(color, 2)
-            pygame.draw.line(screen, mortar, (left, top + 8), (left + tile - 2, top + 8))
+            # Extruded wall: top face catches the light, the front
+            # face (lower band, only above a known floor) is the
+            # base color with brick courses, right side in shade.
+            top_face, front, side = wall_faces(color)
+            if not front_face:
+                # Buried in wall mass: one top surface, faint bevel.
+                pygame.draw.rect(
+                    screen, top_face, (left, top, tile - 1, tile - 1)
+                )
+                pygame.draw.line(
+                    screen, shade(top_face, 1.18),
+                    (left, top), (left + tile - 2, top),
+                )
+                pygame.draw.line(
+                    screen, shade(top_face, 0.7),
+                    (left, top + tile - 2), (left + tile - 2, top + tile - 2),
+                )
+                return
+            top_height = max(5, tile // 4)
+            pygame.draw.rect(
+                screen, top_face, (left, top, tile - 1, top_height)
+            )
+            pygame.draw.rect(
+                screen, front,
+                (left, top + top_height, tile - 1, tile - 1 - top_height),
+            )
+            side_width = max(3, tile // 6)
+            pygame.draw.rect(
+                screen, side,
+                (left + tile - 1 - side_width, top + top_height,
+                 side_width, tile - 1 - top_height),
+            )
+            # Bevel highlight along the top edge and the lip where
+            # the top face meets the front.
             pygame.draw.line(
-                screen, mortar, (left, top + 16), (left + tile - 2, top + 16)
+                screen, shade(top_face, 1.25),
+                (left, top), (left + tile - 2, top),
+            )
+            pygame.draw.line(
+                screen, shade(front, 0.55),
+                (left, top + top_height), (left + tile - 2, top + top_height),
+            )
+            mortar = dim(front, 2)
+            course = top + top_height + (tile - top_height) // 2
+            pygame.draw.line(
+                screen, mortar, (left, course), (left + tile - 2, course)
             )
             seam = left + (6 if (x + y) % 2 == 0 else 15)
-            pygame.draw.line(screen, mortar, (seam, top), (seam, top + 8))
-            pygame.draw.line(screen, mortar, (seam, top + 16), (seam, top + tile - 2))
+            pygame.draw.line(
+                screen, mortar, (seam, top + top_height), (seam, course)
+            )
+            pygame.draw.line(
+                screen, mortar, (seam, course), (seam, top + tile - 2)
+            )
     except Exception:  # noqa: BLE001, S110 - texture must never crash a frame
         pass  # Texture is decoration; the plain tile is already drawn.
 
@@ -298,6 +517,7 @@ def draw_shrine(
     mode: str,
     dimmed: bool = False,
     palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
 ) -> None:
     """A shrine: stone altar plus glowing orb or ward shield.
 
@@ -309,8 +529,13 @@ def draw_shrine(
     never depends on color alone either. Only explored shrines are
     ever passed here.
     """
-    left, top = shrine.position[0] * tile, shrine.position[1] * tile
-    center = _center(shrine.position, tile)
+    draw_shadow(screen, shrine.position, tile=tile, mode=mode, scale=1.1)
+    left = shrine.position[0] * tile + offset[0]
+    top = shrine.position[1] * tile + offset[1]
+    center = (
+        _center(shrine.position, tile)[0] + offset[0],
+        _center(shrine.position, tile)[1] + offset[1],
+    )
     base = shrine_color(palette, key=shrine.key, default_color=shrine.color)
     color = dim(base, 2) if dimmed or shrine.spent else base
     stone = dim(color, 2)
@@ -327,12 +552,12 @@ def draw_shrine(
                 screen, stone, (left + 6, top + tile - 12, tile - 12, 4)
             )
             # Two pillars holding the orb.
-            for offset in (7, tile - 9):
+            for pillar in (7, tile - 9):
                 pygame.draw.rect(
-                    screen, stone, (left + offset, top + 9, 3, tile - 21)
+                    screen, stone, (left + pillar, top + 9, 3, tile - 21)
                 )
                 pygame.draw.rect(
-                    screen, color, (left + offset, top + 9, 3, tile - 21), 1
+                    screen, color, (left + pillar, top + 9, 3, tile - 21), 1
                 )
             if shrine.spent:
                 # Crack across the slab; no orb, no glow.
@@ -614,8 +839,11 @@ def draw_item(
     tile: int,
     mode: str,
     palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
 ) -> None:
-    center = _center(item.position, tile)
+    draw_shadow(screen, item.position, tile=tile, mode=mode, scale=0.7)
+    base_center = _center(item.position, tile)
+    center = (base_center[0] + offset[0], base_center[1] + offset[1])
     color = item_color(
         palette, key=item.key, kind=item.kind, default_color=item.color
     )
@@ -971,8 +1199,15 @@ def draw_fighter(
     mode: str,
     is_hero: bool = False,
     palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+    flash: float = 0.0,
 ) -> None:
-    center = _center(fighter.position, tile)
+    draw_shadow(
+        screen, fighter.position, tile=tile, mode=mode,
+        scale=1.15 if fighter.is_boss else 1.0,
+    )
+    base_center = _center(fighter.position, tile)
+    center = (base_center[0] + offset[0], base_center[1] + offset[1])
     color = fighter_color(
         palette, key=fighter.key, default_color=fighter.color, is_hero=is_hero
     )
@@ -1004,6 +1239,15 @@ def draw_fighter(
             (center[0] - glyph.get_width() // 2,
              center[1] - glyph.get_height() // 2),
         )
+    if flash > 0 and mode == RENDERER_SPRITES:
+        # Hit flash: a brief translucent wash over the sprite; the
+        # floating number and log carry the actual damage value.
+        wash = pygame.Surface((tile, tile), pygame.SRCALPHA)
+        pygame.draw.circle(
+            wash, (255, 240, 220, round(170 * max(0.0, min(1.0, flash)))),
+            (tile // 2, tile // 2), tile // 2 - 1,
+        )
+        screen.blit(wash, (center[0] - tile // 2, center[1] - tile // 2))
     if fighter.is_elite:
         draw_elite_marker(screen, center, palette)
     draw_status_markers(screen, fighter, center, palette)
