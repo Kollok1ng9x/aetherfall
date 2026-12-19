@@ -43,6 +43,8 @@ ACTIONS = (
     "palette",
     "large_text",
     "mute",
+    "lighting",
+    "reduced_motion",
     "inventory",
     "help",
     "inspect",
@@ -71,6 +73,10 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "palette": (pygame.K_c,),
     "large_text": (pygame.K_t,),
     "mute": (pygame.K_m,),
+    # F2/F3 sit beside F1 help and F11 fullscreen: display toggles
+    # on function keys, so no letter binding is taken from play.
+    "lighting": (pygame.K_F2,),
+    "reduced_motion": (pygame.K_F3,),
     # H stays heal's alternate (classic controls), so help is F1.
     "inventory": (pygame.K_i,),
     "help": (pygame.K_F1,),

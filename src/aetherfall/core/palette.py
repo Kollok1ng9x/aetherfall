@@ -269,7 +269,8 @@ def _save_settings(updates: dict, path: Path | None) -> bool:
     """Merge ``updates`` into the settings file atomically.
 
     Other keys already in the file are preserved, so palette,
-    large-text, mute, and fullscreen preferences share one file.
+    large-text, mute, fullscreen, lighting, and reduced-motion
+    preferences share one file.
     Never raises.
     """
     target = path if path is not None else default_settings_path()
@@ -336,3 +337,29 @@ def save_fullscreen_preference(
 ) -> bool:
     """Persist the fullscreen flag atomically; False if write failed."""
     return _save_settings({"fullscreen": bool(fullscreen)}, path)
+
+
+def load_lighting_preference(path: Path | None = None) -> bool:
+    """Saved torch-lighting flag; missing/corrupt settings mean on.
+
+    Only an explicit ``false`` turns it off, so settings files from
+    before 0.15.0 (which have no ``lighting`` key) get the new look.
+    """
+    return _load_settings(path).get("lighting") is not False
+
+
+def save_lighting_preference(lighting: bool, path: Path | None = None) -> bool:
+    """Persist the torch-lighting flag atomically; False if write failed."""
+    return _save_settings({"lighting": bool(lighting)}, path)
+
+
+def load_reduced_motion_preference(path: Path | None = None) -> bool:
+    """Saved reduced-motion flag; missing/corrupt settings mean off."""
+    return _load_settings(path).get("reduced_motion") is True
+
+
+def save_reduced_motion_preference(
+    reduced_motion: bool, path: Path | None = None
+) -> bool:
+    """Persist the reduced-motion flag atomically; False if write failed."""
+    return _save_settings({"reduced_motion": bool(reduced_motion)}, path)
