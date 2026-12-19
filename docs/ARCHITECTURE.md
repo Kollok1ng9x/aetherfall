@@ -33,8 +33,9 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
    (Space), descend (`>`), or bump a locked door (unlocks and steps
    through with a brass key; without one it is a free wall bump).
    Entering/cycling/cancelling targeting (`Tab`/`Esc`), toggling
-   the palette (`C`) or large text (`T`), and opening/closing the
-   inventory (`I`) or help (`F1`) overlays are free. Illegal actions (wall bump,
+   the palette (`C`), large text (`T`), or sound (`M`), and
+   opening/closing/cycling the inventory (`I`), inspect (`L`),
+   records (`P`), or help (`F1`) overlays are free. Illegal actions (wall bump,
    shooting/throwing with no legal target, descending while a boss
    ward seals the stairs) spend no turn. If the hero is stunned, the
    first turn-spending action attempt is the lost action instead:
@@ -185,8 +186,8 @@ both modes with dummy SDL drivers and compare pixel signatures.
 ## Controls (`keybindings.py`)
 
 Every action (move ×4, target, shoot, stun, frost, heal, regen,
-blink, palette, large_text, inventory, help, wait, descend, cancel,
-save, load, restart) has a
+blink, palette, large_text, mute, inventory, help, inspect,
+records, wait, descend, cancel, save, load, restart) has a
 defaults-table entry;
 `main.handle_key` dispatches through the active bindings, and HUD/log
 text is generated from them (`controls_text`, `action_keys_text`) so
@@ -199,8 +200,9 @@ the current table are reported and ignored with defaults kept, so
 the result is always complete and duplicate-free. Note the ordering
 consequence: to reuse a key, free it with an earlier action's
 override first. The difficulty menu keys (1/2/3, Enter/Esc, S for
-seed entry, C for palette, T for large text, I for inventory, F1
-for help) are fixed and take precedence while the menu is open.
+seed entry, C for palette, T for large text, M for sound, I for
+inventory, L for inspect, P for past runs, F1 for help) are fixed
+and take precedence while the menu is open.
 Defaults avoid stealing classic keys: help is F1 because H is
 heal's alternate.
 
@@ -237,7 +239,7 @@ on — walking around is the counterplay. Each trap triggers exactly
 once, hero only; a spent trap is safe and drawn flattened/gray.
 Hidden traps draw nothing anywhere, so rendering never leaks them.
 
-## Best-run records (`core/records.py`)
+## Best-run records and past-runs history (`core/records.py`)
 
 One record per difficulty (deepest level, then most kills; turns and
 seed stored for display/reproduction) in `~/.aetherfall/records.json`
@@ -251,6 +253,22 @@ replaced by the next beaten record. The difficulty menu shows each
 best (`Game.difficulty_menu_lines`) and the death summary appends the
 new-best note, which is also saved (`new_record_note`) so a loaded
 dead run keeps its summary.
+
+Beside it, `~/.aetherfall/history.json` (or `$AETHERFALL_HISTORY`)
+keeps the last 20 finished runs (`PastRun`: difficulty, depth,
+kills, turns, seed, ISO date, outcome), newest first, in the same
+module with the same rules (atomic temp+replace writes, loading
+never raises, invalid entries skipped, cap enforced on load and
+append). When only `records_path` is given, the history defaults
+to `history.json` beside it. Death appends via `append_history`
+inside the `_death_announced` guard in `Game._announce_death`, so
+each finished run is recorded exactly once however often the
+summary redraws, the menu is re-entered, or a dead run is saved
+and loaded; an unwritable history still updates the in-memory
+list. History never changes best-run records. The records overlay
+(`P`, `Game.records_lines`) shows the best per difficulty plus the
+ten newest runs; history is front-end state, not saved, and is
+kept across load/restart like records.
 
 ## Seeded runs (`core/seeds.py`)
 
@@ -289,6 +307,18 @@ fatal. `Game` only touches the file when the front end passes
 `palette_path` (like records); palette is a preference, not run
 state, so it is not in saves and load/restart keep the current one.
 The menu and HUD name the active palette.
+
+The same settings file carries the `muted` preference (same
+load/save helpers, each key preserving the others; missing/corrupt
+means sound on). Selection: **M** on the difficulty menu (fixed)
+or in game (remappable `mute` action, free), or `--mute` /
+`--no-mute` at launch (overrides and re-saves). `Game.toggle_mute`
+flips `Game.muted`, syncs the attached `SoundBank`
+(`sound.py: set_muted`, a muted bank plays nothing), and persists;
+`Game._play` also gates on `Game.muted` so a bank attached after
+toggling (load/restart, which keep the preference) cannot leak
+sound. Like the palette it is not run state and is not in saves;
+the menu and HUD name the sound state.
 
 ## Blink scrolls (`core/blink.py`, `data/items.json`)
 
@@ -409,17 +439,17 @@ bold white-on-black HUD/log font, a compact six-line
 (asserted with real font metrics in tests), one log line instead of
 two, and a wider difficulty menu. The menu and HUD name the state.
 
-## Inventory/help overlays (`Game.inventory_lines` / `help_lines`)
+## Overlays (`Game.inventory_lines` / `help_lines` / `inspect_lines` / `records_lines`)
 
 `Game.overlay` is transient UI state (`"inventory"` / `"help"` /
-`None`), never saved. Both overlays are free actions on the
-difficulty menu and in game: opening, switching (the other
-overlay key), and closing (Esc, the cancel key, or the same key)
-never spend a turn, tick a status, or waste a stunned/frozen
-recovery, and every other key waits while one is open — so menu
-keys cannot soft-lock run start, including during seed entry
-(fixed I/F1 open there; Esc closes the overlay and returns to
-seed entry). On the menu the remapped `inventory`/`help` actions
+`"inspect"` / `"records"` / `None`), never saved. All overlays
+are free actions on the difficulty menu and in game: opening,
+switching (another overlay key), and closing (Esc, the cancel
+key, or the same key) never spend a turn, tick a status, or waste
+a stunned/frozen recovery, and every other key waits while one is
+open — so menu keys cannot soft-lock run start, including during
+seed entry (fixed I/L/P/F1 open there; Esc closes the overlay and
+returns to seed entry). On the menu the remapped overlay actions
 also work unless they collide with a fixed menu key, which wins.
 Line text is data, like `hud_lines`: inventory descriptions are
 built from `data/items.json`/`data/status_effects.json` fields
@@ -427,13 +457,32 @@ built from `data/items.json`/`data/status_effects.json` fields
 keybindings, and list equipped armor/weapon and active statuses
 (a floor shrine is not inventory and never appears there); help
 lists the active bindings and the core rules, including shrines
-(heal percent/glyph read from `data/shrines.json`). Rendering is
+(heal percent/glyph read from `data/shrines.json`); records lists
+best runs and recent history (see records above). Rendering is
 shared (`main._draw_overlay` / `overlay_panel_rect`): a centered
 panel inside the grid area, wider with a larger bold font and
 black background under large text, title in the target color,
 lines truncated with an ellipsis only as a guard for hand-edited
-data. Tests assert both overlays fit the panel/window with real
-font metrics at a full inventory in both text modes.
+data. Tests assert the overlays fit the panel/window with real
+font metrics (full inventory, elite/boss inspection, full
+history) in both text modes.
+
+Enemy inspection (`L`, remappable `inspect`) is the one overlay
+whose own key cycles instead of closing: opening selects the
+first visible enemy and each further press shows the next
+(`Game.cycle_inspect`, wrapping; Esc/cancel closes).
+`Game.visible_enemies` is the eligibility rule — living enemies
+whose tile is in the current field of view only, aiming first,
+then nearest, then position/name/key — so explored-but-unseen
+and unexplored enemies are never named, and if the shown enemy
+leaves view the lines fall back to the first visible one.
+`Game.inspect_lines` shows live HP/attack/defense (difficulty
+and elite scaling included), speed, distance, tier and
+status-on-hit detail from `data/enemies.json` /
+`data/status_effects.json`, ranged range/attack, elite/boss
+state (elite drop named from `data/items.json`), aiming, and
+active statuses including steadied immunity. `main.draw` rings
+the shown enemy with an `INSPECT` label, only while visible.
 
 ## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
 
@@ -525,11 +574,19 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   sees, or blinks through a locked door.
 - Large text is always reachable (menu T, in-game action,
   `--large-text`) and free; its HUD lines fit beside the minimap.
-- Inventory/help overlays are always reachable (menu I/F1, in-game
-  actions), free, and closable with Esc; they never spend a turn
-  or waste a stunned/frozen recovery, and fit the window in both
-  text modes. A frost wraith cannot freeze-lock the hero: its
-  shots are telegraphed and anti-lock immunity blocks the refreeze.
+- Overlays are always reachable (menu I/L/P/F1, in-game actions),
+  free, and closable with Esc; they never spend a turn or waste a
+  stunned/frozen recovery, and fit the window in both text modes.
+  Inspection names only living enemies inside the field of view.
+  A frost wraith cannot freeze-lock the hero: its shots are
+  telegraphed and anti-lock immunity blocks the refreeze.
+- Mute is always reachable (menu M, in-game action, `--mute`) and
+  free; a corrupt settings file means sound on, and muted playback
+  never leaks through a re-attached sound bank.
+- Every finished run is appended to the past-runs history exactly
+  once, capped at 20, newest first; a corrupt history never breaks
+  the menu, run start, or death handling, and history never
+  changes best-run records.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
   shrine heal/ready/spent, death, run summary) in words, not just
