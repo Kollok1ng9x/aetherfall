@@ -13,7 +13,7 @@ def load(name):
 def test_enemies_have_required_fields():
     enemies = load("enemies.json")
     statuses = load("status_effects.json")
-    assert len(enemies) >= 7
+    assert len(enemies) >= 8
     for key, enemy in enemies.items():
         assert enemy["name"], key
         assert enemy["hp"] > 0, key
@@ -49,9 +49,12 @@ def test_items_have_required_fields():
     assert "arrows" in items
     assert "stun_bomb" in items
     assert any(item["kind"] == "armor" for item in items.values())
+    assert any(item["kind"] == "melee_weapon" for item in items.values())
     for key, item in items.items():
         assert item["name"], key
-        assert item["kind"] in ("potion", "weapon", "ammo", "armor", "bomb"), key
+        assert item["kind"] in (
+            "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon"
+        ), key
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
         if item["kind"] == "potion":
@@ -63,6 +66,8 @@ def test_items_have_required_fields():
             assert item["amount"] > 0, key
         if item["kind"] == "armor":
             assert item["defense_bonus"] > 0, key
+        if item["kind"] == "melee_weapon":
+            assert item["attack_bonus"] > 0, key
         if item["kind"] == "bomb":
             assert item["range"] >= 2, key
             assert item["status_on_hit"] in statuses, key
@@ -106,3 +111,19 @@ def test_exactly_one_boss_is_defined_with_existing_systems():
     boss = bosses["aether_warden"]
     assert boss["ranged_range"] >= 2
     assert boss["status_on_hit"] == "poison"
+
+
+def test_ember_imp_is_ranged_poison_from_data_alone():
+    imp = load("enemies.json")["ember_imp"]
+    assert imp["tier"] == 2
+    assert imp["ranged_range"] >= 2
+    assert imp["ranged_attack"] > 0
+    assert imp["status_on_hit"] == "poison"
+    assert not imp.get("boss")
+
+
+def test_melee_weapons_improve_by_tier():
+    items = load("items.json")
+    assert items["dagger"]["attack_bonus"] == 1
+    assert items["sword"]["attack_bonus"] == 2
+    assert items["axe"]["attack_bonus"] == 3
