@@ -1,4 +1,4 @@
-"""Data-driven status effects (currently poison).
+"""Data-driven status effects (poison, regeneration).
 
 A status definition lives in ``data/status_effects.json``. The front end
 turns a definition into a :class:`StatusEffect` template; applying it copies
@@ -8,11 +8,14 @@ without mutating the shared definition.
 Rules are intentionally small and predictable:
 
 * Reapplying the same status refreshes it instead of stacking. The longer
-  remaining duration and the stronger damage-per-turn win.
+  remaining duration and the stronger damage/healing-per-turn win.
 * A status ticks at the start of the afflicted combatant's turn. The game
   layer decides exactly when that is for the hero and for enemies.
-* Poison damage ignores defense. If a tick defeats the fighter, later
-  statuses do not tick and the fighter does not act that turn.
+* Healing effects tick before damaging effects. Regeneration can therefore
+  keep a poisoned fighter alive, after which poison may still kill them.
+* Poison damage ignores defense and regeneration never exceeds max HP.
+  If a tick defeats the fighter, later statuses do not tick and the
+  fighter does not act that turn.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ class StatusEffect:
     name: str
     damage_per_turn: int
     turns_remaining: int
+    healing_per_turn: int = 0
 
     def copy(self) -> StatusEffect:
         return replace(self)
@@ -42,8 +46,9 @@ def status_from_template(key: str, template: dict) -> StatusEffect:
     return StatusEffect(
         key=key,
         name=template["name"],
-        damage_per_turn=int(template["damage_per_turn"]),
+        damage_per_turn=int(template.get("damage_per_turn", 0)),
         turns_remaining=int(template["duration"]),
+        healing_per_turn=int(template.get("healing_per_turn", 0)),
     )
 
 
@@ -70,9 +75,14 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     existing = get_status(fighter, template.key)
     if existing is None:
         fighter.statuses.append(template.copy())
+        if template.healing_per_turn > 0 and template.damage_per_turn == 0:
+            return f"{fighter.name} gains {template.name.lower()}!"
         return f"{fighter.name} is {template.name.lower()}ed!"
     existing.damage_per_turn = max(
         existing.damage_per_turn, template.damage_per_turn
+    )
+    existing.healing_per_turn = max(
+        existing.healing_per_turn, template.healing_per_turn
     )
     existing.turns_remaining = max(
         existing.turns_remaining, template.turns_remaining
@@ -90,14 +100,32 @@ def cure_status(fighter: Fighter, key: str) -> bool:
 def tick_statuses(fighter: Fighter) -> list[str]:
     """Tick every active status once and return log messages.
 
-    Statuses whose duration reaches zero are removed after dealing that
-    turn's damage, so a duration-3 poison ticks exactly three times.
+    Healing effects tick before damaging effects, preserving application
+    order within each group. Statuses whose duration reaches zero are
+    removed after that turn's effect, so a duration-3 poison ticks exactly
+    three times and duration-5 regeneration heals five times.
     """
     messages: list[str] = []
     if not fighter.is_alive:
         return messages
+    ordered = sorted(
+        fighter.statuses,
+        key=lambda status: status.damage_per_turn > 0,
+    )
     remaining: list[StatusEffect] = []
-    for index, status in enumerate(fighter.statuses):
+    for index, status in enumerate(ordered):
+        if status.healing_per_turn > 0:
+            healed = min(status.healing_per_turn, fighter.max_hp - fighter.hp)
+            fighter.hp += healed
+            if healed:
+                messages.append(
+                    f"{status.name} restores {healed} HP to {fighter.name}."
+                )
+            else:
+                messages.append(
+                    f"{status.name} mends {fighter.name}, "
+                    "but HP is already full."
+                )
         if status.damage_per_turn > 0:
             damage = min(status.damage_per_turn, fighter.hp)
             fighter.hp -= damage
@@ -111,7 +139,7 @@ def tick_statuses(fighter: Fighter) -> list[str]:
             # but do not tick anything else this turn.
             if status.turns_remaining > 0:
                 remaining.append(status)
-            remaining.extend(fighter.statuses[index + 1 :])
+            remaining.extend(ordered[index + 1 :])
             break
         if status.turns_remaining > 0:
             remaining.append(status)

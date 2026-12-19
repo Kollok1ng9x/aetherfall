@@ -55,6 +55,7 @@ def status_to_dict(status: StatusEffect) -> dict:
         "key": status.key,
         "name": status.name,
         "damage_per_turn": status.damage_per_turn,
+        "healing_per_turn": status.healing_per_turn,
         "turns_remaining": status.turns_remaining,
     }
 
@@ -79,6 +80,7 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         ),
         "statuses": [status_to_dict(status) for status in fighter.statuses],
         "aiming": fighter.aiming,
+        "is_boss": fighter.is_boss,
     }
 
 
@@ -93,6 +95,7 @@ def item_to_dict(item: Item) -> dict:
         "amount": item.amount,
         "status_on_hit": item.status_on_hit,
         "cures_status": item.cures_status,
+        "grants_status": item.grants_status,
         "color": list(item.color),
         "position": list(item.position),
     }
@@ -163,10 +166,13 @@ def _status_from_dict(data: object, field: str) -> StatusEffect:
         key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
         damage_per_turn=_as_int(
-            data.get("damage_per_turn"), f"{field}.damage_per_turn", minimum=0  # type: ignore[union-attr]
+            data.get("damage_per_turn", 0), f"{field}.damage_per_turn", minimum=0  # type: ignore[union-attr]
         ),
         turns_remaining=_as_int(
             data.get("turns_remaining"), f"{field}.turns_remaining", minimum=1  # type: ignore[union-attr]
+        ),
+        healing_per_turn=_as_int(
+            data.get("healing_per_turn", 0), f"{field}.healing_per_turn", minimum=0  # type: ignore[union-attr]
         ),
     )
 
@@ -213,6 +219,7 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         ),
         statuses=statuses,
         aiming=_as_bool(data.get("aiming", False), f"{field}.aiming"),  # type: ignore[union-attr]
+        is_boss=_as_bool(data.get("is_boss", False), f"{field}.is_boss"),  # type: ignore[union-attr]
     )
 
 
@@ -220,7 +227,7 @@ def item_from_dict(data: object, field: str) -> Item:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     kind = _as_str(data.get("kind"), f"{field}.kind")  # type: ignore[union-attr]
     _require(kind in _ITEM_KINDS, f"Save field '{field}.kind' is not a known item kind.")
-    for optional in ("status_on_hit", "cures_status"):
+    for optional in ("status_on_hit", "cures_status", "grants_status"):
         value = data.get(optional)  # type: ignore[union-attr]
         _require(
             value is None or (isinstance(value, str) and bool(value)),

@@ -6,8 +6,9 @@ simple and data-driven so contributors can add items by editing JSON.
 
 Item kinds:
 
-* ``potion`` — drinkable; ``heal`` HP, and ``cures_status`` names a status
-  key it also removes (health potions cure poison).
+* ``potion`` — drinkable; ``heal`` HP, ``cures_status`` names a status
+  key it also removes (health potions cure poison), and
+  ``grants_status`` names a status it applies (regeneration potions).
 * ``weapon`` — a ranged weapon such as the short bow; ``damage`` and
   ``range`` describe its shots and ``status_on_hit`` optionally names a
   status its ammunition inflicts.
@@ -20,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from aetherfall.core.combat import Fighter
-from aetherfall.core.status import cure_status, get_status
+from aetherfall.core.status import StatusEffect, apply_status, cure_status, get_status
 
 
 @dataclass
@@ -38,6 +39,7 @@ class Item:
     amount: int = 1
     status_on_hit: str | None = None
     cures_status: str | None = None
+    grants_status: str | None = None
 
 
 def item_from_template(key: str, template: dict, position: tuple[int, int]) -> Item:
@@ -54,17 +56,25 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         amount=template.get("amount", 1),
         status_on_hit=template.get("status_on_hit"),
         cures_status=template.get("cures_status"),
+        grants_status=template.get("grants_status"),
     )
 
 
-def use_item(fighter: Fighter, item: Item) -> str:
+def use_item(
+    fighter: Fighter,
+    item: Item,
+    *,
+    granted_status: StatusEffect | None = None,
+) -> str:
     """Apply ``item`` to ``fighter`` and return a log message.
 
-    Healing never raises HP above ``max_hp``; drinking a potion at full
-    health is allowed but wasteful, and the message says so — unless the
-    potion also cures an active status, which is never wasteful.
+    Healing never raises HP above ``max_hp``; drinking a healing potion
+    at full health is allowed but wasteful, and the message says so —
+    unless it also cures an active status, which is never wasteful.
+    A status-granting potion needs the resolved ``granted_status``
+    template from the game layer, keeping data-file loading out of core.
     """
-    if item.kind == "potion" and item.heal > 0:
+    if item.kind == "potion" and (item.heal > 0 or item.grants_status):
         healed = min(item.heal, fighter.max_hp - fighter.hp)
         fighter.hp += healed
         cured = None
@@ -72,12 +82,18 @@ def use_item(fighter: Fighter, item: Item) -> str:
             status = get_status(fighter, item.cures_status)
             cure_status(fighter, item.cures_status)
             cured = status.name.lower() if status else item.cures_status
-        if healed == 0 and cured is None:
+        granted_message = None
+        if item.grants_status and granted_status is not None:
+            granted_message = apply_status(fighter, granted_status)
+        if healed == 0 and cured is None and granted_message is None:
             return f"{fighter.name} drinks a {item.name}, but is already at full health."
         message = f"{fighter.name} drinks a {item.name}"
         if healed:
             message += f" and recovers {healed} HP"
         if cured:
             message += f" and cures the {cured}"
-        return message + "."
+        message += "."
+        if granted_message:
+            message += f" {granted_message}"
+        return message
     return f"{fighter.name} uses the {item.name}. Nothing happens."
