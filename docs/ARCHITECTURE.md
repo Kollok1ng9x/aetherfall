@@ -237,6 +237,19 @@ are a deterministic golden-angle fan drawn under
 telegraphs/markers/floaters, disabled by reduced motion, and
 absent from the shapes fallback (which shows a `*` torch glyph).
 
+The README screenshot (`docs/images/aetherfall.png`, 0.17.0) is a real
+frame from this same `main.draw`, rendered headlessly by
+`tools/render_screenshot.py`: dummy SDL drivers are set before pygame
+is imported, the hero is walked toward the stairs through the normal
+`Game.player_move` rules (pathfound with `core.pathfinding.astar`),
+and `now_ms` is fixed, so field of view, explored memory, and the log
+are honest in-play state and the image is deterministic for a given
+seed/step count. The contributor front door around it — README,
+`CONTRIBUTING.md` (first-PR walkthrough and the 7-day claim
+reservation), `CODE_OF_CONDUCT.md`, and the issue/PR templates under
+`.github/` — is guarded by `tests/test_community_docs.py`, which
+checks the files exist, cross-link, and agree on the version.
+
 ## Controls (`keybindings.py`)
 
 Every action (move ×4, target, shoot, stun, frost, smoke, heal,
