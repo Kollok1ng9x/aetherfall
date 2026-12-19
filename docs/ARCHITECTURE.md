@@ -26,10 +26,12 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
 1. The player acts: move/bump-attack (stepping on a trap springs it
    immediately; a lethal trap ends the run before enemies act),
    shoot (`F`), throw a stun bomb
-   (`G`), drink a healing potion (`Q`), drink a regeneration potion
-   (`E`), read a blink scroll (`B`), wait (Space), or descend (`>`).
+   (`G`) or frost bomb (`X`), drink a healing potion (`Q`), drink a
+   regeneration potion (`E`), read a blink scroll (`B`), wait
+   (Space), descend (`>`), or bump a locked door (unlocks and steps
+   through with a brass key; without one it is a free wall bump).
    Entering/cycling/cancelling targeting (`Tab`/`Esc`) and toggling
-   the palette (`C`) are free. Illegal actions (wall bump,
+   the palette (`C`) or large text (`T`) are free. Illegal actions (wall bump,
    shooting/throwing with no legal target, descending while a boss
    ward seals the stairs) spend no turn. If the hero is stunned, the
    first turn-spending action attempt is the lost action instead:
@@ -72,7 +74,8 @@ from hidden randomness in a fight.
 ## Status effects (`core/status.py`, `data/status_effects.json`)
 
 - Definitions are data: `name`, `duration`, and `damage_per_turn`,
-  `healing_per_turn`, and/or `skips_turn` (stun).
+  `healing_per_turn`, `skips_turn` (stun, frozen), and/or
+  `breaks_on_damage` (frozen).
 - Reapplying refreshes instead of stacking (longer duration and stronger
   damage/healing win), which keeps the HUD readable.
 - Healing ticks before damage, so regeneration can keep a poisoned
@@ -90,6 +93,15 @@ from hidden randomness in a fight.
   like the bow) stun enemies. Failed throws spend neither bomb nor
   turn; throwing at a steadied target spends both and the log says
   the target shook it off.
+- Frozen (duration 2, from frost bombs thrown with `X`,
+  Tab-targetable) also skips actions, but any damage that reaches
+  the victim shatters it early (`core/status.py: break_on_damage`,
+  called from combat resolution, trap spikes, and poison ticks).
+  Order is regeneration, then poison — a poison tick that breaks
+  frozen lets the victim act that turn (for the hero,
+  `_pre_ticked_turn` prevents a double tick) — then the skip is
+  consumed. Breaking free grants the same one turn of immunity as
+  recovering, so freeze cannot lock a fighter out either.
 - The HUD names statuses and remaining turns in text; rings/markers on
   fighters are second signals, never the only ones.
 
@@ -103,8 +115,9 @@ from hidden randomness in a fight.
   (`heal`, optional `cures_status`/`grants_status`), `weapon` (`damage`,
   `range`, optional `status_on_hit` — the bow), `ammo` (`amount` per
   pickup), `armor` (`defense_bonus`), `melee_weapon` (`attack_bonus`),
-  `bomb` (`range` + `status_on_hit`), and `scroll` (`effect`, e.g.
-  `blink`). Guaranteed spawns (regeneration, stun bomb, blink scroll,
+  `bomb` (`range` + `status_on_hit`), `scroll` (`effect`, e.g.
+  `blink`), and `key` (unlocks one locked door). Guaranteed spawns
+  (regeneration, stun bomb, blink scroll, frost bomb, brass key,
   armor, melee weapon, arrows) are planned in `Game._spawn_items`;
   add new guaranteed content there.
 - **Armor:** one slot on the fighter (`armor_bonus`/`armor_key`/
@@ -157,8 +170,9 @@ both modes with dummy SDL drivers and compare pixel signatures.
 
 ## Controls (`keybindings.py`)
 
-Every action (move ×4, target, shoot, stun, heal, regen, blink,
-palette, wait, descend, cancel, save, load, restart) has a
+Every action (move ×4, target, shoot, stun, frost, heal, regen,
+blink, palette, large_text, wait, descend, cancel, save, load,
+restart) has a
 defaults-table entry;
 `main.handle_key` dispatches through the active bindings, and HUD/log
 text is generated from them (`controls_text`, `action_keys_text`) so
@@ -171,8 +185,8 @@ the current table are reported and ignored with defaults kept, so
 the result is always complete and duplicate-free. Note the ordering
 consequence: to reuse a key, free it with an earlier action's
 override first. The difficulty menu keys (1/2/3, Enter/Esc, S for
-seed entry, C for palette) are fixed and take precedence while the
-menu is open.
+seed entry, C for palette, T for large text) are fixed and take
+precedence while the menu is open.
 
 ## Difficulty (`core/difficulty.py`)
 
@@ -301,6 +315,40 @@ there. Invalid `data/elites.json` fields fall back/clamp field by
 field (`elite_settings_from_template`), so tuning can never crash
 spawning or make an elite weaker than its base.
 
+## Locked doors (`core/doors.py`)
+
+From level 2, `place_locked_door` carves one locked door into a wall
+beside a room beyond the spawn room, with a one-tile loot alcove
+behind it (greater health potion; elixir from level 6), using its
+own RNG stream (level seed + 5). The door tile stays `WALL` in the
+grid while locked, so FOV, ranged line of sight, blink destinations,
+and enemy A* all treat it as solid with no special cases; unlocking
+flips it to `FLOOR`. The alcove's only non-wall neighbor is the door
+and the door's only floor neighbors are the room tile and the
+alcove, so the alcove is a dead end: it is never a shortcut and the
+stairs stay reachable without the key by construction. A brass key
+joins the guaranteed item plan whenever a door exists and spawns in
+a normal room. Bump-unlock (`Game.player_move`) spends the key and
+the turn and steps through; bumping without a key is a free wall
+bump with a log explanation. Doors draw in both renderers (barred
+slab + keyhole, `+` glyph in shapes; opened = open frame) and mark
+on the minimap once explored. Door/alcove/locked state is saved
+(additive `doors` field; load validates grid agreement).
+
+## Large text (`core/palette.py` settings, `main.draw`)
+
+The `large_text` preference shares `~/.aetherfall/settings.json`
+with the palette (load/save helpers preserve each other's keys;
+missing/corrupt means off). Selection: **T** on the difficulty menu
+(fixed) or in game (remappable `large_text` action, free), or
+`--large-text` / `--no-large-text` at launch (overrides and
+re-saves). Like the palette it is a front-end preference, not run
+state: not in saves, kept across load/restart. Rendering: a larger
+bold white-on-black HUD/log font, a compact six-line
+`Game.hud_lines` layout that fits beside the minimap at that font
+(asserted with real font metrics in tests), one log line instead of
+two, and a wider difficulty menu. The menu and HUD name the state.
+
 ## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
 
 `Game.minimap_markers` decides eligibility; `draw_minimap` only
@@ -309,7 +357,8 @@ unexplored tiles stay panel-dark. Stairs mark once explored. The
 boss marks its exact tile only while currently visible; otherwise,
 if the stairs are explored, the marker sits on the stairs (the boss
 room) so the map never tracks the boss through walls. Revealed traps
-mark once explored (orange X while live, gray dot once spent);
+mark once explored (orange X while live, gray dot once spent) and
+explored doors mark as a square (filled center while locked);
 hidden traps, enemies, and items are never marked. The panel anchors
 to the HUD top-right (`minimap_rect`) clear of the log, in both
 renderer modes.
@@ -331,7 +380,8 @@ saved; targeting mode is transient and is not saved.
 stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
 aiming, statuses, stun immunity, equipped armor, boss identity, and
 elite identity/drop state), floor items (including scroll `effect`),
-traps (hidden/revealed/triggered), inventory, explored
+traps (hidden/revealed/triggered), doors (position/alcove/locked),
+inventory, explored
 tiles, log, seed, level, turn count, difficulty, enemies defeated,
 equipped weapon, boss-reward state, and the new-record note.
 Visible tiles
@@ -356,7 +406,9 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
 - A failed player action spends neither a turn nor a resource.
 - A living boss seals the stairs; defeating it grants its reward once.
 - Stun costs exactly one action, cancels held aim, and recovering
-  grants one turn of stun immunity — no stun-locks.
+  grants one turn of stun immunity — no stun-locks. Frozen skips up
+  to two actions but any damage shatters it, with the same immunity
+  on breaking free — no freeze-locks.
 - Only strictly better armor/weapons equip; replaced equipment
   drops, never vanishes. Weapon bonus is melee-only.
 - Every defeated enemy is counted exactly once in the run summary,
@@ -376,6 +428,11 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   neither scroll nor turn.
 - Elites never include the boss, never change a seed's layout or
   spawns, and drop their potion exactly once.
+- A locked door's alcove is a dead end: the stairs and the brass
+  key are always reachable without unlocking, and nothing paths,
+  sees, or blinks through a locked door.
+- Large text is always reachable (menu T, in-game action,
+  `--large-text`) and free; its HUD lines fit beside the minimap.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
   death, run summary) in words, not just color.
