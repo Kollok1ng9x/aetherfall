@@ -48,12 +48,14 @@ def test_items_have_required_fields():
     assert "short_bow" in items
     assert "arrows" in items
     assert "stun_bomb" in items
+    assert "blink_scroll" in items
     assert any(item["kind"] == "armor" for item in items.values())
     assert any(item["kind"] == "melee_weapon" for item in items.values())
     for key, item in items.items():
         assert item["name"], key
         assert item["kind"] in (
-            "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon"
+            "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon",
+            "scroll",
         ), key
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
@@ -68,6 +70,8 @@ def test_items_have_required_fields():
             assert item["defense_bonus"] > 0, key
         if item["kind"] == "melee_weapon":
             assert item["attack_bonus"] > 0, key
+        if item["kind"] == "scroll":
+            assert item["effect"], key
         if item["kind"] == "bomb":
             assert item["range"] >= 2, key
             assert item["status_on_hit"] in statuses, key
@@ -144,3 +148,24 @@ def test_melee_weapons_improve_by_tier():
     assert items["dagger"]["attack_bonus"] == 1
     assert items["sword"]["attack_bonus"] == 2
     assert items["axe"]["attack_bonus"] == 3
+
+
+def test_blink_scroll_is_a_scroll_with_blink_effect():
+    scroll = load("items.json")["blink_scroll"]
+    assert scroll["name"] == "Blink Scroll"
+    assert scroll["kind"] == "scroll"
+    assert scroll["effect"] == "blink"
+
+
+def test_elite_modifiers_have_required_fields():
+    items = load("items.json")
+    elite = load("elites.json")["elite"]
+    assert elite["name_prefix"] == "Elite"
+    assert elite["min_level"] == 3
+    assert 0 < elite["chance"] < 0.5  # small chance, not every enemy
+    assert elite["hp_multiplier"] > 1
+    assert elite["attack_bonus"] > 0
+    assert elite["ranged_attack_bonus"] > 0
+    assert elite["drop_item"] in items
+    assert items[elite["drop_item"]]["kind"] == "potion"
+    assert elite["marker"]
