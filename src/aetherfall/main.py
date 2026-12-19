@@ -18,7 +18,13 @@ from aetherfall.core.difficulty import (
     difficulty_settings,
 )
 from aetherfall.core.fov import compute_fov
-from aetherfall.core.items import Item, equip_armor, item_from_template, use_item
+from aetherfall.core.items import (
+    Item,
+    equip_armor,
+    equip_weapon,
+    item_from_template,
+    use_item,
+)
 from aetherfall.core.map_gen import FLOOR, generate_dungeon, is_walkable
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.ranged import can_ranged_attack, distance
@@ -126,6 +132,18 @@ def load_enemy_templates() -> dict:
             "color": [200, 70, 90],
             "status_on_hit": "stun",
         },
+        "ember_imp": {
+            "name": "Ember Imp",
+            "hp": 11,
+            "attack": 5,
+            "defense": 0,
+            "speed": 11,
+            "tier": 2,
+            "color": [255, 120, 60],
+            "ranged_range": 5,
+            "ranged_attack": 5,
+            "status_on_hit": "poison",
+        },
         "aether_warden": {
             "name": "Aether Warden",
             "hp": 48,
@@ -208,6 +226,24 @@ def load_item_templates() -> dict:
             "defense_bonus": 3,
             "color": [220, 225, 240],
         },
+        "dagger": {
+            "name": "Dagger",
+            "kind": "melee_weapon",
+            "attack_bonus": 1,
+            "color": [200, 205, 220],
+        },
+        "sword": {
+            "name": "Sword",
+            "kind": "melee_weapon",
+            "attack_bonus": 2,
+            "color": [170, 200, 240],
+        },
+        "axe": {
+            "name": "Axe",
+            "kind": "melee_weapon",
+            "attack_bonus": 3,
+            "color": [240, 170, 90],
+        },
     }
 
 
@@ -274,6 +310,8 @@ class Game:
             "arrows": 12,
         }
         self.turn_count = 0
+        self.enemies_defeated = 0
+        self._counted_kills: set[int] = set()
         self.log: list[str] = self._opening_log()
         self.grid: list[list[int]] = []
         self.rooms = []
@@ -307,7 +345,7 @@ class Game:
                 f"{self._key_text('heal')} heals; {self._key_text('regen')} "
                 "regenerates."
             ),
-            "Walk over armor to equip it if it beats what you wear. Cultists stun!",
+            "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
             "Archers aim for a turn before firing — break their line of sight!",
         ]
 
@@ -324,6 +362,8 @@ class Game:
         self.choosing_difficulty = False
         self.level = 1
         self.turn_count = 0
+        self.enemies_defeated = 0
+        self._counted_kills = set()
         self.player = Fighter(
             name="Hero",
             hp=40,
@@ -351,6 +391,7 @@ class Game:
             "difficulty": self.difficulty,
             "level": self.level,
             "turn_count": self.turn_count,
+            "enemies_defeated": self.enemies_defeated,
             "grid": grid_to_rows(self.grid),
             "rooms": [
                 {
@@ -418,6 +459,15 @@ class Game:
             or game.turn_count < 0
         ):
             raise SaveError("Save field 'turn_count' must be a non-negative integer.")
+        game.enemies_defeated = data.get("enemies_defeated", 0)
+        if (
+            not isinstance(game.enemies_defeated, int)
+            or isinstance(game.enemies_defeated, bool)
+            or game.enemies_defeated < 0
+        ):
+            raise SaveError(
+                "Save field 'enemies_defeated' must be a non-negative integer."
+            )
         game.grid = grid_from_rows(data.get("grid"))
         game.rooms = rooms_from_data(data.get("rooms"), game.grid)
         stairs = data.get("stairs")
@@ -445,6 +495,11 @@ class Game:
                 if enemy.position in occupied:
                     raise SaveError("Save has two living combatants on one tile.")
                 occupied.add(enemy.position)
+        # Dead enemies in the save were already counted before saving;
+        # never count them again after load.
+        game._counted_kills = {
+            id(enemy) for enemy in game.enemies if not enemy.is_alive
+        }
         items_data = data.get("items")
         if not isinstance(items_data, list):
             raise SaveError("Save field 'items' must be a list.")
@@ -552,6 +607,7 @@ class Game:
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
+        self._counted_kills = set()
         self.cancel_targeting(log=False)
         self._update_fov()
 
@@ -760,6 +816,7 @@ class Game:
 
     def _check_boss_defeat(self) -> None:
         """Grant the one-time boss reward when the boss first falls."""
+        self._record_kills()
         boss = self.boss_enemy()
         if boss is None or boss.is_alive or self._boss_reward_claimed:
             return
@@ -789,8 +846,8 @@ class Game:
         # Healing potions scattered in rooms away from the entrance;
         # deeper levels can hold stronger brews. The rest of the plan is
         # guaranteed content so every system is obtainable in normal
-        # play: regeneration and a stun bomb from level 2, one armor
-        # (better on deeper levels), and arrows to keep the bow usable.
+        # play: regeneration and a stun bomb from level 2, one armor and
+        # one melee weapon (better on deeper levels), and arrows.
         pool = ["health_potion"]
         if self.level >= 2 and "greater_health_potion" in templates:
             pool.append("greater_health_potion")
@@ -817,6 +874,11 @@ class Game:
         )
         if armor_key in templates:
             plan.append(armor_key)
+        weapon_key = (
+            "axe" if self.level >= 6 else "sword" if self.level >= 3 else "dagger"
+        )
+        if weapon_key in templates:
+            plan.append(weapon_key)
         rooms = list(self.rooms[1:])  # copy: never shuffle the real rooms
         if not rooms:
             return items
@@ -882,6 +944,16 @@ class Game:
                 f"defense {player.effective_defense}"
             )
         return f"Armor: none, defense {player.effective_defense}"
+
+    def weapon_text(self) -> str:
+        """HUD weapon/attack summary, e.g. 'Sword (+2), attack 10'."""
+        player = self.player
+        if player.weapon_bonus > 0:
+            return (
+                f"Weapon: {player.weapon_name} (+{player.weapon_bonus}), "
+                f"attack {player.effective_attack}"
+            )
+        return f"Weapon: none, attack {player.effective_attack}"
 
     def _resolve_stunned_turn(self) -> bool:
         """If the hero is stunned, spend this action recovering.
@@ -1214,13 +1286,17 @@ class Game:
     def _pick_up_items(self) -> None:
         remaining = []
         for item in self.items:
-            if item.position == self.player.position and item.kind == "armor":
-                equipped, message, replaced_key = equip_armor(self.player, item)
+            if item.position == self.player.position and item.kind in (
+                "armor",
+                "melee_weapon",
+            ):
+                equip = equip_armor if item.kind == "armor" else equip_weapon
+                equipped, message, replaced_key = equip(self.player, item)
                 self.log.append(message)
                 if equipped:
                     self._play("equip")
                     if replaced_key:
-                        # The old armor drops here; it is not destroyed.
+                        # The old equipment drops here; not destroyed.
                         # It joins `remaining` after this pickup pass, so
                         # it cannot be re-grabbed in the same step.
                         template = load_item_templates().get(replaced_key)
@@ -1231,7 +1307,7 @@ class Game:
                                 )
                             )
                 else:
-                    # Equal/worse armor stays on the floor.
+                    # Equal/worse equipment stays on the floor.
                     remaining.append(item)
             elif item.position == self.player.position:
                 self.inventory[item.key] = (
@@ -1248,13 +1324,38 @@ class Game:
                 remaining.append(item)
         self.items = remaining
 
+    def _record_kills(self) -> None:
+        """Count each defeated enemy exactly once, however it died.
+
+        Melee, bow, poison ticks, and the boss all funnel through here;
+        the counted-id set (reset per floor, seeded from dead enemies
+        on load) makes double-counting impossible.
+        """
+        for enemy in self.enemies:
+            if not enemy.is_alive and id(enemy) not in self._counted_kills:
+                self._counted_kills.add(id(enemy))
+                self.enemies_defeated += 1
+
+    def run_summary(self) -> str:
+        """One-line summary of the run, shown on death and in the HUD."""
+        enemy_word = "enemy" if self.enemies_defeated == 1 else "enemies"
+        return (
+            f"Run summary: {self.difficulty_label}, depth {self.level}, "
+            f"{self.turn_count} turns, {self.enemies_defeated} {enemy_word} "
+            f"defeated, seed {self.seed}."
+        )
+
     def _announce_death(self) -> None:
         if not self.player.is_alive and not self._death_announced:
+            self._record_kills()
             self._death_announced = True
             self.log.append(
                 f"You have fallen on level {self.level}. "
                 f"Press {self._key_text('restart')} to try again."
             )
+            # Summary is its own last log line (the HUD shows the last
+            # two), so it is never overwritten by the death message.
+            self.log.append(self.run_summary())
 
     def _finish_player_turn(self) -> None:
         """End the hero's turn: poison ticks, then enemies act."""
@@ -1331,6 +1432,7 @@ class Game:
                 self.log.append(resolve_attack(enemy, self.player))
                 self._play("player_hurt")
         self._check_boss_defeat()
+        self._record_kills()
         self._announce_death()
         if (
             self.player.is_alive
@@ -1401,9 +1503,16 @@ class Game:
                 f"Healing potions: {self.potion_count()}   "
                 f"Regen potions: {self.regeneration_potion_count()}   "
                 f"Stun bombs: {self.stun_bomb_count()}   "
-                f"Arrows: {self.arrow_count()}"
+                f"Arrows: {self.arrow_count()}   "
+                f"{self.weapon_text()}"
             ),
-            "   ".join(effects) if effects else "No status effects",
+            (
+                self.run_summary()
+                if not self.player.is_alive
+                else "   ".join(effects)
+                if effects
+                else "No status effects"
+            ),
             controls_text(self.keybindings),
         ]
 

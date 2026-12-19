@@ -228,6 +228,24 @@ def _draw_item_sprite(screen, item: Item, center, tile: int) -> None:
             pygame.draw.line(screen, COLOR_STUN, (x, y - 8), (x + dx, y + dy), 2)
         pygame.draw.line(screen, COLOR_STUN, (x - 3, y + 2), (x + 3, y + 2), 2)
         pygame.draw.line(screen, COLOR_STUN, (x, y - 1), (x, y + 5), 2)
+    elif item.kind == "melee_weapon":
+        if item.attack_bonus >= 3:  # axe: haft plus broad head
+            pygame.draw.line(screen, COLOR_WOOD, (x - 5, y + 9), (x + 4, y - 8), 3)
+            pygame.draw.polygon(
+                screen, item.color,
+                [(x + 2, y - 10), (x + 11, y - 6), (x + 9, y + 2), (x + 3, y - 1)],
+            )
+            pygame.draw.polygon(
+                screen, COLOR_OUTLINE,
+                [(x + 2, y - 10), (x + 11, y - 6), (x + 9, y + 2), (x + 3, y - 1)], 1,
+            )
+        else:  # dagger (short) / sword (long): blade, guard, grip; pips = bonus
+            tip = (x + 5, y - 5) if item.attack_bonus == 1 else (x + 9, y - 10)
+            pygame.draw.line(screen, item.color, (x - 3, y + 4), tip, 3)
+            pygame.draw.line(screen, COLOR_WOOD, (x - 6, y + 1), (x, y + 7), 2)
+            pygame.draw.line(screen, COLOR_WOOD, (x - 3, y + 4), (x - 7, y + 8), 3)
+        for pip in range(min(3, item.attack_bonus)):
+            pygame.draw.circle(screen, COLOR_OUTLINE, (x - 8 + pip * 4, y + 10), 1)
     elif item.kind == "weapon":
         pygame.draw.arc(
             screen, COLOR_WOOD, (x - 8, y - 10, 14, 20), -1.2, 1.2, 3
@@ -249,7 +267,14 @@ def _draw_unknown_glyph(screen, center, color) -> None:
     pygame.draw.circle(screen, COLOR_OUTLINE, center, 2)
 
 
-_ITEM_GLYPHS = {"potion": "P", "ammo": "A", "armor": "S", "bomb": "*", "weapon": "B"}
+_ITEM_GLYPHS = {
+    "potion": "P",
+    "ammo": "A",
+    "armor": "S",
+    "bomb": "*",
+    "weapon": "B",
+    "melee_weapon": "W",
+}
 
 
 def draw_item(
@@ -303,8 +328,23 @@ def _draw_hero_sprite(screen, fighter: Fighter, center, tile: int) -> None:
         pygame.draw.polygon(
             screen, COLOR_OUTLINE, [(x - 5, y - 2), (x + 5, y - 2), (x, y + 7)], 1
         )
-    pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 11, y - 5), 2)
-    pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+    # Held weapon shows the equipped tier: bare hand sword, dagger,
+    # longer sword, then axe head.
+    if fighter.weapon_bonus >= 3:
+        pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)
+        pygame.draw.polygon(
+            screen, (240, 170, 90),
+            [(x + 8, y - 9), (x + 14, y - 5), (x + 12, y + 1), (x + 9, y - 2)],
+        )
+    elif fighter.weapon_bonus == 1:
+        pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 9, y - 2), 2)
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+    elif fighter.weapon_bonus == 2:
+        pygame.draw.line(screen, (170, 200, 240), (x + 6, y + 4), (x + 13, y - 8), 2)
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+    else:
+        pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 11, y - 5), 2)
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
 
 
 def _draw_bat_sprite(screen, fighter, center, tile):
@@ -407,12 +447,37 @@ def _draw_warden_sprite(screen, fighter, center, tile):
     pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 3), 3, 1)
 
 
+def _draw_imp_sprite(screen, fighter, center, tile):
+    x, y = center
+    for side in (-1, 1):  # small bat wings
+        pygame.draw.polygon(
+            screen, dim(fighter.color, 2),
+            [(x, y), (x + side * 12, y - 6), (x + side * 9, y + 3), (x, y + 4)],
+        )
+    pygame.draw.circle(screen, fighter.color, (x, y - 3), 5)
+    for side in (-1, 1):  # horns
+        pygame.draw.polygon(
+            screen, COLOR_STUN,
+            [(x + side * 3, y - 7), (x + side * 7, y - 12), (x + side * 6, y - 5)],
+        )
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y - 4), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y - 4), 1)
+    # Ember flame in hand: the ranged poison tell.
+    pygame.draw.polygon(
+        screen, COLOR_STUN, [(x + 8, y + 8), (x + 11, y + 1), (x + 13, y + 8)]
+    )
+    pygame.draw.polygon(
+        screen, fighter.color, [(x + 9, y + 8), (x + 11, y + 4), (x + 12, y + 8)]
+    )
+
+
 _FIGHTER_SPRITES = {
     "cave_bat": _draw_bat_sprite,
     "goblin_skirmisher": _draw_goblin_sprite,
     "slime": _draw_slime_sprite,
     "skeleton_archer": _draw_archer_sprite,
     "cultist": _draw_cultist_sprite,
+    "ember_imp": _draw_imp_sprite,
     "obsidian_golem": _draw_golem_sprite,
     "aether_warden": _draw_warden_sprite,
 }
