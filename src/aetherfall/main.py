@@ -118,6 +118,8 @@ from aetherfall.core.status import (
 from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
 from aetherfall.core.visuals import (
     VisualEffects,
+    ao_edges,
+    dust_motes,
     glow_pulse,
     hp_bar_fraction,
     torch_brightness,
@@ -138,6 +140,7 @@ from aetherfall.sprites import (
     RENDERER_SPRITES,
     draw_death_ghost,
     draw_door,
+    draw_dust_motes,
     draw_fighter,
     draw_floater,
     draw_glow,
@@ -3523,7 +3526,9 @@ def draw(
     damage, and capped floating combat numbers, plus (0.20.0)
     deterministic floor/wall texture variants, a pulsing glow under
     visible items/stairs/ready shrines, beveled UI panels, and an
-    HP bar beside the numeric HP. ``now_ms`` is
+    HP bar beside the numeric HP, plus (0.21.0) ambient occlusion
+    darkening floors toward explored neighbouring walls and dust
+    motes drifting in the torchlight (visible tiles only). ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
     Lighting/animation are rendering-only: explored memory is never
@@ -3625,6 +3630,36 @@ def draw(
                     and (x, y + 1) in game.explored
                     and game.grid[y + 1][x] == FLOOR
                 ),
+                # Ambient occlusion (0.21.0): floor darkens toward
+                # neighbouring walls the player has already
+                # explored — never toward an unseen wall, so the
+                # shading cannot leak layout.
+                ao=(
+                    ao_edges(
+                        north=(
+                            y > 0
+                            and (x, y - 1) in game.explored
+                            and game.grid[y - 1][x] != FLOOR
+                        ),
+                        south=(
+                            y + 1 < GRID_HEIGHT
+                            and (x, y + 1) in game.explored
+                            and game.grid[y + 1][x] != FLOOR
+                        ),
+                        west=(
+                            x > 0
+                            and (x - 1, y) in game.explored
+                            and game.grid[y][x - 1] != FLOOR
+                        ),
+                        east=(
+                            x + 1 < GRID_WIDTH
+                            and (x + 1, y) in game.explored
+                            and game.grid[y][x + 1] != FLOOR
+                        ),
+                    )
+                    if tile_value == FLOOR and sprites_mode
+                    else ()
+                ),
             )
     if lit:
         # Vignette over tiles, under everything that must stay
@@ -3636,6 +3671,24 @@ def draw(
                 hero_y * TILE_SIZE + TILE_SIZE // 2,
             ),
             radius=8 * TILE_SIZE,
+        )
+    if lit:
+        # Dust motes (0.21.0) drifting in the torchlight, above
+        # the tiles/vignette but below torches/entities/markers.
+        # Only motes on visible tiles draw, so they never mark
+        # unseen layout; reduced motion stills them in place.
+        draw_dust_motes(
+            board,
+            [
+                mote
+                for mote in dust_motes(
+                    now_ms,
+                    game.player.position,
+                    reduced_motion=game.reduced_motion,
+                )
+                if (int(mote[0]), int(mote[1])) in game.visible
+            ],
+            tile=TILE_SIZE, mode=mode,
         )
     for torch_position in wall_torches:
         if torch_position in game.explored:

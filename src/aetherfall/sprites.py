@@ -44,6 +44,9 @@ dimmed memory apply automatically; visible items, stairs, and ready
 shrines sit in a soft pulsing glow (steady under reduced motion,
 never from memory); overlay/menu/death panels are beveled with
 corner rivets and the HUD gains an HP bar beside the numeric HP.
+Ambient depth (0.21.0): floors darken toward explored neighbouring
+walls (ambient occlusion, deeper in corners, capped alpha) and dust
+motes drift in the torchlight on visible tiles only.
 Compare before/after by toggling
 lighting (F2) / reduced motion (F3) or launching with
 ``AETHERFALL_RENDERER=shapes`` for the original flat look.
@@ -90,6 +93,9 @@ from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import get_status
 from aetherfall.core.traps import Trap
 from aetherfall.core.visuals import (
+    AO_CORNER_ALPHA,
+    AO_DEPTH_PX,
+    ao_strip_alpha,
     floor_bevel,
     hp_bar_band,
     lit_color,
@@ -433,6 +439,40 @@ def draw_particles(
         )
 
 
+def draw_dust_motes(
+    screen: pygame.Surface,
+    motes,
+    *,
+    tile: int,
+    mode: str,
+) -> None:
+    """Dust motes in torchlight (0.21.0, sprites only).
+
+    ``motes`` comes from ``core/visuals.dust_motes`` — already
+    filtered by the caller to visible tiles with lighting on, so
+    a mote never marks unseen layout. Warm pale specks, faint
+    enough to sit under entities/markers without competing.
+    """
+    if mode != RENDERER_SPRITES:
+        return
+    for x_tiles, y_tiles, alpha, radius in motes:
+        if alpha <= 0:
+            continue
+        speck = pygame.Surface(
+            (radius * 2 + 1, radius * 2 + 1), pygame.SRCALPHA
+        )
+        pygame.draw.circle(
+            speck, (255, 226, 170, alpha), (radius, radius), radius
+        )
+        screen.blit(
+            speck,
+            (
+                round(x_tiles * tile) - radius,
+                round(y_tiles * tile) - radius,
+            ),
+        )
+
+
 def draw_wall_torch(
     screen: pygame.Surface,
     position: tuple[int, int],
@@ -524,6 +564,7 @@ def draw_tile(
     front_face: bool = False,
     warmth: float = 0.0,
     biome: Biome | None = None,
+    ao: tuple[str, ...] = (),
 ) -> None:
     """One dungeon tile; explored-but-unseen tiles are dimmed memory.
 
@@ -642,6 +683,53 @@ def draw_tile(
                 pygame.draw.rect(
                     screen, speckle, (left + 14 - offset // 2, top + 16, 2, 2)
                 )
+            # Ambient occlusion (0.21.0): gradient strips darken
+            # the floor toward known neighbouring walls, deeper in
+            # corners where two walls meet. ``ao`` is decided by
+            # the caller from explored tiles only, so occlusion
+            # never reveals an unseen wall; alpha is capped (see
+            # core/visuals) so wall-adjacent traps/doors/items stay
+            # readable, and memory tiles occlude dimmed like the
+            # rest of their texture.
+            if ao:
+                span = tile - 1
+                for edge in ao:
+                    for step in range(AO_DEPTH_PX):
+                        alpha = ao_strip_alpha(step)
+                        if alpha <= 0:
+                            continue
+                        strip = pygame.Surface((span, 1), pygame.SRCALPHA)
+                        strip.fill((0, 0, 0, alpha))
+                        if edge == "north":
+                            screen.blit(strip, (left, top + step))
+                        elif edge == "south":
+                            screen.blit(strip, (left, top + span - 1 - step))
+                        elif edge == "west":
+                            screen.blit(
+                                pygame.transform.rotate(strip, 90),
+                                (left + step, top),
+                            )
+                        elif edge == "east":
+                            screen.blit(
+                                pygame.transform.rotate(strip, 90),
+                                (left + span - 1 - step, top),
+                            )
+                for vertical, horizontal, cx, cy in (
+                    ("north", "west", left, top),
+                    ("north", "east", left + span - AO_DEPTH_PX, top),
+                    ("south", "west", left, top + span - AO_DEPTH_PX),
+                    (
+                        "south", "east",
+                        left + span - AO_DEPTH_PX,
+                        top + span - AO_DEPTH_PX,
+                    ),
+                ):
+                    if vertical in ao and horizontal in ao:
+                        corner = pygame.Surface(
+                            (AO_DEPTH_PX, AO_DEPTH_PX), pygame.SRCALPHA
+                        )
+                        corner.fill((0, 0, 0, AO_CORNER_ALPHA))
+                        screen.blit(corner, (cx, cy))
         else:
             # Extruded wall: top face catches the light, the front
             # face (lower band, only above a known floor) is the
