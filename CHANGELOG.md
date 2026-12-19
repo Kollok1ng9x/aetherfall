@@ -6,6 +6,35 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-19
+
+### Added
+
+- Ambient depth, presentation only: floor tiles now darken toward
+  neighbouring walls (ambient occlusion — quadratic gradient
+  strips on the wall side, deeper in corners where two walls
+  meet, math in pure `core/visuals.ao_edges`/`ao_strip_alpha`), so
+  rooms read as carved space under the extruded walls. Occlusion
+  is computed from explored tiles only, so shading can never
+  reveal an unseen wall, and alpha is capped under half black so
+  wall-adjacent traps, doors, and items stay plainly readable in
+  both palettes, visible or dimmed memory. Faint dust motes drift
+  in the hero's torchlight (`core/visuals.dust_motes`, a pure
+  golden-angle scatter with no RNG stream, alpha fading at the
+  edge of the light), drawn only on visible tiles and only while
+  torch lighting is on; F3 reduced motion stills them in place
+  and the shapes fallback stays flat. README screenshot
+  regenerated.
+
+### Changed
+
+- Presentation only: gameplay, balance, turn order, field of view,
+  pathfinding, seed generation, spawns, and the save format are
+  unchanged from 0.20.0, and 0.20.0 saves load exactly as before
+  (occlusion/mote state is never saved). The claimable good first
+  issues (#43–#49) were left untouched for newcomers; no outside
+  contributor work was merged in this release.
+
 ## [0.20.0] - 2026-12-19
 
 ### Added

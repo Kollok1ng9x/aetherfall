@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.20.0). Descend floor by floor, fight what
+> Status: early development (v0.21.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -181,7 +181,14 @@ actively looked after:
   from memory, so nothing unseen is revealed); menu/overlay/death
   panels are beveled with corner rivets; and the HUD gains an HP
   bar under the minimap beside the numeric `HP n/max` text (fill
-  level and quarter ticks read by position, never color alone)
+  level and quarter ticks read by position, never color alone).
+  Ambient depth (0.21.0): floor tiles darken toward neighbouring
+  walls you have already explored (ambient occlusion, deeper in
+  corners where two walls meet, capped so wall-adjacent traps,
+  doors, and items stay readable, and never toward an unseen wall
+  so shading cannot leak layout), and faint dust motes drift in
+  your torchlight on visible tiles only (F3 stills them in place;
+  F2 lighting off removes them; shapes stays flat)
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -530,6 +537,7 @@ ruff check src tests tools
 - [x] Depth biomes: named two-floor themes with tile tints (0.18.0)
 - [x] Movement/combat juice: tile slides, lunge/flash, capped floaters, hero-damage shake (0.19.0)
 - [x] Stone & glow: tile texture variants, item/stairs/shrine glow, beveled panels, HUD HP bar (0.20.0)
+- [x] Ambient depth: wall ambient occlusion + dust motes in torchlight (0.21.0)
 
 ## Contributing
 
