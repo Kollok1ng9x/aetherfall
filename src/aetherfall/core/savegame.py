@@ -21,6 +21,7 @@ Layout (version 1)::
       "items": [ ...item... ],
       "traps": [ ...trap... ],   // additive; older saves load with none
       "doors": [ ...door... ],   // additive; older saves load with none
+      "shrines": [ ...shrine... ], // additive; older saves load with none
       // fighter "is_elite"/"elite_drop"/"elite_drop_claimed", item
       // "effect" (scrolls), and status "breaks_on_damage" (frozen)
       // are likewise additive optional fields
@@ -41,6 +42,7 @@ from aetherfall.core.combat import Fighter
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
+from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
 from aetherfall.core.traps import Trap
 
@@ -145,6 +147,18 @@ def door_to_dict(door: LockedDoor) -> dict:
         "position": list(door.position),
         "alcove": list(door.alcove),
         "locked": door.locked,
+    }
+
+
+def shrine_to_dict(shrine: Shrine) -> dict:
+    return {
+        "key": shrine.key,
+        "name": shrine.name,
+        "position": list(shrine.position),
+        "heal_fraction": shrine.heal_fraction,
+        "color": list(shrine.color),
+        "glyph": shrine.glyph,
+        "spent": shrine.spent,
     }
 
 
@@ -378,6 +392,31 @@ def door_from_dict(data: object, field: str) -> LockedDoor:
         position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
         alcove=_as_position(data.get("alcove"), f"{field}.alcove"),  # type: ignore[union-attr]
         locked=_as_bool(data.get("locked", True), f"{field}.locked"),  # type: ignore[union-attr]
+    )
+
+
+def shrine_from_dict(data: object, field: str) -> Shrine:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    heal_fraction = data.get("heal_fraction", 0.4)  # type: ignore[union-attr]
+    _require(
+        isinstance(heal_fraction, (int, float))
+        and not isinstance(heal_fraction, bool)
+        and 0 < heal_fraction <= 1,
+        f"Save field '{field}.heal_fraction' must be in (0, 1].",
+    )
+    glyph = data.get("glyph", "&")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    return Shrine(
+        key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        heal_fraction=float(heal_fraction),  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [95, 235, 170]), f"{field}.color"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
     )
 
 

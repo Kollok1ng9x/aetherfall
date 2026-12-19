@@ -12,10 +12,11 @@ Two palettes exist:
 * ``colorblind`` — semantic colors are remapped to an Okabe–Ito style
   set chosen to stay distinguishable under the common forms of color
   vision deficiency (deuteranopia/protanopia/tritanopia): hero, each
-  enemy type, item kinds, traps, status markers, the boss, the target
-  marker, and minimap markers differ by hue *and* brightness, and the
-  existing silhouettes/glyphs/labels (hero ``H``, trap glyphs, status
-  shapes, ``BOSS``/``TARGET``/elite star) remain as non-color signals.
+  enemy type, item kinds, traps, healing shrines, status markers, the
+  boss, the target marker, and minimap markers differ by hue *and*
+  brightness, and the existing silhouettes/glyphs/labels (hero ``H``,
+  trap and shrine glyphs, status shapes, ``BOSS``/``TARGET``/elite
+  star) remain as non-color signals.
 
 Selection is reachable without editing code: press **C** on the
 difficulty menu (or in game, remappable as the ``palette`` action), or
@@ -66,6 +67,7 @@ _COLORBLIND_ENEMIES: dict[str, Color] = {
     "skeleton_archer": _WHITE,
     "cultist": _VERMILLION,
     "ember_imp": _ORANGE,
+    "frost_wraith": (170, 230, 255),
     "obsidian_golem": _BLUE,
     "aether_warden": _REDDISH_PURPLE,
 }
@@ -92,6 +94,12 @@ _COLORBLIND_ITEM_KINDS: dict[str, Color] = {
 _COLORBLIND_TRAPS: dict[str, Color] = {
     "spike_trap": _WHITE,
     "snare_trap": _ORANGE,
+}
+# Bluish green: distinct from trap orange/white, door orange/yellow,
+# stairs white, boss reddish purple, and hero yellow; the altar
+# silhouette, ``&`` glyph, and triangle minimap marker carry the rest.
+_COLORBLIND_SHRINES: dict[str, Color] = {
+    "healing_shrine": _BLUISH_GREEN,
 }
 _COLORBLIND_STATUSES: dict[str, Color] = {
     "poison": _BLUISH_GREEN,
@@ -120,6 +128,8 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_trap_spent": (130, 130, 140),
         "door": (200, 160, 90),
         "minimap_door": (240, 200, 80),
+        "minimap_shrine": (95, 235, 170),
+        "minimap_shrine_spent": (130, 130, 140),
     },
     PALETTE_COLORBLIND: {
         "hero": _COLORBLIND_HERO,
@@ -137,6 +147,8 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_trap_spent": (150, 150, 160),
         "door": _ORANGE,
         "minimap_door": _YELLOW,
+        "minimap_shrine": _BLUISH_GREEN,
+        "minimap_shrine_spent": (150, 150, 160),
     },
 }
 
@@ -198,6 +210,13 @@ def trap_color(palette: str, *, key: str, default_color: Color) -> Color:
     if normalize_palette(palette) != PALETTE_COLORBLIND:
         return default_color
     return _COLORBLIND_TRAPS.get(key, _ORANGE)
+
+
+def shrine_color(palette: str, *, key: str, default_color: Color) -> Color:
+    """Display color for a healing shrine under ``palette``."""
+    if normalize_palette(palette) != PALETTE_COLORBLIND:
+        return default_color
+    return _COLORBLIND_SHRINES.get(key, _BLUISH_GREEN)
 
 
 def status_color(palette: str, status_key: str, default_color: Color) -> Color:
