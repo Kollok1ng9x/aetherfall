@@ -208,7 +208,8 @@ def test_lethal_trap_ends_run_without_enemy_turn_or_pickup():
     assert game.turn_count == turns + 1
     assert enemy.position == (6, 6)  # enemies got no free turn
     assert game.potion_count() == potions  # no pickup on the way down
-    assert "Run summary" in game.log[-1]
+    assert "Run summary" in game.log[-2]
+    assert game.log[-1] == game.share_summary_line()
 
 
 # -- minimap and drawing ---------------------------------------------------

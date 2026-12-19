@@ -57,10 +57,11 @@ def test_markers_only_reveal_explored_stairs():
     # shrines only once explored (none spawn on level 1).
     assert set(markers) == {
         "explored", "visible", "hero", "stairs", "boss", "traps", "doors",
-        "shrines",
+        "shrines", "ward_shrines",
     }
     assert markers["traps"] == []
     assert markers["shrines"] == []
+    assert markers["ward_shrines"] == []
 
 
 def test_boss_marker_rules():

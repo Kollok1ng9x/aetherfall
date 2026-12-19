@@ -52,7 +52,7 @@ def test_boss_generation_is_deterministic_and_scales_gently():
     ]
 
     tenth = game_on_level(10, seed=123)
-    assert tenth.boss_enemy().max_hp == 56
+    assert tenth.boss_enemy().max_hp == 58  # 48 + 10 (0.13.0 Normal)
     assert tenth.boss_enemy().attack == first.boss_enemy().attack + 1
     assert (
         tenth.boss_enemy().effective_ranged_attack

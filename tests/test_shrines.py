@@ -256,50 +256,59 @@ def test_placement_exclusions_reachability_and_determinism(
         game = Game(seed=seed, difficulty=difficulty)
         game.level = level
         game._generate_level()
-        assert len(game.shrines) <= 1
-        if not game.shrines:
-            continue
-        altar = game.shrines[0]
-        assert not altar.spent
-        assert game.grid[altar.position[1]][altar.position[0]] == FLOOR
-        # Never replaces stairs, spawn, enemies (boss included),
-        # items (guaranteed included), traps, or door/alcove.
-        occupied = {game.player.position, game.stairs}
-        occupied.update(e.position for e in game.enemies)
-        occupied.update(i.position for i in game.items)
-        occupied.update(t.position for t in game.traps)
-        occupied.update(d.position for d in game.doors)
-        occupied.update(d.alcove for d in game.doors)
-        assert altar.position not in occupied
-        # Beyond the spawn room; on boss floors also outside the
-        # stairs/boss room, so the heal precedes the arena.
-        assert not in_room(altar.position, game.rooms[0])
-        if level % 5 == 0:
-            assert game.living_boss() is not None
-            assert not in_room(altar.position, game.rooms[-1])
-        # Reachable on foot without a key (locked alcove stays sealed).
-        seen = reachable(game.grid, game.player.position)
-        assert altar.position in seen
-        for door in game.doors:
-            assert door.alcove not in seen
-        # Same seed + difficulty + level reproduces the same shrine.
+        # At most one shrine of each kind (healing and ward).
+        assert len(game.shrines) <= 2
+        assert len({s.effect for s in game.shrines}) == len(game.shrines)
+        # Same seed + difficulty + level reproduces the same shrines.
         again = Game(seed=seed, difficulty=difficulty)
         again.level = level
         again._generate_level()
-        assert [s.position for s in again.shrines] == [altar.position]
+        assert [(s.key, s.position) for s in again.shrines] == [
+            (s.key, s.position) for s in game.shrines
+        ]
+        for altar in game.shrines:
+            assert not altar.spent
+            assert game.grid[altar.position[1]][altar.position[0]] == FLOOR
+            # Never replaces stairs, spawn, enemies (boss included),
+            # items (guaranteed included), traps, door/alcove, or
+            # the other shrine.
+            occupied = {game.player.position, game.stairs}
+            occupied.update(e.position for e in game.enemies)
+            occupied.update(i.position for i in game.items)
+            occupied.update(t.position for t in game.traps)
+            occupied.update(d.position for d in game.doors)
+            occupied.update(d.alcove for d in game.doors)
+            occupied.update(
+                s.position for s in game.shrines if s is not altar
+            )
+            assert altar.position not in occupied
+            # Beyond the spawn room; on boss floors also outside the
+            # stairs/boss room, so the boon precedes the arena.
+            assert not in_room(altar.position, game.rooms[0])
+            if level % 5 == 0:
+                assert game.living_boss() is not None
+                assert not in_room(altar.position, game.rooms[-1])
+            # Reachable on foot without a key (locked alcove sealed).
+            seen = reachable(game.grid, game.player.position)
+            assert altar.position in seen
+            for door in game.doors:
+                assert door.alcove not in seen
 
 
 def test_no_shrine_on_level_one_and_some_floors_from_level_two():
     for seed in range(30):
         assert Game(seed=seed).shrines == []
     present = 0
+    ward_present = 0
     for seed in range(200):
         game = Game(seed=seed)
         game.level = 2
         game._generate_level()
-        present += bool(game.shrines)
-    # 50% chance: some floors, not every floor (104/200 for these seeds).
+        present += any(s.effect == "heal" for s in game.shrines)
+        ward_present += any(s.effect == "ward" for s in game.shrines)
+    # Healing 50% / ward 35%: some floors, not every floor.
     assert 70 <= present <= 130
+    assert 40 <= ward_present <= 100
 
 
 def _floor_snapshot(game):
@@ -328,12 +337,36 @@ def test_shrine_placement_never_changes_a_seeds_floor(monkeypatch):
             with_shrine.level = level
             with_shrine._generate_level()
             monkeypatch.setattr(Game, "_spawn_shrine", lambda self: None)
+            monkeypatch.setattr(
+                Game, "_spawn_ward_shrine", lambda self, healing=None: None
+            )
             without = Game(seed=seed)
             without.level = level
             without._generate_level()
             monkeypatch.undo()
             assert without.shrines == []
             assert _floor_snapshot(without) == _floor_snapshot(with_shrine)
+            # The ward shrine alone also shifts nothing, including
+            # the healing shrine's tile.
+            monkeypatch.setattr(
+                Game, "_spawn_ward_shrine", lambda self, healing=None: None
+            )
+            healing_only = Game(seed=seed)
+            healing_only.level = level
+            healing_only._generate_level()
+            monkeypatch.undo()
+            assert _floor_snapshot(healing_only) == _floor_snapshot(
+                with_shrine
+            )
+            assert [
+                (s.key, s.position)
+                for s in healing_only.shrines
+                if s.effect == "heal"
+            ] == [
+                (s.key, s.position)
+                for s in with_shrine.shrines
+                if s.effect == "heal"
+            ]
 
 
 # -- stepping onto a shrine --------------------------------------------------

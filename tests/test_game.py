@@ -25,7 +25,7 @@ def test_descend_advances_level_and_scales_enemies():
     game.player.hp = 20
     game.descend()
     assert game.level == 2
-    assert game.player.hp == 25  # small heal on descent
+    assert game.player.hp == 23  # +3 HP on descent (0.13.0 Normal)
     assert game.player.position == game.rooms[0].center
     # Same seed family, deeper level: enemies are at least as tough.
     game.player.position = game.stairs

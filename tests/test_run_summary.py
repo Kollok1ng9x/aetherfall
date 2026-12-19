@@ -95,14 +95,18 @@ def test_death_summary_in_log_and_hud_not_overwritten():
     game.enemies_defeated = 9
     game.player.hp = 0
     game._announce_death()
-    assert "You have fallen on level 4" in game.log[-2]
-    summary = game.log[-1]
+    assert "You have fallen on level 4" in game.log[-3]
+    summary = game.log[-2]
     for text in ("Hard", "depth 4", "37 turns", "9 enemies defeated",
                  "seed 1234"):
         assert text in summary
-    assert summary in game.hud_lines()[2]
+    # The copy-friendly share line is last and heads the HUD.
+    share = game.log[-1]
+    assert share == game.share_summary_line()
+    assert share in game.hud_lines()[2]
     game._announce_death()  # never duplicated/overwritten
-    assert game.log[-1] == summary
+    assert game.log[-1] == share
+    assert game.log[-2] == summary
     assert sum("Run summary" in m for m in game.log) == 1
 
 
@@ -135,3 +139,136 @@ def test_restart_via_difficulty_choice_resets_counter():
     assert game.choose_difficulty("story")
     assert game.enemies_defeated == 0
     assert game.turn_count == 0
+
+
+# -- copy-friendly share line (#33) -----------------------------------------
+
+
+def test_share_line_exact_format_from_records_formatter():
+    from aetherfall.core.records import run_summary_line
+
+    assert run_summary_line(
+        "0.13.0", "Hard", seed=1234, depth=4, kills=9, turns=37
+    ) == (
+        "Aetherfall 0.13.0 | Hard | seed 1234 | depth 4 | "
+        "9 kills | 37 turns | fallen"
+    )
+    # Singulars read correctly.
+    assert run_summary_line(
+        "0.13.0", "Story", seed=7, depth=1, kills=1, turns=1
+    ) == (
+        "Aetherfall 0.13.0 | Story | seed 7 | depth 1 | "
+        "1 kill | 1 turn | fallen"
+    )
+
+
+@pytest.mark.parametrize(
+    "difficulty,label",
+    [("story", "Story"), ("normal", "Normal"), ("hard", "Hard")],
+)
+def test_share_line_per_difficulty_on_death(difficulty, label):
+    from aetherfall import __version__
+
+    game = open_game(difficulty=difficulty)
+    game.level = 4
+    game.turn_count = 37
+    game.enemies_defeated = 9
+    game.player.hp = 0
+    game._announce_death()
+    expected = (
+        f"Aetherfall {__version__} | {label} | seed 1234 | depth 4 | "
+        "9 kills | 37 turns | fallen"
+    )
+    assert game.share_summary_line() == expected
+    assert game.log[-1] == expected
+    assert expected in game.hud_lines()[2]
+    assert game.death_banner_lines()[1] == expected
+
+
+def test_share_line_fits_large_text_hud_beside_minimap():
+    import pygame
+
+    from aetherfall.main import GRID_HEIGHT, GRID_WIDTH, TILE_SIZE
+    from aetherfall.sprites import minimap_rect
+
+    pygame.init()
+    game = open_game(difficulty="hard")
+    game.large_text = True
+    game.level = 4
+    game.turn_count = 37
+    game.enemies_defeated = 9
+    game.player.hp = 0
+    game._announce_death()
+    lines = game.hud_lines()
+    assert game.share_summary_line() in lines
+    font = pygame.font.SysFont(None, 24, bold=True)
+    minimap_left = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE,
+        GRID_HEIGHT * TILE_SIZE,
+    )[0]
+    for line in lines:
+        assert font.size(line)[0] < minimap_left - 16, line
+
+
+def test_share_line_agrees_with_past_runs_history(tmp_path):
+    from aetherfall.core.records import load_history
+    from aetherfall.main import Game
+
+    history_path = tmp_path / "history.json"
+    game = Game(
+        seed=1234, difficulty="hard", history_path=history_path
+    )
+    game.level = 4
+    game.turn_count = 37
+    game.enemies_defeated = 9
+    game.player.hp = 0
+    game._announce_death()
+    runs = load_history(history_path)
+    assert len(runs) == 1
+    run = runs[0]
+    # Every history field appears in the share line with same value.
+    share = game.share_summary_line()
+    assert run.difficulty == "hard" and "Hard" in share
+    assert f"seed {run.seed}" in share
+    assert f"depth {run.depth}" in share
+    assert f"{run.kills} kills" in share
+    assert f"{run.turns} turns" in share
+    assert share.endswith(run.outcome)
+
+
+def test_death_banner_renders_and_hides_behind_overlay():
+    import os
+
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    from aetherfall.main import (
+        GRID_HEIGHT,
+        GRID_WIDTH,
+        HUD_HEIGHT,
+        TILE_SIZE,
+        draw,
+    )
+
+    pygame.init()
+    pygame.display.set_mode((10, 10))
+    font = pygame.font.SysFont(None, 20)
+    size = (GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT)
+    game = open_game(difficulty="hard")
+    game.level = 4
+    game.turn_count = 37
+    game.enemies_defeated = 9
+    alive = pygame.Surface(size)
+    draw(alive, game, font, renderer="sprites")
+    game.player.hp = 0
+    game._announce_death()
+    dead = pygame.Surface(size)
+    draw(dead, game, font, renderer="sprites")
+    assert pygame.image.tobytes(dead, "RGB") != pygame.image.tobytes(
+        alive, "RGB"
+    )
+    # Banner lines are testable data and fit the panel at 24pt bold.
+    banner_font = pygame.font.SysFont(None, 24, bold=True)
+    for line in game.death_banner_lines():
+        assert banner_font.size(line)[0] < GRID_WIDTH * TILE_SIZE - 80

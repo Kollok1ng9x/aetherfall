@@ -126,7 +126,9 @@ def test_new_best_note_wording(tmp_path):
 def die(game):
     game.player.hp = 0
     game._announce_death()
-    return game.log[-1]
+    # The run summary is second-to-last; the copy-friendly share
+    # line is the last log line (see test_run_summary.py).
+    return game.log[-2]
 
 
 def test_death_updates_record_and_summary_notes_it(tmp_path):
@@ -135,7 +137,8 @@ def test_death_updates_record_and_summary_notes_it(tmp_path):
     game.level, game.enemies_defeated, game.turn_count = 4, 9, 37
     summary = die(game)
     assert "New best depth on Hard!" in summary
-    assert summary in game.hud_lines()[2]
+    assert game.share_summary_line() in game.hud_lines()[2]
+    assert game.log[-1] == game.share_summary_line()
     assert load_records(path)["hard"] == BestRecord(
         depth=4, kills=9, turns=37, seed=1234
     )
