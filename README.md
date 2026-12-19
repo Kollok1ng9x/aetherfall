@@ -1,19 +1,33 @@
 # Aetherfall
 
-A data-driven, turn-based tactical roguelite with procedural dungeons,
-built in Python with [pygame-ce](https://pyga.me/). Enemies and other game
-content live in JSON data files, so contributors can add content without
-touching engine code.
+[![CI](https://github.com/Kollok1ng9x/aetherfall/actions/workflows/ci.yml/badge.svg)](https://github.com/Kollok1ng9x/aetherfall/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 
-> Status: early development (v0.1.0). The core loop — explore a generated
-> dungeon, bump-attack enemies, clear the floor — works; expect rough edges.
+A data-driven, turn-based tactical roguelite with procedural dungeons,
+built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
+in JSON data files, so contributors can add content without touching
+engine code.
+
+> Status: early development (v0.2.0). Descend floor by floor, fight what
+> lives in the dark, and see how deep you get before you fall.
 
 ## Features
 
 - Seeded procedural dungeon generation (same seed, same dungeon)
-- A* pathfinding for enemy movement
+- Field-of-view with fog of war: unseen tiles are hidden, explored tiles
+  are remembered and dimmed (recursive shadowcasting)
+- Endless dungeon levels: find the stairs (`>`), descend, and face
+  tougher, higher-tier enemies the deeper you go
+- Six enemy types — cave bats, goblins, slimes, skeleton archers,
+  cultists and obsidian golems — defined in `data/enemies.json`
+- Health potions and stronger brews defined in `data/items.json`;
+  pick them up by walking over them, drink with **Q**
+- A* pathfinding for enemy movement, with an aggro range so the whole
+  floor does not converge on you at once
 - Turn-based bump combat with attack/defense resolution
-- Data-driven enemies defined in `data/enemies.json`
+- Procedurally generated sound effects (no external audio assets;
+  see `tools/generate_sfx.py`)
 - Headless, unit-tested core simulation decoupled from the pygame UI
 
 ## Quickstart
@@ -29,22 +43,36 @@ pip install -e ".[dev]"
 aetherfall
 ```
 
-## How to play
+## Controls
 
-- **Arrow keys / WASD** — move (moving into an enemy attacks it)
-- **R** — generate a new dungeon
-- Clear every enemy on the floor without losing all your HP.
+| Key | Action |
+| --- | --- |
+| Arrow keys / WASD | Move (moving into an enemy attacks it) |
+| Q or H | Drink a health potion (costs a turn) |
+| > or Enter | Descend the stairs (stand on `>` first) |
+| R | Start a new run |
+| Close window | Quit |
+
+Survive as deep as you can: each level's enemies hit harder and have
+more HP, but stronger potions start appearing too. Descending restores
+a little HP.
 
 ## Project layout
 
 ```
 data/enemies.json          Enemy definitions (edit these to add enemies)
+data/items.json            Item definitions (edit these to add items)
+assets/sfx/                Generated sound effects (.wav)
+tools/generate_sfx.py      Regenerates the sound effects procedurally
 src/aetherfall/main.py     pygame front end: game loop, rendering, input
+src/aetherfall/sound.py    Sound playback (silent if no audio device)
 src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   map_gen.py               Seeded dungeon generation
   pathfinding.py           A* pathfinding
   combat.py                Fighter stats and attack resolution
-tests/test_core.py         Core unit tests
+  fov.py                   Field-of-view (recursive shadowcasting)
+  items.py                 Item effects
+tests/                     Unit tests for the core, data files and game flow
 ```
 
 ## Running tests
@@ -54,11 +82,21 @@ pytest -v
 ruff check src tests
 ```
 
+## Roadmap
+
+- [ ] Ranged attacks for skeleton archers (and a hero bow?)
+- [ ] Status effects: poison, stun, regeneration
+- [ ] Equipment: weapons and armor as data-driven items
+- [ ] A boss guarding the stairs every fifth level
+- [ ] Save/load a run in progress
+- [ ] Sprite tiles instead of colored shapes
+
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Adding
-a new enemy is a great first contribution: it only takes a new entry in
-`data/enemies.json`.
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[good first issues](https://github.com/Kollok1ng9x/aetherfall/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Adding a new enemy or item is a great first contribution: it only takes a
+new entry in `data/enemies.json` or `data/items.json`.
 
 ## License
 
