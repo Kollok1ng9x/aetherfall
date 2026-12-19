@@ -6,6 +6,63 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+### Added
+
+- Frozen status effect (#22): data-driven `frozen` in
+  `data/status_effects.json` (`skips_turn` + new `breaks_on_damage`),
+  inflicted by the new frost bomb consumable (`data/items.json`,
+  guaranteed spawn from level 3, also in the boss reward). **X**
+  (remappable `frost` action, Tab-targetable like stun bombs)
+  freezes the victim for two actions and drops any held aim; any
+  damage that reaches the victim — weapon hit, trap spikes, or a
+  poison tick — shatters the ice early. Turn order is regeneration,
+  then poison (which may break frozen and let the victim act that
+  turn), then the turn-skip is consumed; recovering or breaking
+  free grants one turn of immunity, so freeze cannot lock anyone
+  out. HUD names frozen turns, both renderers draw a snowflake
+  marker, and the colorblind palette remaps it.
+- Locked doors and keys (#23): from level 2 each floor carves one
+  locked door (`core/doors.py`, own RNG stream at level seed + 5)
+  into a room wall with a one-tile loot alcove behind it (greater
+  health potion; elixir from level 6), and a brass key (`key` item
+  kind) is guaranteed to spawn on the reachable floor. The locked
+  door tile stays wall in the grid, so FOV, line of sight, and
+  enemy pathfinding treat it as solid; the alcove is a dead end, so
+  the stairs are always reachable without the key. Walking into
+  the door with a key spends the key, unlocks, and steps through
+  (one turn); bumping it without a key costs no turn and the log
+  explains. Blink never lands in a locked alcove. Doors draw as a
+  barred slab with keyhole (`+` glyph in shapes), mark on the
+  minimap once explored (locked vs opened), and the HUD shows the
+  key count.
+- High-contrast large-text HUD (#24): press **T** on the difficulty
+  menu or in game (remappable `large_text` action), or launch with
+  `--large-text` / `--no-large-text`, for a larger bold white-on-
+  black HUD/log. `Game.hud_lines` switches to a compact six-line
+  layout that fits beside the minimap at the larger font (tested
+  with real font metrics), and the difficulty menu widens. The
+  preference persists in `~/.aetherfall/settings.json` alongside
+  the palette (each preserves the other's key); toggling is a free
+  action and the menu/HUD name the state.
+
+### Changed
+
+- Save format remains version 1 with additive optional fields
+  (`doors`, status `breaks_on_damage`, `key` item kind), so 0.9.0
+  saves still load (no doors, no frozen). Palette and large text
+  remain front-end preferences, not run state.
+- New default keys **X** (frost) and **T** (large text); existing
+  keybinding configs that used X or T for another action will now
+  report that duplicate and keep the default for that action, as
+  with any duplicate.
+- The boss reward now also grants a frost bomb. Floors from level
+  2 gain the door alcove, so a seed's layout differs from 0.9.0
+  (same seed + difficulty still reproduces the 0.10.0 floor
+  exactly).
+
+
 ## [0.9.0] - 2026-12-19
 
 ### Added

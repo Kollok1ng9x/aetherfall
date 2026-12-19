@@ -23,9 +23,10 @@ pip install -e ".[dev]"
   `attack`, `defense`, `speed`, `tier`, and `color` (an `[r, g, b]` list);
   optional `ranged_range`/`ranged_attack`, `status_on_hit`, and `boss`
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-  which also covers items (including armor, melee weapons, stun bombs,
-  and blink scrolls), status effects (including stun), traps, elite
-  enemies, the colorblind-friendly palette, targeting, boss floors,
+  which also covers items (including armor, melee weapons, stun/frost
+  bombs, blink scrolls, and brass keys), status effects (including
+  stun and frozen), traps, locked doors, elite enemies, the
+  colorblind-friendly palette, large text, targeting, boss floors,
   sprite tiles, remappable controls, difficulty scaling, best-run
   records, seeded run entry, the minimap, turn flow, and the save
   format.

@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.9.0). Descend floor by floor, fight what
+> Status: early development (v0.10.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -34,15 +34,31 @@ engine code.
   quick shot; **Tab** enters manual targeting (aiming enemies suggested
   first), Tab cycles, F confirms, and Esc cancels for free. Arrows are
   limited; bundles drop in the dungeon
-- Poison, regeneration, and stun status effects
+- Poison, regeneration, stun, and frozen status effects
   (`data/status_effects.json`): slime bites and poison-tipped arrows
   inflict poison; regeneration potions (**E**) heal over time;
   cultist hits and stun bombs (**G**, Tab-targetable) make the victim
-  lose exactly its next action and drop any held aim. Regeneration
-  ticks before poison, stun is consumed after both, and recovering
-  from stun grants one turn of stun immunity so nobody can be
-  stun-locked. The HUD names every effect and remaining turns, and
-  health potions cure poison
+  lose exactly its next action and drop any held aim; frost bombs
+  (**X**, Tab-targetable, guaranteed spawn from level 3) freeze the
+  victim for two actions — but any damage (a hit, a trap, a poison
+  tick) shatters the ice early. Regeneration ticks before poison,
+  turn-skips are consumed after both, and recovering grants one turn
+  of immunity so nobody can be stun/freeze-locked. The HUD names
+  every effect and remaining turns, and health potions cure poison
+- **Locked doors and keys:** from level 2, one locked door per floor
+  guards a loot alcove (greater health potion, or an elixir deeper
+  down), and a brass key is guaranteed to spawn on the reachable
+  part of the floor. Walk into the door with the key to unlock it
+  (the key is spent); without one, bumping it costs no turn. The
+  alcove is a dead end, so the stairs never need the key. Doors
+  render distinctly in both renderers and mark on the minimap once
+  explored; the HUD shows your key count
+- **Large-text HUD:** press **T** on the difficulty menu or in game
+  (remappable `large_text` action), or launch with `--large-text`
+  (`--no-large-text` turns it off), for a larger bold high-contrast
+  HUD/log with a compact layout that still fits beside the minimap.
+  The choice persists in `~/.aetherfall/settings.json` alongside the
+  palette
 - Health potions and stronger brews defined in `data/items.json`;
   pick them up by walking over them, drink healing potions with **Q**
   and regeneration potions with **E**
@@ -103,7 +119,7 @@ engine code.
 - Every fifth level, the **Aether Warden** boss guards the stairs near
   their room. Its ward seals the stairs until it falls; defeating it
   grants a greater health potion, a regeneration potion, a stun bomb,
-  and arrows
+  a frost bomb, and arrows
 - Save/load a run with **F5**/**F9** (versioned JSON at
   `~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`)
 - **Remappable controls:** override any action in
@@ -144,6 +160,7 @@ pip install -e ".[dev]"
 aetherfall            # random seed, shown at run start
 aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
 aetherfall --palette colorblind  # colorblind-friendly palette (saved)
+aetherfall --large-text          # large-text high-contrast HUD (saved)
 ```
 
 ## Controls
@@ -155,10 +172,12 @@ aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 | F | Shoot bow: quick shot, or confirm selected target (turn + arrow) |
 | Esc | Cancel targeting (free) |
 | G | Throw a stun bomb: selected target, or first suggested (turn + bomb) |
+| X | Throw a frost bomb: freezes for 2 actions, damage shatters it (turn + bomb) |
 | Q or H | Drink a health potion, curing poison (costs a turn) |
 | E | Drink a regeneration potion (costs a turn) |
 | B | Read a blink scroll: teleport to a random visible tile (turn + scroll) |
 | C | Toggle default / colorblind-friendly palette (free) |
+| T | Toggle large-text high-contrast HUD (free) |
 | Space | Wait one turn |
 | > or Enter | Descend the stairs (stand on `>` first) |
 | F5 / F9 | Save / load your run |
@@ -166,14 +185,16 @@ aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 | 1 / 2 / 3 | Choose Story / Normal / Hard at run start |
 | S (at run start) | Enter a seed: digits, Enter confirms, Esc cancels |
 | C (at run start) | Toggle the color palette |
+| T (at run start) | Toggle large text |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
 (actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
-`heal`, `regen`, `blink`, `palette`, `wait`, `descend`, `cancel`,
-`save`, `load`, `restart`; values are key names like `"j"`, `"tab"`,
-`"space"`, `"f5"`, or a list of them). The difficulty menu keys
-(1/2/3, Enter/Esc for Normal, S for seed entry, C for palette) are
+`frost`, `heal`, `regen`, `blink`, `palette`, `large_text`, `wait`,
+`descend`, `cancel`, `save`, `load`, `restart`; values are key names
+like `"j"`, `"tab"`, `"space"`, `"f5"`, or a list of them). The
+difficulty menu keys (1/2/3, Enter/Esc for Normal, S for seed entry,
+C for palette, T for large text) are
 fixed so a remap can never lock run start.
 
 Survive as deep as you can: each level's enemies hit harder and have
@@ -187,7 +208,7 @@ free actions like cancelling targeting or saving never waste it.
 ```
 data/enemies.json          Enemy definitions (edit these to add enemies)
 data/items.json            Item definitions (potions, bow, arrows, armor, weapons, bombs)
-data/status_effects.json   Status definitions (poison, regeneration, stun)
+data/status_effects.json   Status definitions (poison, regeneration, stun, frozen)
 data/traps.json            Trap definitions (spike damage, snare stun)
 data/elites.json           Elite enemy modifiers (chance, scaling, drop)
 docs/ARCHITECTURE.md       How the game is put together, by task
@@ -210,7 +231,8 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   records.py               Best-run records per difficulty (JSON)
   seeds.py                 Run-seed parsing and validation
   traps.py                 Trap placement and reveal rules
-  palette.py               Default/colorblind palettes + saved preference
+  palette.py               Palettes + saved settings (palette, large text)
+  doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
   elites.py                Elite enemy modifiers and scaling
 tests/                     Unit tests for the core, data files and game flow
@@ -242,6 +264,9 @@ ruff check src tests tools
 - [x] Colorblind-friendly palette toggle (0.9.0)
 - [x] Blink scroll consumable (0.9.0)
 - [x] Elite enemy variants (0.9.0)
+- [x] Frozen status effect + frost bombs (0.10.0)
+- [x] Locked doors and brass keys (0.10.0)
+- [x] High-contrast large-text HUD option (0.10.0)
 
 ## Contributing
 
