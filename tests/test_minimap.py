@@ -55,7 +55,7 @@ def test_markers_only_reveal_explored_stairs():
     # No enemy/item markers exist at all; traps mark only once
     # revealed and explored (none are revealed at spawn).
     assert set(markers) == {
-        "explored", "visible", "hero", "stairs", "boss", "traps"
+        "explored", "visible", "hero", "stairs", "boss", "traps", "doors"
     }
     assert markers["traps"] == []
 

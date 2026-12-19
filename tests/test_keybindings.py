@@ -196,4 +196,5 @@ def test_handle_key_dispatches_through_bindings():
 
 def test_action_for_key():
     assert action_for_key(dict(DEFAULT_KEYBINDINGS), pygame.K_TAB) == "target"
-    assert action_for_key(dict(DEFAULT_KEYBINDINGS), pygame.K_x) is None
+    assert action_for_key(dict(DEFAULT_KEYBINDINGS), pygame.K_x) == "frost"
+    assert action_for_key(dict(DEFAULT_KEYBINDINGS), pygame.K_z) is None
