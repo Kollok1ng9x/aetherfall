@@ -91,7 +91,8 @@ and `--output` are documented in `--help`.
   (including stun and frozen), traps, locked doors, elite enemies,
   healing and ward shrines, the colorblind-friendly palette, large
   text, mute, fullscreen, pseudo-3D depth/torch lighting/animation, living
-  light/wall torches/particles (F2/F3), inventory/help/inspect/records overlays,
+  light/wall torches/particles (F2/F3), movement/combat juice
+  (tile slides, board shake, capped floaters), inventory/help/inspect/records overlays,
   targeting, boss floors, sprite tiles, remappable controls,
   difficulty scaling, best-run records and past-runs history, seeded
   and daily run entry, the minimap,

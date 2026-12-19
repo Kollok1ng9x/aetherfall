@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.18.0). Descend floor by floor, fight what
+> Status: early development (v0.19.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -150,9 +150,20 @@ actively looked after:
   `--reduced-motion` to still the animation. Both choices persist
   in `~/.aetherfall/settings.json`, both are free actions named on
   the menu, and everything is rendering-only — rules, field of
-  view, saves, and seed determinism are unchanged, and the shapes
-  fallback (`AETHERFALL_RENDERER=shapes`) stays flat and static
-  for before/after comparison. The light lives, too (0.16.0): a
+  view, saves, and seed determinism are unchanged. Movement and
+  combat have juice, too (0.19.0): hero and enemies slide between
+  tiles over ~120ms instead of teleporting (a new move mid-slide
+  retargets smoothly, so input never waits on animation; blinks,
+  descending, and loading still appear instantly), attackers lunge
+  and struck fighters flash with a ring plus a floating `-N`/`+N`
+  number (capped at eight at once, larger in large-text mode), and
+  hero damage briefly shakes the board — never the HUD — by a few
+  decaying pixels. F3 reduced motion stills slides, lunge, shake,
+  and rising numbers (numbers appear statically and fade; the
+  flash remains), and the shapes fallback
+  (`AETHERFALL_RENDERER=shapes`) keeps flat tiles and no lighting
+  but shares the same slide/lunge/flash/numbers, so combat reads
+  identically in both renderers and both palettes. The light lives, too (0.16.0): a
   subtle deterministic flicker and warm tint pool around the hero
   (view-edge tiles never get dimmer than the steady falloff),
   decorative wall torches hang on some wall faces with small
@@ -445,6 +456,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   traps.py                 Trap placement and reveal rules
   palette.py               Palettes + saved settings (palette, large text, mute, fullscreen, lighting, motion)
   visuals.py               Pseudo-3D shading, torch falloff, animation effects (pure)
+  motion.py                Tile slides, board shake, floater math (pure)
   doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
   smoke.py                 Smoke bomb aim-suppression rules
@@ -507,6 +519,7 @@ ruff check src tests tools
 - [x] Contributor front door: real screenshot + headless render tool,
   code of conduct, PR/issue templates, first-PR walkthrough (0.17.0)
 - [x] Depth biomes: named two-floor themes with tile tints (0.18.0)
+- [x] Movement/combat juice: tile slides, lunge/flash, capped floaters, hero-damage shake (0.19.0)
 
 ## Contributing
 

@@ -6,6 +6,45 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-19
+
+### Added
+
+- Movement/combat juice, presentation only: hero and enemies now
+  slide between tiles over ~120ms (ease-out, render-only pixel
+  offsets from the previous tile; a new step mid-slide retargets
+  from the current visual position, so input is never delayed or
+  queued, and teleports — blink scrolls, descending, loading —
+  plus unseen moves still appear instantly on their tile and never
+  reveal out-of-sight action). Attackers lunge and struck fighters
+  recoil and flash (bright wash plus a pale ring with a dark edge,
+  in both renderers and both palettes, never color alone) with
+  floating `-N` damage / `+N` healing numbers that rise and fade,
+  are capped at eight concurrent, carry a dark outline, and use a
+  larger font in large-text mode. Hero damage — and only hero
+  damage — briefly shakes the board by a few decaying pixels
+  (180ms, capped at 3px, deterministic); the HUD, log, and minimap
+  never move. The pure, headless `core/motion.py` holds the easing,
+  slide, shake, and floater math (no RNG, so frames are
+  reproducible); `VisualEffects` tracks slides/shake alongside the
+  existing effects and resets them per floor/load.
+- Accessibility: F3 reduced motion disables slides, lunge/recoil,
+  shake, and rising text — floating numbers appear statically and
+  fade, and the hit flash remains. The shapes fallback keeps flat
+  tiles and no lighting/biome tint but now shares the same
+  slide/lunge/flash/floating numbers as sprites; the colorblind
+  palette is unchanged. The resting frame is unchanged, so the
+  README screenshot needed no regeneration.
+
+### Changed
+
+- Presentation only: gameplay, balance, turn order, field of view,
+  pathfinding, seed generation, spawns, and the save format are
+  unchanged from 0.18.0, and 0.18.0 saves load exactly as before
+  (animation state is never saved). The claimable good first
+  issues (#43–#49) were left untouched for newcomers; no outside
+  contributor work was merged in this release.
+
 ## [0.18.0] - 2026-12-19
 
 ### Added
