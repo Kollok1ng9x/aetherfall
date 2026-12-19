@@ -19,6 +19,7 @@ Layout (version 1)::
       "player": { ...fighter... },
       "enemies": [ ...fighter... ],
       "items": [ ...item... ],
+      "traps": [ ...trap... ],   // additive; older saves load with none
       "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
       "explored": [[x, y], ...],
       "log": ["..."],
@@ -36,6 +37,7 @@ from aetherfall.core.combat import Fighter
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
 from aetherfall.core.status import StatusEffect
+from aetherfall.core.traps import Trap
 
 SAVE_FORMAT = "aetherfall-save"
 SAVE_VERSION = 1
@@ -108,6 +110,20 @@ def item_to_dict(item: Item) -> dict:
         "attack_bonus": item.attack_bonus,
         "color": list(item.color),
         "position": list(item.position),
+    }
+
+
+def trap_to_dict(trap: Trap) -> dict:
+    return {
+        "key": trap.key,
+        "name": trap.name,
+        "position": list(trap.position),
+        "damage": trap.damage,
+        "status_key": trap.status_key,
+        "color": list(trap.color),
+        "glyph": trap.glyph,
+        "revealed": trap.revealed,
+        "triggered": trap.triggered,
     }
 
 
@@ -288,6 +304,31 @@ def item_from_dict(data: object, field: str) -> Item:
         attack_bonus=_as_int(
             data.get("attack_bonus", 0), f"{field}.attack_bonus", minimum=0  # type: ignore[union-attr]
         ),
+    )
+
+
+def trap_from_dict(data: object, field: str) -> Trap:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    status_key = data.get("status_key")  # type: ignore[union-attr]
+    _require(
+        status_key is None or (isinstance(status_key, str) and bool(status_key)),
+        f"Save field '{field}.status_key' must be text or null.",
+    )
+    glyph = data.get("glyph", "^")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    return Trap(
+        key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        damage=_as_int(data.get("damage", 0), f"{field}.damage", minimum=0),  # type: ignore[union-attr]
+        status_key=status_key,
+        color=_as_color(data.get("color", [255, 255, 255]), f"{field}.color"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        revealed=_as_bool(data.get("revealed", False), f"{field}.revealed"),  # type: ignore[union-attr]
+        triggered=_as_bool(data.get("triggered", False), f"{field}.triggered"),  # type: ignore[union-attr]
     )
 
 
