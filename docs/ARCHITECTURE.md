@@ -291,6 +291,22 @@ only motes on visible tiles and only while torch lighting is on
 (sprites only, below entities/markers), and reduced motion stills
 them in place. Nothing is saved and no gameplay RNG is consumed.
 
+Telegraph clarity (0.22.0, math in pure `core/telegraph.py`,
+rendering in `telegraph.py`): the telegraphed-shot overlay draws
+after lighting/glow/grade so markers never wash out — dashed
+marching trajectory with dark underlay, corner brackets on archer
+and hero, hatched hero danger zone, backed `!`, countdown pips.
+Shape/pattern first, palette aim color second; identical in both
+renderers and palettes; 1Hz pulse, steady under reduced motion.
+
+Biome atmosphere (0.22.0, math in pure `core/ambient.py`,
+rendering in `ambient_render.py`): per-biome particle kind/motion
+(dust/spores/embers/snow/aether; Stone Crypt delegates to the
+0.21.0 dust motes unchanged) plus a capped full-board color grade
+(neutral in the Stone Crypt). Hash-placed, no RNG stream; drawn
+below entities/markers, visible tiles only, lighting on; reduced
+motion stills particles and removes flicker. Nothing is saved.
+
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
 Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
