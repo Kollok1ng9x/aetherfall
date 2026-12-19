@@ -74,7 +74,13 @@ from aetherfall.core.palette import (
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import get_status
 from aetherfall.core.traps import Trap
-from aetherfall.core.visuals import floor_bevel, lit_color, shade, wall_faces
+from aetherfall.core.visuals import (
+    floor_bevel,
+    lit_color,
+    shade,
+    torch_flicker,
+    wall_faces,
+)
 
 RENDERER_SPRITES = "sprites"
 RENDERER_SHAPES = "shapes"
@@ -236,6 +242,117 @@ def draw_floater(
     )
 
 
+def draw_particles(
+    screen: pygame.Surface,
+    particles,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Particle bursts (sprites only; shapes stays static).
+
+    ``particles`` comes from ``VisualEffects.particles``: small
+    fading sparks on death (aim color), shrine use (shrine color),
+    and descending (elite gold). Drawn by the caller above entities
+    but below telegraphs/markers/floaters, so a burst can never
+    hide a threat or a number.
+    """
+    if mode != RENDERER_SPRITES:
+        return
+    colors = {
+        "death": semantic_color(palette, "aim"),
+        "shrine": semantic_color(palette, "minimap_shrine"),
+        "descend": semantic_color(palette, "elite"),
+    }
+    for position, dx, dy, radius, alpha, kind in particles:
+        if alpha <= 0:
+            continue
+        center = _center(position, tile)
+        spark = pygame.Surface((radius * 2 + 1, radius * 2 + 1), pygame.SRCALPHA)
+        pygame.draw.circle(
+            spark, (*colors.get(kind, colors["descend"]), alpha),
+            (radius, radius), radius,
+        )
+        screen.blit(
+            spark,
+            (center[0] + dx - radius, center[1] + dy - radius),
+        )
+
+
+def draw_wall_torch(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+) -> None:
+    """Decorative wall torch: bracket + flame on a wall front face.
+
+    Decoration only (placement in ``core/visuals``): drawn on
+    explored tiles, dimmed from memory like stairs/doors/shrines;
+    its light pool is applied by the caller only while visible.
+    The flame leans/scales with the deterministic flicker unless
+    reduced motion stills it. Shapes mode gets a readable ``*``
+    glyph in the door/amber color instead of a flame.
+    """
+    left, top = position[0] * tile, position[1] * tile
+    amber = semantic_color(palette, "door")
+    if dimmed:
+        amber = dim(amber)
+    if mode != RENDERER_SPRITES:
+        glyph = font.render("*", True, amber)
+        screen.blit(
+            glyph,
+            (left + tile // 2 - glyph.get_width() // 2, top + 2),
+        )
+        return
+    center_x = left + tile // 2
+    # Bracket: a short diagonal arm off the wall face.
+    bracket = dim(amber, 2) if not dimmed else amber
+    pygame.draw.line(
+        screen, bracket, (center_x - 4, top + tile - 6),
+        (center_x, top + tile - 11), 2,
+    )
+    pygame.draw.line(
+        screen, bracket, (center_x, top + tile - 11),
+        (center_x, top + tile - 14), 2,
+    )
+    # Flame: outer amber teardrop, inner pale core; flicker scales
+    # its height/lean deterministically (steady under reduced
+    # motion, and always a dim ember from memory).
+    flicker = torch_flicker(
+        now_ms + position[0] * 131 + position[1] * 57,
+        reduced_motion=reduced_motion or dimmed,
+    )
+    flame_h = max(5, round(9 * flicker))
+    lean = round(2 * (flicker - 1.0) / 0.03) if not dimmed else 0
+    base_y = top + tile - 14
+    outer = amber if dimmed else (245, 160, 60)
+    inner = dim(amber) if dimmed else (255, 230, 150)
+    pygame.draw.polygon(
+        screen, outer,
+        [
+            (center_x - 4, base_y),
+            (center_x + 4, base_y),
+            (center_x + lean, base_y - flame_h),
+        ],
+    )
+    pygame.draw.polygon(
+        screen, inner,
+        [
+            (center_x - 2, base_y),
+            (center_x + 2, base_y),
+            (center_x + lean, base_y - max(3, flame_h - 4)),
+        ],
+    )
+
+
 # -- tiles and stairs ----------------------------------------------------
 
 
@@ -252,6 +369,7 @@ def draw_tile(
     palette: str = PALETTE_DEFAULT,
     brightness: float = 1.0,
     front_face: bool = False,
+    warmth: float = 0.0,
 ) -> None:
     """One dungeon tile; explored-but-unseen tiles are dimmed memory.
 
@@ -269,7 +387,7 @@ def draw_tile(
     """
     base = semantic_color(palette, "floor" if tile_value == FLOOR else "wall")
     if visible:
-        color = lit_color(base, brightness, visible=True)
+        color = lit_color(base, brightness, visible=True, warmth=warmth)
     elif explored:
         color = dim(base)
     else:

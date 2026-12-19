@@ -113,7 +113,12 @@ from aetherfall.core.status import (
     tick_statuses,
 )
 from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
-from aetherfall.core.visuals import VisualEffects, torch_brightness
+from aetherfall.core.visuals import (
+    VisualEffects,
+    torch_brightness,
+    torch_warmth,
+    wall_torch_positions,
+)
 from aetherfall.keybindings import (
     DEFAULT_KEYBINDINGS,
     MOVE_DELTAS,
@@ -132,11 +137,13 @@ from aetherfall.sprites import (
     draw_floater,
     draw_item,
     draw_minimap,
+    draw_particles,
     draw_shrine,
     draw_stairs,
     draw_tile,
     draw_trap,
     draw_vignette,
+    draw_wall_torch,
     minimap_rect,
     resolve_renderer,
 )
@@ -1886,6 +1893,9 @@ class Game:
         )
         self.player.hp += healed
         self._generate_level()
+        # Rendering-only celebration burst on the next drawn frame
+        # (queued after the floor reset so it survives it).
+        self.visual_effects.queue_burst("descend", self.player.position)
         message = f"You descend to level {self.level}. The dark deepens."
         if healed:
             message += f" (+{healed} HP)"
@@ -3480,7 +3490,10 @@ def draw(
     drop shadows, depth-sorted entities, torch lighting with a
     vignette (``game.lighting``, F2), and sprite animation —
     idle bob, lunge/recoil, hit flash, floating numbers, death
-    ghosts (``game.reduced_motion``, F3, stills it). ``now_ms`` is
+    ghosts (``game.reduced_motion``, F3, stills it), plus (0.16.0)
+    deterministic torch flicker with a warm tint near the hero,
+    decorative wall torches with local light pools, and particle
+    bursts on death/shrine use/descending. ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
     Lighting/animation are rendering-only: explored memory is never
@@ -3502,17 +3515,53 @@ def draw(
             for enemy in game.enemies
         ],
         now_ms,
+        shrines=[
+            (shrine, shrine.position in game.visible)
+            for shrine in game.shrines
+        ],
     )
     screen.fill(COLOR_BACKGROUND)
     hero_x, hero_y = game.player.position
+    # Decorative wall torches (own seed stream, decoration only):
+    # never on a door tile, drawn only once explored, and their
+    # light pools only brighten visible tiles near a visible
+    # torch, so unseen layout is never revealed.
+    door_tiles = {door.position for door in game.doors}
+    wall_torches = [
+        position
+        for position in wall_torch_positions(game.grid, game._level_seed())
+        if position not in door_tiles
+    ]
+    visible_torches = [p for p in wall_torches if p in game.visible]
     for y, row in enumerate(game.grid):
         for x, tile_value in enumerate(row):
             visible = (x, y) in game.visible
             brightness = 1.0
+            warmth = 0.0
             if lit and visible:
+                hero_distance = ((x - hero_x) ** 2 + (y - hero_y) ** 2) ** 0.5
                 brightness = torch_brightness(
-                    ((x - hero_x) ** 2 + (y - hero_y) ** 2) ** 0.5
+                    hero_distance,
+                    now_ms=now_ms,
+                    reduced_motion=game.reduced_motion,
                 )
+                warmth = torch_warmth(hero_distance)
+                for torch_x, torch_y in visible_torches:
+                    pool_distance = (
+                        (x - torch_x) ** 2 + (y - torch_y) ** 2
+                    ) ** 0.5
+                    if pool_distance <= 3.5:
+                        pool = torch_brightness(
+                            pool_distance,
+                            radius=3.5,
+                            now_ms=now_ms + torch_x * 131 + torch_y * 57,
+                            reduced_motion=game.reduced_motion,
+                        )
+                        if pool > brightness:
+                            brightness = pool
+                            warmth = max(
+                                warmth, torch_warmth(pool_distance, 3.5)
+                            )
             draw_tile(
                 screen,
                 x,
@@ -3524,6 +3573,7 @@ def draw(
                 mode=mode,
                 palette=palette,
                 brightness=brightness,
+                warmth=warmth,
                 # Front face only above a known (explored) floor
                 # tile, so extrusion never reveals unseen layout.
                 front_face=(
@@ -3544,6 +3594,14 @@ def draw(
             ),
             radius=8 * TILE_SIZE,
         )
+    for torch_position in wall_torches:
+        if torch_position in game.explored:
+            draw_wall_torch(
+                screen, torch_position, font, tile=TILE_SIZE, mode=mode,
+                dimmed=torch_position not in game.visible,
+                palette=palette, now_ms=now_ms,
+                reduced_motion=game.reduced_motion,
+            )
     if game.stairs in game.explored:
         draw_stairs(
             screen,
@@ -3624,6 +3682,17 @@ def draw(
         entities, key=lambda entry: entry[:3]
     ):
         draw_entity()
+    # Particle bursts above entities, below ghosts/floaters and
+    # the target/boss/inspect markers, so they never hide a
+    # telegraph, status marker, or floating number.
+    if sprites_mode:
+        draw_particles(
+            screen,
+            game.visual_effects.particles(
+                now_ms, reduced_motion=game.reduced_motion
+            ),
+            tile=TILE_SIZE, mode=mode, palette=palette,
+        )
     # Death ghosts and floating numbers above the entities, below
     # the target/boss/inspect markers.
     for position, name, _is_hero, rise, alpha in game.visual_effects.ghosts(
