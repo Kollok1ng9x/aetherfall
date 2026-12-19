@@ -16,9 +16,10 @@ Elite enemies additionally get a star marker + ring in both modes
 and both palettes, blink scrolls have their own sprite/glyph, locked
 doors draw as a barred door with a keyhole (``+`` glyph in shapes),
 brass keys have their own sprite/glyph, frozen fighters get a
-snowflake marker, and healing shrines draw as a stone altar with a
-glowing orb (``&`` glyph in shapes; spent shrines are dimmed and
-cracked, with the orb gone).
+snowflake marker, the venom viper coils with a forked tongue and
+venom drop, and healing shrines draw as a stone altar with a
+glowing orb (``&`` glyph in shapes) and ward shrines as a shield
+(``§`` glyph); spent shrines are dimmed and cracked, orb/shield gone.
 
 Renderer modes:
 
@@ -297,13 +298,15 @@ def draw_shrine(
     dimmed: bool = False,
     palette: str = PALETTE_DEFAULT,
 ) -> None:
-    """A healing shrine: stone altar plus glowing orb, both modes.
+    """A shrine: stone altar plus glowing orb or ward shield.
 
-    The altar silhouette (slab, two pillars, orb with a cross) and
-    the ``&`` glyph — drawn in both modes, like trap glyphs — carry
-    the meaning without color. A spent shrine is dimmed, cracked,
-    and its orb is gone, so ready vs spent never depends on color
-    alone either. Only explored shrines are ever passed here.
+    Healing shrines carry an orb with a cross and the ``&`` glyph;
+    ward shrines carry a shield with a ward rune and the ``§``
+    glyph — silhouette and glyph, drawn in both modes like trap
+    glyphs, distinguish the kinds without color. A spent shrine is
+    dimmed, cracked, and its orb/shield is gone, so ready vs spent
+    never depends on color alone either. Only explored shrines are
+    ever passed here.
     """
     left, top = shrine.position[0] * tile, shrine.position[1] * tile
     center = _center(shrine.position, tile)
@@ -340,6 +343,30 @@ def draw_shrine(
                     screen, COLOR_OUTLINE,
                     (left + 13, top + tile - 8), (left + 18, top + tile - 11), 2,
                 )
+            elif shrine.effect == "ward":
+                # Ward shield with a rune: a pointed shield, not an
+                # orb, so the kinds differ by silhouette alone.
+                shield = [
+                    (center[0] - 6, top + 2), (center[0] + 6, top + 2),
+                    (center[0] + 6, top + 8), (center[0], top + 14),
+                    (center[0] - 6, top + 8),
+                ]
+                pygame.draw.polygon(screen, color, shield)
+                pygame.draw.polygon(screen, COLOR_OUTLINE, shield, 1)
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (center[0], top + 4), (center[0], top + 11), 2,
+                )
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (center[0] - 3, top + 6), (center[0] + 3, top + 6), 2,
+                )
+                for dx, dy in ((-9, 0), (9, 0), (0, -3)):  # sparkles
+                    pygame.draw.line(
+                        screen, color,
+                        (center[0] + dx, top + 8 + dy),
+                        (center[0] + dx, top + 11 + dy), 1,
+                    )
             else:
                 # Glowing orb with a healing cross.
                 pygame.draw.circle(screen, color, (center[0], top + 8), 5)
@@ -362,6 +389,16 @@ def draw_shrine(
                     )
         except Exception:  # noqa: BLE001, S110 - fall back to glyph below
             pass
+    elif shrine.effect == "ward":
+        # Diamond backing in shapes mode: ward vs healing square.
+        points = [
+            (center[0], center[1] - tile // 3),
+            (center[0] + tile // 3, center[1]),
+            (center[0], center[1] + tile // 3),
+            (center[0] - tile // 3, center[1]),
+        ]
+        pygame.draw.polygon(screen, stone, points)
+        pygame.draw.polygon(screen, color, points, 2)
     else:
         rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
         pygame.draw.rect(screen, stone, rect)
@@ -804,6 +841,49 @@ def _draw_wraith_sprite(screen, fighter, center, tile, color, palette):
     pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), 1)
 
 
+
+def _draw_viper_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Coiled snake: two stacked body loops with a raised head, unlike
+    # the slime's dome or any robed humanoid. The forked tongue and
+    # venom drop are the poison tell; the V glyph covers shapes mode.
+    pygame.draw.ellipse(screen, dim(color, 2), (x - 11, y + 2, 22, 9))
+    pygame.draw.ellipse(screen, color, (x - 11, y + 2, 22, 9), 2)
+    pygame.draw.ellipse(screen, color, (x - 8, y - 3, 16, 9))
+    pygame.draw.ellipse(screen, COLOR_OUTLINE, (x - 8, y - 3, 16, 9), 1)
+    # Raised neck and triangular head.
+    pygame.draw.polygon(
+        screen, color, [(x + 2, y - 2), (x + 7, y - 11), (x + 10, y - 1)]
+    )
+    pygame.draw.polygon(
+        screen,
+        color,
+        [(x + 3, y - 10), (x + 13, y - 8), (x + 5, y - 5)],
+    )
+    pygame.draw.polygon(
+        screen,
+        COLOR_OUTLINE,
+        [(x + 3, y - 10), (x + 13, y - 8), (x + 5, y - 5)],
+        1,
+    )
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 7, y - 8), 1)
+    # Forked tongue flicking from the head.
+    tongue = (240, 110, 30) if palette != PALETTE_DEFAULT else (235, 70, 90)
+    pygame.draw.line(screen, tongue, (x + 12, y - 8), (x + 15, y - 8), 1)
+    pygame.draw.line(screen, tongue, (x + 15, y - 8), (x + 17, y - 10), 1)
+    pygame.draw.line(screen, tongue, (x + 15, y - 8), (x + 17, y - 6), 1)
+    # Venom drop below the fang.
+    poison = status_color(palette, "poison", COLOR_POISON)
+    pygame.draw.polygon(
+        screen, poison, [(x + 10, y - 4), (x + 12, y - 1), (x + 8, y - 1)]
+    )
+    # Coil banding, so the loops read as a snake at tile size.
+    for offset in (-6, 0, 6):
+        pygame.draw.line(
+            screen, COLOR_OUTLINE, (x + offset, y + 3), (x + offset, y + 9), 1
+        )
+
+
 _FIGHTER_SPRITES = {
     "cave_bat": _draw_bat_sprite,
     "goblin_skirmisher": _draw_goblin_sprite,
@@ -813,6 +893,7 @@ _FIGHTER_SPRITES = {
     "ember_imp": _draw_imp_sprite,
     "frost_wraith": _draw_wraith_sprite,
     "obsidian_golem": _draw_golem_sprite,
+    "venom_viper": _draw_viper_sprite,
     "aether_warden": _draw_warden_sprite,
 }
 
@@ -930,6 +1011,7 @@ COLOR_MINIMAP_TRAP = (255, 150, 60)
 COLOR_MINIMAP_TRAP_SPENT = (130, 130, 140)
 COLOR_MINIMAP_SHRINE = (95, 235, 170)
 COLOR_MINIMAP_SHRINE_SPENT = (130, 130, 140)
+COLOR_MINIMAP_WARD_SHRINE = (150, 140, 255)
 
 MINIMAP_SCALE = 3
 
@@ -964,9 +1046,10 @@ def draw_minimap(
     tiles stay panel-dark, and enemies/items are never marked. Only
     revealed traps are marked (live ones as an orange X, spent ones
     as a gray dot); hidden traps never appear. Explored healing
-    shrines mark as a triangle (bright while ready, gray once
-    spent), distinct from the stairs cross, boss diamond, trap X,
-    and door square. The caller decides marker eligibility (see
+    healing shrines mark as an upward triangle and ward shrines
+    as a downward triangle (bright while ready, gray once spent),
+    distinct from the stairs cross, boss diamond, trap X, and door
+    square. The caller decides marker eligibility (see
     ``Game.minimap_markers``); this function only renders what it is
     given, identically in sprite and shapes modes apart from marker
     shape (round vs square).
@@ -1048,6 +1131,25 @@ def draw_minimap(
                 screen,
                 semantic_color(palette, "minimap_shrine"),
                 [(cx, cy - 4), (cx + 4, cy + 3), (cx - 4, cy + 3)],
+                2,
+            )
+    for position, spent in markers.get("ward_shrines", []):
+        cx, cy = marker_center(position)
+        # Inverted triangle outline: a ward shrine, pointing the
+        # other way from the healing triangle so the kinds differ
+        # by shape even before their colors do.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                [(cx, cy + 3), (cx + 3, cy - 2), (cx - 3, cy - 2)],
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_ward_shrine"),
+                [(cx, cy + 4), (cx + 4, cy - 3), (cx - 4, cy - 3)],
                 2,
             )
     stairs = markers.get("stairs")

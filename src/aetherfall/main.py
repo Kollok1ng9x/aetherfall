@@ -62,6 +62,7 @@ from aetherfall.core.records import (
     load_history,
     load_records,
     new_best_note,
+    run_summary_line,
     update_record,
 )
 from aetherfall.core.savegame import (
@@ -92,6 +93,7 @@ from aetherfall.core.shrines import (
     shrine_at,
     shrine_settings_from_template,
     use_shrine,
+    use_ward_shrine,
 )
 from aetherfall.core.status import (
     StatusEffect,
@@ -210,6 +212,16 @@ def load_enemy_templates() -> dict:
             "ranged_range": 5,
             "ranged_attack": 5,
             "status_on_hit": "frozen",
+        },
+        "venom_viper": {
+            "name": "Venom Viper",
+            "hp": 11,
+            "attack": 5,
+            "defense": 0,
+            "speed": 14,
+            "tier": 2,
+            "color": [170, 230, 60],
+            "status_on_hit": "poison",
         },
         "aether_warden": {
             "name": "Aether Warden",
@@ -389,13 +401,22 @@ def load_shrine_templates() -> dict:
             "glyph": "&",
             "color": [95, 235, 170],
         },
+        "ward_shrine": {
+            "name": "Ward Shrine",
+            "effect": "ward",
+            "ward_turns": 3,
+            "min_level": 2,
+            "chance": 0.35,
+            "glyph": "§",
+            "color": [150, 140, 255],
+        },
     }
 
 
-def load_shrine_settings() -> ShrineSettings:
-    """Healing-shrine tuning from data/shrines.json (defaults if absent)."""
+def load_shrine_settings(key: str = "healing_shrine") -> ShrineSettings:
+    """Shrine tuning for ``key`` from data/shrines.json (defaults if absent)."""
     return shrine_settings_from_template(
-        "healing_shrine", load_shrine_templates().get("healing_shrine")
+        key, load_shrine_templates().get(key)
     )
 
 
@@ -796,7 +817,11 @@ class Game:
             for status in self.player.statuses
         ]
         if self.player.stun_immunity > 0:
-            entries.append("Steadied (next stun/freeze will not take hold)")
+            entries.append(
+                f"Steadied ({self.player.stun_immunity} "
+                f"{'turn' if self.player.stun_immunity == 1 else 'turns'}; "
+                "stun/freeze will not take hold)"
+            )
         if not entries:
             lines.append("Active statuses: none.")
         else:
@@ -815,6 +840,7 @@ class Game:
         """
         shrine = load_shrine_settings()
         shrine_percent = round(shrine.heal_fraction * 100)
+        ward = load_shrine_settings("ward_shrine")
         return [
             "Help — controls and rules (free to read)",
             (
@@ -871,6 +897,11 @@ class Game:
                 "once: step on one while hurt."
             ),
             "At full HP it stays ready; spent shrines are ordinary floor.",
+            (
+                f"Ward shrines ({ward.glyph}) clear poison/stun/frozen "
+                f"and steady you {ward.ward_turns} turns, once."
+            ),
+            "With nothing to clear while steadied, a ward stays ready.",
             (
                 "Poison ticks each turn; regeneration heals first. "
                 "Health potions cure poison."
@@ -1115,6 +1146,12 @@ class Game:
                     f"{round(load_shrine_settings().heal_fraction * 100)}% "
                     "of max HP once. At full HP it stays ready."
                 ),
+                (
+                    "Some floors also hold a Ward Shrine (§): step onto "
+                    "it to clear poison/stun/frozen and steady yourself "
+                    "against stun/freeze once. Venom vipers poison "
+                    "with their bite — cure it or ward it off!"
+                ),
             ]
         )
         return lines
@@ -1185,7 +1222,7 @@ class Game:
             lines.append(self.seed_message)
         for index, key in enumerate(DIFFICULTY_ORDER):
             settings = DIFFICULTIES[key]
-            marker = " (classic balance)" if key == DEFAULT_DIFFICULTY else ""
+            marker = " (recommended)" if key == DEFAULT_DIFFICULTY else ""
             lines.append(
                 f"{index + 1}. {settings.label}{marker} — "
                 f"{settings.description} ({best_text(self.records, key)})"
@@ -1561,11 +1598,12 @@ class Game:
                     item_from_template(loot_key, templates[loot_key], door.alcove)
                 )
         self.traps = self._spawn_traps()
-        # Healing shrine (level 2+, some floors): placed last with
-        # its own RNG stream (level seed + 6) on a tile nothing else
-        # claimed, so it never changes a seed's layout or spawns.
-        shrine = self._spawn_shrine()
-        self.shrines = [shrine] if shrine is not None else []
+        # Shrines (level 2+, some floors): placed last, each with
+        # its own RNG stream (healing level seed + 6, ward + 7) on a
+        # tile nothing else claimed, so neither ever changes a
+        # seed's layout or spawns, and the ward never moves the
+        # healing shrine.
+        self.shrines = self._spawn_shrines()
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
@@ -1958,6 +1996,16 @@ class Game:
         if not trap.damage and not trap.status_key:
             self.log.append(f"You step on a {trap.name}! It clicks, spent.")
 
+    def _shrine_occupied(self) -> set[tuple[int, int]]:
+        """Tiles no shrine may claim (see core/shrines.py)."""
+        occupied = {self.player.position, self.stairs}
+        occupied.update(enemy.position for enemy in self.enemies)
+        occupied.update(item.position for item in self.items)
+        occupied.update(trap.position for trap in self.traps)
+        occupied.update(door.position for door in self.doors)
+        occupied.update(door.alcove for door in self.doors)
+        return occupied
+
     def _spawn_shrine(self) -> Shrine | None:
         """Place this floor's healing shrine, if the floor has one.
 
@@ -1971,35 +2019,80 @@ class Game:
         on boss floors it also avoids the stairs/boss room. See
         core/shrines.py for the full rules.
         """
-        occupied = {self.player.position, self.stairs}
-        occupied.update(enemy.position for enemy in self.enemies)
-        occupied.update(item.position for item in self.items)
-        occupied.update(trap.position for trap in self.traps)
-        occupied.update(door.position for door in self.doors)
-        occupied.update(door.alcove for door in self.doors)
         return place_shrine(
             self.grid,
             self.rooms,
             load_shrine_settings(),
             seed=self._level_seed() + 6,
             level=self.level,
+            occupied=self._shrine_occupied(),
+            boss_floor=self.level % 5 == 0,
+        )
+
+    def _spawn_ward_shrine(
+        self, healing: Shrine | None = None
+    ) -> Shrine | None:
+        """Place this floor's ward shrine, if the floor has one.
+
+        Same placement rules as the healing shrine, with its own
+        RNG stream (level seed + 7) and the healing shrine's tile
+        also occupied, so the ward shrine never changes a seed's
+        layout, spawns, or healing shrine.
+        """
+        occupied = self._shrine_occupied()
+        if healing is not None:
+            occupied.add(healing.position)
+        return place_shrine(
+            self.grid,
+            self.rooms,
+            load_shrine_settings("ward_shrine"),
+            seed=self._level_seed() + 7,
+            level=self.level,
             occupied=occupied,
             boss_floor=self.level % 5 == 0,
         )
 
+    def _spawn_shrines(self) -> list[Shrine]:
+        """This floor's shrines: healing first, then ward (either optional)."""
+        healing = self._spawn_shrine()
+        ward = self._spawn_ward_shrine(healing)
+        return [shrine for shrine in (healing, ward) if shrine is not None]
+
     def _step_on_shrine(self, shrine: Shrine) -> None:
         """Use (or decline) a shrine the hero just stepped onto.
 
-        Hurt: heal once and spend the shrine; the move that stepped
-        here is the turn, so enemies still act afterwards. Full HP:
-        the shrine stays ready and the log says so — leave and step
-        back on when hurt. Spent: ordinary floor, quiet log, and no
-        cost beyond the normal move. Healing cures no status.
+        Healing: hurt heals once and spends it; full HP stays
+        ready. Ward: clears negative statuses and steadies once;
+        with nothing to clear while already steadied it stays
+        ready. Either way the move that stepped here is the turn,
+        so enemies still act afterwards, and a spent shrine is
+        ordinary floor with a quiet log. Healing cures no status.
         """
         if not self.player.is_alive:
             return
         if shrine.spent:
             self.log.append(f"The {shrine.name} is spent and quiet.")
+            return
+        if shrine.effect == "ward":
+            outcome = use_ward_shrine(shrine, self.player)
+            if outcome.spent:
+                cured = (
+                    f" It clears {', '.join(outcome.cured).lower()}."
+                    if outcome.cured
+                    else ""
+                )
+                self.log.append(
+                    f"You step onto the {shrine.name} and its ward "
+                    f"steadies you for {outcome.steadied_turns} turns."
+                    f"{cured} The shrine goes quiet."
+                )
+                self._play("regen")
+            else:
+                self.log.append(
+                    f"The {shrine.name} glows, but you have nothing "
+                    "to clear and are already steadied. It stays "
+                    "ready — step onto it when afflicted."
+                )
             return
         healed = use_shrine(shrine, self.player)
         if healed > 0:
@@ -2663,6 +2756,35 @@ class Game:
             summary += f" {self._new_record_note}"
         return summary
 
+    def share_summary_line(self) -> str:
+        """Copy-friendly one-line summary of this run (see records).
+
+        Shown prominently on death — its own last log line, the HUD
+        effects line, and the death banner — with the same fields
+        the past-runs history records, so a shared line and the
+        history entry always agree.
+        """
+        return run_summary_line(
+            __version__,
+            self.difficulty_label,
+            seed=self.seed,
+            depth=self.level,
+            kills=self.enemies_defeated,
+            turns=self.turn_count,
+            outcome="fallen",
+        )
+
+    def death_banner_lines(self) -> list[str]:
+        """Death-screen banner text (title, share line, restart hint)."""
+        return [
+            "You have fallen",
+            self.share_summary_line(),
+            (
+                f"Press {self._key_text('restart')} to try again. "
+                f"{self._key_text('records')} shows past runs."
+            ),
+        ]
+
     def _announce_death(self) -> None:
         if not self.player.is_alive and not self._death_announced:
             self._record_kills()
@@ -2704,9 +2826,12 @@ class Game:
                 f"You have fallen on level {self.level}. "
                 f"Press {self._key_text('restart')} to try again."
             )
-            # Summary is its own last log line (the HUD shows the last
-            # two), so it is never overwritten by the death message.
+            # Summary and the copy-friendly share line are their own
+            # last log lines (the HUD shows the last two), so neither
+            # is overwritten by the death message; the share line is
+            # last, ready to copy.
             self.log.append(self.run_summary())
+            self.log.append(self.share_summary_line())
 
     def _finish_player_turn(self) -> None:
         """End the hero's turn: poison ticks, then enemies act."""
@@ -2815,8 +2940,9 @@ class Game:
         (the boss room) rather than tracking the boss through walls.
         Revealed traps are marked once their tile is explored (live
         and spent traps are distinguished), as are explored doors
-        (locked vs opened) and explored healing shrines (ready vs
-        spent); hidden traps, unexplored shrines, enemies, and items
+        (locked vs opened) and explored shrines (healing and ward
+        under separate keys, ready vs spent); hidden traps,
+        unexplored shrines, enemies, and items
         are never marked.
         """
         boss = self.living_boss()
@@ -2844,7 +2970,14 @@ class Game:
             "shrines": sorted(
                 (shrine.position, shrine.spent)
                 for shrine in self.shrines
-                if shrine.position in self.explored
+                if shrine.effect != "ward"
+                and shrine.position in self.explored
+            ),
+            "ward_shrines": sorted(
+                (shrine.position, shrine.spent)
+                for shrine in self.shrines
+                if shrine.effect == "ward"
+                and shrine.position in self.explored
             ),
         }
 
@@ -2882,7 +3015,11 @@ class Game:
                 f"{regeneration.turns_remaining} turns)"
             )
         if self.player.stun_immunity > 0 and stun is None and frozen is None:
-            effects.append("STEADIED (next stun/freeze will not take hold)")
+            effects.append(
+                f"STEADIED ({self.player.stun_immunity} "
+                f"{'turn' if self.player.stun_immunity == 1 else 'turns'}; "
+                "stun/freeze will not take hold)"
+            )
         # An explored shrine is named in the HUD (ready vs spent) so
         # its state is never color/glyph alone; an unexplored shrine
         # is never hinted at.
@@ -2890,15 +3027,18 @@ class Game:
             shrine for shrine in self.shrines
             if shrine.position in self.explored
         ]
-        if explored_shrines:
-            ready = next(
-                (s for s in explored_shrines if not s.spent), None
-            )
-            shown = ready if ready is not None else explored_shrines[0]
+        # One tag per kind present, healing first, so a ward shrine
+        # never hides behind (or masquerades as) a healing shrine.
+        for effect, label in (("heal", "SHRINE"), ("ward", "WARD")):
+            kind = [s for s in explored_shrines if s.effect == effect]
+            if not kind:
+                continue
+            ready = next((s for s in kind if not s.spent), None)
+            shown = ready if ready is not None else kind[0]
             state = "READY" if ready is not None else "SPENT"
-            effects.append(f"SHRINE {shown.glyph} {state}")
+            effects.append(f"{label} {shown.glyph} {state}")
         effects_text = (
-            self.run_summary()
+            self.share_summary_line()
             if not self.player.is_alive
             else "   ".join(effects)
             if effects
@@ -2922,7 +3062,11 @@ class Game:
                     f"Arrows: {self.arrow_count()}  "
                     f"Keys: {self.key_count()}"
                 ),
-                (
+                # On death the share line stands alone so it fits
+                # beside the minimap at large-text size.
+                effects_text
+                if not self.player.is_alive
+                else (
                     f"{effects_text}  Palette: {self.palette_label} "
                     f"({self._key_text('palette')})  "
                     f"Large text ({self._key_text('large_text')})  "
@@ -2972,6 +3116,8 @@ class Game:
             ),
             (
                 effects_text
+                if not self.player.is_alive
+                else effects_text
                 + f"   Palette: {self.palette_label} "
                 f"({self._key_text('palette')})   "
                 f"Sound: {self.sound_label} "
@@ -3220,6 +3366,12 @@ def draw(
         mode=mode,
         palette=palette,
     )
+    if (
+        not game.player.is_alive
+        and not game.choosing_difficulty
+        and game.overlay is None
+    ):
+        _draw_death_banner(screen, game, font, palette)
     if game.choosing_difficulty:
         _draw_difficulty_menu(screen, game, font, palette)
     if game.overlay is not None:
@@ -3290,6 +3442,50 @@ def _draw_overlay(
         screen.blit(
             font.render(fitted, True, color),
             (left + 24, top + 20 + index * spacing),
+        )
+
+
+def _draw_death_banner(
+    screen: pygame.Surface, game: Game, font: pygame.font.Font,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Death screen: title, copy-friendly share line, restart hint.
+
+    Centered panel over the board; the share line is the middle
+    line, untruncated at both text sizes for ordinary seeds (the
+    fit guard only trims pathological hand-edited saves). The same
+    line is the HUD effects line and the last log line.
+    """
+    lines = game.death_banner_lines()
+    banner_font = pygame.font.SysFont(None, 24, bold=True)
+    width = min(
+        GRID_WIDTH * TILE_SIZE - 32,
+        max(banner_font.size(line)[0] for line in lines) + 48,
+    )
+    height = 56 + len(lines) * 26
+    left = (GRID_WIDTH * TILE_SIZE - width) // 2
+    top = max(12, (GRID_HEIGHT * TILE_SIZE - height) // 2)
+    background = (0, 0, 0) if game.large_text else (18, 18, 30)
+    pygame.draw.rect(screen, background, (left, top, width, height))
+    pygame.draw.rect(
+        screen, semantic_color(palette, "target"), (left, top, width, height), 2
+    )
+    for index, text in enumerate(lines):
+        color = (
+            semantic_color(palette, "target")
+            if index == 1
+            else (255, 255, 255)
+            if game.large_text
+            else COLOR_TEXT
+        )
+        fitted = _fit_overlay_line(banner_font, text, width - 48)
+        rendered = banner_font.render(fitted, True, color)
+        screen.blit(
+            rendered,
+            (
+                left + (width - rendered.get_width()) // 2,
+                top + 20 + index * 26,
+            ),
         )
 
 
