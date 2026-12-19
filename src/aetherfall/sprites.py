@@ -36,7 +36,15 @@ lighting/biome tint, but gets the same slide/lunge/flash/floating
 numbers so combat reads identically. Depth biomes (0.18.0, core/biomes.py)
 tint floor/wall tiles per two-floor band in the sprites renderer
 only; the biome is named in the log/help, never color alone, and
-fighter/item/marker colors are never tinted. Compare before/after by toggling
+fighter/item/marker colors are never tinted. Stone & glow (0.20.0):
+floors/walls get deterministic per-tile texture variants (cracks,
+pebbles, flagstone seams, chipped wall tops, a darker brick) whose
+shades derive from the tile color, so biome tint, torch light, and
+dimmed memory apply automatically; visible items, stairs, and ready
+shrines sit in a soft pulsing glow (steady under reduced motion,
+never from memory); overlay/menu/death panels are beveled with
+corner rivets and the HUD gains an HP bar beside the numeric HP.
+Compare before/after by toggling
 lighting (F2) / reduced motion (F3) or launching with
 ``AETHERFALL_RENDERER=shapes`` for the original flat look.
 
@@ -83,8 +91,10 @@ from aetherfall.core.status import get_status
 from aetherfall.core.traps import Trap
 from aetherfall.core.visuals import (
     floor_bevel,
+    hp_bar_band,
     lit_color,
     shade,
+    tile_variant,
     torch_flicker,
     wall_faces,
 )
@@ -150,6 +160,130 @@ def draw_shadow(
         shadow,
         (center[0] - width // 2 + 2, center[1] + tile // 2 - height - 1),
     )
+
+
+def draw_glow(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    color: tuple[int, int, int],
+    *,
+    tile: int,
+    mode: str,
+    strength: float = 0.5,
+) -> None:
+    """Soft radial glow under a visible item/stairs/shrine.
+
+    Sprites only, drawn by the caller under the entity (above the
+    tile, below markers) and only while the tile is visible —
+    explored memory never glows, so nothing unseen is revealed.
+    ``strength`` is the caller's ``core.visuals.glow_pulse`` value;
+    alpha stays low enough that telegraphs, traps, and tile
+    texture remain plainly readable through it.
+    """
+    if mode != RENDERER_SPRITES or strength <= 0:
+        return
+    center = _center(position, tile)
+    radius = max(6, round(tile * 0.66))
+    glow = pygame.Surface((radius * 2 + 1, radius * 2 + 1), pygame.SRCALPHA)
+    for ring in range(radius, 0, -3):
+        fraction = ring / radius
+        alpha = round(64 * strength * (1.0 - fraction) ** 1.5)
+        if alpha > 0:
+            pygame.draw.circle(
+                glow, (*color, alpha), (radius, radius), ring
+            )
+    screen.blit(glow, (center[0] - radius, center[1] - radius))
+
+
+def draw_panel(
+    screen: pygame.Surface,
+    rect: tuple[int, int, int, int],
+    background: tuple[int, int, int],
+    border: tuple[int, int, int],
+    *,
+    mode: str,
+) -> None:
+    """UI panel: fill + border, beveled with rivets in sprites mode.
+
+    The shapes fallback keeps the original flat fill + 2px border.
+    Bevel shades derive from the border color, so the panel reads
+    as raised stone in either palette (and over the black
+    large-text background, where background-derived shades would
+    vanish); text is drawn by the caller above it, unchanged.
+    """
+    pygame.draw.rect(screen, background, rect)
+    pygame.draw.rect(screen, border, rect, 2)
+    if mode != RENDERER_SPRITES:
+        return
+    left, top, width, height = rect
+    highlight = shade(border, 0.6)
+    shadow = shade(border, 0.3)
+    pygame.draw.line(
+        screen, highlight, (left + 3, top + 3), (left + width - 4, top + 3)
+    )
+    pygame.draw.line(
+        screen, highlight, (left + 3, top + 3), (left + 3, top + height - 4)
+    )
+    pygame.draw.line(
+        screen, shadow,
+        (left + 3, top + height - 4), (left + width - 4, top + height - 4),
+    )
+    pygame.draw.line(
+        screen, shadow,
+        (left + width - 4, top + 3), (left + width - 4, top + height - 4),
+    )
+    for cx, cy in (
+        (left + 8, top + 8),
+        (left + width - 9, top + 8),
+        (left + 8, top + height - 9),
+        (left + width - 9, top + height - 9),
+    ):
+        pygame.draw.circle(screen, border, (cx, cy), 2)
+        pygame.draw.circle(screen, highlight, (cx - 1, cy - 1), 1)
+
+
+def draw_hp_bar(
+    screen: pygame.Surface,
+    rect: tuple[int, int, int, int],
+    fraction: float,
+    *,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Hero HP bar beside the numeric HP text (both renderers).
+
+    Fill color follows ``core.visuals.hp_bar_band`` through the
+    palette (regeneration green / door amber / aim red, remapped
+    for the colorblind palette), with quarter ticks so the fill
+    level reads by position too; the exact ``HP n/max`` text is
+    always beside it, so health is never color alone. A gloss
+    highlight on the top half is sprites-only; shapes stays flat.
+    """
+    left, top, width, height = rect
+    fraction = max(0.0, min(1.0, fraction))
+    band = hp_bar_band(fraction)
+    fill = {
+        "high": status_color(palette, "regeneration", COLOR_REGENERATION),
+        "mid": semantic_color(palette, "door"),
+        "low": semantic_color(palette, "aim"),
+    }[band]
+    pygame.draw.rect(screen, (10, 10, 16), rect)
+    filled = round((width - 2) * fraction)
+    if filled > 0:
+        pygame.draw.rect(
+            screen, fill, (left + 1, top + 1, filled, height - 2)
+        )
+        if mode == RENDERER_SPRITES and height > 5:
+            pygame.draw.rect(
+                screen, shade(fill, 1.45),
+                (left + 1, top + 1, filled, max(1, (height - 2) // 2)),
+            )
+    for quarter in (1, 2, 3):
+        tick_x = left + 1 + round((width - 2) * quarter / 4)
+        pygame.draw.line(
+            screen, (10, 10, 16), (tick_x, top + 1), (tick_x, top + height - 2)
+        )
+    pygame.draw.rect(screen, shade(fill, 0.7), rect, 1)
 
 
 def draw_vignette(
@@ -459,10 +593,55 @@ def draw_tile(
                     )
                 )
             offset = (x * 7 + y * 13) % 12
-            pygame.draw.rect(screen, speckle, (left + 4 + offset, top + 6, 2, 2))
-            pygame.draw.rect(
-                screen, speckle, (left + 14 - offset // 2, top + 16, 2, 2)
-            )
+            # Texture variant (0.20.0, core/visuals.tile_variant):
+            # a pure function of the coordinates, shaded from the
+            # tile color so lighting/biome/memory carry through.
+            variant = tile_variant(x, y)
+            if variant == 1:
+                # Crack: a short jagged polyline across the stone.
+                crack = shade(color, 0.58)
+                points = [
+                    (left + 3 + offset // 2, top + 5),
+                    (left + 9 + offset // 3, top + 10),
+                    (left + 7 + offset // 2, top + 15),
+                    (left + 13 + offset // 3, top + 20),
+                ]
+                pygame.draw.lines(screen, crack, False, points, 1)
+                pygame.draw.rect(screen, speckle, (left + 17, top + 5, 2, 2))
+            elif variant == 2:
+                # Pebbles: a few rounded stones, lit from upper-left.
+                for px, py, pr in (
+                    (6 + offset // 2, 7, 2),
+                    (15 - offset // 3, 13, 3),
+                    (8 + offset // 3, 18, 2),
+                ):
+                    pygame.draw.circle(
+                        screen, shade(color, 1.3), (left + px, top + py), pr
+                    )
+                    pygame.draw.circle(
+                        screen, shade(color, 0.65),
+                        (left + px + 1, top + py + 1), max(1, pr - 1),
+                    )
+            elif variant == 3:
+                # Flagstone: an inner seam cross splitting the tile
+                # into smaller slabs, offset per tile.
+                seam = shade(color, 0.68)
+                seam_x = left + 8 + offset // 2
+                seam_y = top + 9 + offset // 3
+                pygame.draw.line(
+                    screen, seam, (seam_x, top + 2), (seam_x, top + tile - 3)
+                )
+                pygame.draw.line(
+                    screen, seam, (left + 2, seam_y), (left + tile - 3, seam_y)
+                )
+                pygame.draw.rect(screen, speckle, (left + 4, top + 17, 2, 2))
+            else:
+                pygame.draw.rect(
+                    screen, speckle, (left + 4 + offset, top + 6, 2, 2)
+                )
+                pygame.draw.rect(
+                    screen, speckle, (left + 14 - offset // 2, top + 16, 2, 2)
+                )
         else:
             # Extruded wall: top face catches the light, the front
             # face (lower band, only above a known floor) is the
@@ -481,6 +660,25 @@ def draw_tile(
                     screen, shade(top_face, 0.7),
                     (left, top + tile - 2), (left + tile - 2, top + tile - 2),
                 )
+                # Chipped top (0.20.0): variant-keyed wear so wall
+                # mass is not one flat slab; shades of the top face.
+                variant = tile_variant(x, y, salt=1)
+                chip = shade(top_face, 0.72)
+                if variant == 1:
+                    pygame.draw.rect(screen, chip, (left + 5, top + 6, 5, 3))
+                    pygame.draw.rect(screen, chip, (left + 14, top + 15, 4, 3))
+                elif variant == 2:
+                    pygame.draw.lines(
+                        screen, chip, False,
+                        [(left + 4, top + 16), (left + 10, top + 11),
+                         (left + 16, top + 14)],
+                        1,
+                    )
+                elif variant == 3:
+                    pygame.draw.rect(
+                        screen, shade(top_face, 1.15), (left + 13, top + 5, 6, 4)
+                    )
+                    pygame.draw.rect(screen, chip, (left + 6, top + 16, 3, 3))
                 return
             top_height = max(5, tile // 4)
             pygame.draw.rect(
@@ -510,6 +708,15 @@ def draw_tile(
             course = top + top_height + (tile - top_height) // 2
             pygame.draw.line(
                 screen, mortar, (left, course), (left + tile - 2, course)
+            )
+            # One darker brick per front face (0.20.0), its course
+            # and column keyed by the tile variant.
+            variant = tile_variant(x, y, salt=1)
+            brick_y = top + top_height + 1 if variant % 2 == 0 else course + 1
+            brick_x = left + 2 + variant * 4
+            pygame.draw.rect(
+                screen, shade(front, 0.78),
+                (brick_x, brick_y, 7, max(2, (tile - top_height) // 2 - 2)),
             )
             seam = left + (6 if (x + y) % 2 == 0 else 15)
             pygame.draw.line(
@@ -544,6 +751,13 @@ def draw_stairs(
                     screen,
                     color,
                     (left + 3, top + 5 + step * 6, width, 3),
+                )
+                # Dark riser under each tread (0.20.0) so the steps
+                # read as descending, not three floating bars.
+                pygame.draw.line(
+                    screen, dim(color, 2),
+                    (left + 3, top + 8 + step * 6),
+                    (left + 2 + width, top + 8 + step * 6),
                 )
             glyph = font.render(">", True, color)
             screen.blit(glyph, (left + tile - 9, top + 2))

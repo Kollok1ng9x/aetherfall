@@ -41,6 +41,7 @@ from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTES,
     default_settings_path,
+    item_color,
     load_fullscreen_preference,
     load_large_text_preference,
     load_lighting_preference,
@@ -57,6 +58,7 @@ from aetherfall.core.palette import (
     save_palette_preference,
     save_reduced_motion_preference,
     semantic_color,
+    shrine_color,
 )
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.ranged import can_ranged_attack, distance
@@ -116,6 +118,8 @@ from aetherfall.core.status import (
 from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
 from aetherfall.core.visuals import (
     VisualEffects,
+    glow_pulse,
+    hp_bar_fraction,
     torch_brightness,
     torch_warmth,
     wall_torch_positions,
@@ -136,8 +140,11 @@ from aetherfall.sprites import (
     draw_door,
     draw_fighter,
     draw_floater,
+    draw_glow,
+    draw_hp_bar,
     draw_item,
     draw_minimap,
+    draw_panel,
     draw_particles,
     draw_shrine,
     draw_stairs,
@@ -3513,7 +3520,10 @@ def draw(
     decorative wall torches with local light pools, and particle
     bursts on death/shrine use/descending, plus (0.19.0) smooth
     tile slides for hero/enemies, a brief board-only shake on hero
-    damage, and capped floating combat numbers. ``now_ms`` is
+    damage, and capped floating combat numbers, plus (0.20.0)
+    deterministic floor/wall texture variants, a pulsing glow under
+    visible items/stairs/ready shrines, beveled UI panels, and an
+    HP bar beside the numeric HP. ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
     Lighting/animation are rendering-only: explored memory is never
@@ -3635,6 +3645,17 @@ def draw(
                 palette=palette, now_ms=now_ms,
                 reduced_motion=game.reduced_motion,
             )
+    if game.stairs in game.visible:
+        # Glow only while visible (0.20.0): memory stairs stay
+        # dimmed and unlit, so the glow never reveals layout.
+        draw_glow(
+            board, game.stairs, semantic_color(palette, "stairs"),
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms, game.stairs[0] * 31 + game.stairs[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     if game.stairs in game.explored:
         draw_stairs(
             board,
@@ -3686,6 +3707,38 @@ def draw(
             shadow_offset=shadow_offset,
         )
 
+    # Item/shrine glows (0.20.0) under the entities, visible tiles
+    # only; a spent shrine no longer glows, matching its dimmed
+    # cracked sprite and the HUD READY/SPENT tag.
+    for shrine in game.shrines:
+        if not shrine.spent and shrine.position in game.visible:
+            draw_glow(
+                board, shrine.position,
+                shrine_color(
+                    palette, key=shrine.key, default_color=shrine.color
+                ),
+                tile=TILE_SIZE, mode=mode,
+                strength=glow_pulse(
+                    now_ms,
+                    shrine.position[0] * 31 + shrine.position[1] * 17,
+                    reduced_motion=game.reduced_motion,
+                ),
+            )
+    for item in game.items:
+        if item.position in game.visible:
+            draw_glow(
+                board, item.position,
+                item_color(
+                    palette, key=item.key, kind=item.kind,
+                    default_color=item.color,
+                ),
+                tile=TILE_SIZE, mode=mode,
+                strength=glow_pulse(
+                    now_ms,
+                    item.position[0] * 31 + item.position[1] * 17,
+                    reduced_motion=game.reduced_motion,
+                ),
+            )
     entities = []
     for shrine in game.shrines:
         if shrine.position in game.explored:
@@ -3913,28 +3966,65 @@ def draw(
                 font.render(message, True, COLOR_TEXT),
                 (8, hud_top + 118 + index * 20),
             )
+    if sprites_mode:
+        # Stone lip where the board meets the HUD (0.20.0).
+        pygame.draw.line(
+            screen, semantic_color(palette, "wall"),
+            (0, hud_top), (GRID_WIDTH * TILE_SIZE - 1, hud_top), 2,
+        )
+    minimap = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
+    )
     draw_minimap(
         screen,
         game.grid,
         game.minimap_markers(),
         font,
-        rect=minimap_rect(
-            GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
-        ),
+        rect=minimap,
         mode=mode,
         palette=palette,
+    )
+    # HP bar under the minimap (0.20.0), beside the numeric HP in
+    # the first HUD line — a redundant cue, never color alone,
+    # clear of the text column in both text sizes.
+    bar_rect = (
+        minimap[0], minimap[1] + minimap[3] + 8, minimap[2], 14
+    )
+    # Backing patch so a long log line never runs under the bar.
+    pygame.draw.rect(
+        screen,
+        (0, 0, 0) if game.large_text else COLOR_HUD,
+        (
+            bar_rect[0] - 4, bar_rect[1] - 4,
+            bar_rect[2] + 10, HUD_HEIGHT - (bar_rect[1] - hud_top) + 4,
+        ),
+    )
+    draw_hp_bar(
+        screen, bar_rect,
+        hp_bar_fraction(game.player.hp, game.player.max_hp),
+        mode=mode, palette=palette,
+    )
+    hp_label = font.render(
+        f"HP {game.player.hp}/{game.player.max_hp}", True, hud_color
+    )
+    screen.blit(
+        hp_label,
+        (
+            bar_rect[0] + (bar_rect[2] - hp_label.get_width()) // 2,
+            bar_rect[1] + bar_rect[3] + 3,
+        ),
     )
     if (
         not game.player.is_alive
         and not game.choosing_difficulty
         and game.overlay is None
     ):
-        _draw_death_banner(screen, game, font, palette)
+        _draw_death_banner(screen, game, font, palette, mode=mode)
     if game.choosing_difficulty:
-        _draw_difficulty_menu(screen, game, font, palette)
+        _draw_difficulty_menu(screen, game, font, palette, mode=mode)
     if game.overlay is not None:
         # Overlays sit above the board and the difficulty menu.
-        _draw_overlay(screen, game, font, palette)
+        _draw_overlay(screen, game, font, palette, mode=mode)
     pygame.display.flip()
 
 
@@ -3973,7 +4063,7 @@ def _fit_overlay_line(
 
 def _draw_overlay(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
-    palette: str = PALETTE_DEFAULT,
+    palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,
 ) -> None:
     """Overlay panel (inventory/help/inspect/records), title first.
 
@@ -3992,8 +4082,10 @@ def _draw_overlay(
     color_target = semantic_color(palette, "target")
     background = (0, 0, 0) if game.large_text else (18, 18, 30)
     text_color = (255, 255, 255) if game.large_text else COLOR_TEXT
-    pygame.draw.rect(screen, background, (left, top, width, height))
-    pygame.draw.rect(screen, color_target, (left, top, width, height), 2)
+    draw_panel(
+        screen, (left, top, width, height), background, color_target,
+        mode=mode,
+    )
     for index, text in enumerate(lines):
         color = color_target if index == 0 else text_color
         fitted = _fit_overlay_line(font, text, width - 48)
@@ -4005,7 +4097,7 @@ def _draw_overlay(
 
 def _draw_death_banner(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
-    palette: str = PALETTE_DEFAULT,
+    palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,
 ) -> None:
     """Death screen: title, copy-friendly share line, restart hint.
 
@@ -4024,9 +4116,9 @@ def _draw_death_banner(
     left = (GRID_WIDTH * TILE_SIZE - width) // 2
     top = max(12, (GRID_HEIGHT * TILE_SIZE - height) // 2)
     background = (0, 0, 0) if game.large_text else (18, 18, 30)
-    pygame.draw.rect(screen, background, (left, top, width, height))
-    pygame.draw.rect(
-        screen, semantic_color(palette, "target"), (left, top, width, height), 2
+    draw_panel(
+        screen, (left, top, width, height), background,
+        semantic_color(palette, "target"), mode=mode,
     )
     for index, text in enumerate(lines):
         color = (
@@ -4049,7 +4141,7 @@ def _draw_death_banner(
 
 def _draw_difficulty_menu(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
-    palette: str = PALETTE_DEFAULT,
+    palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,
 ) -> None:
     """Run-start overlay: difficulty (1/2/3), best records, seed entry."""
     lines = game.difficulty_menu_lines()
@@ -4060,8 +4152,10 @@ def _draw_difficulty_menu(
     left = (GRID_WIDTH * TILE_SIZE - width) // 2
     top = (GRID_HEIGHT * TILE_SIZE - height) // 2
     color_target = semantic_color(palette, "target")
-    pygame.draw.rect(screen, (18, 18, 30), (left, top, width, height))
-    pygame.draw.rect(screen, color_target, (left, top, width, height), 2)
+    draw_panel(
+        screen, (left, top, width, height), (18, 18, 30), color_target,
+        mode=mode,
+    )
     for index, text in enumerate(lines):
         highlighted = index == 0 or (
             game.entering_seed and index == len(lines) - 1
