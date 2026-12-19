@@ -237,6 +237,22 @@ are a deterministic golden-angle fan drawn under
 telegraphs/markers/floaters, disabled by reduced motion, and
 absent from the shapes fallback (which shows a `*` torch glyph).
 
+Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
+bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
+Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
+sprites renderer via `draw_tile(..., biome=game.biome)`, with an
+accent-tinted floor speckle. `Game.biome` derives from `level`
+alone — no save field, no seed/spawn effect, pre-0.18.0 saves get
+the right theme — and only tiles are tinted, so fighter/item/
+marker palette colors and their colorblind distinctness are
+untouched; wall-over-floor luminance ordering is asserted per
+biome in both palettes. The Stone Crypt tint is neutral (the
+README screenshot is unchanged) and the shapes fallback is
+untinted. The biome name/tagline appear in the opening/descend
+log and the help overlay, so the theme is never color alone. To
+add a biome, extend `BIOMES` (name, tagline, mild tints, accent)
+and the band tests; keep tint factors within 0.7–1.35.
+
 The README screenshot (`docs/images/aetherfall.png`, 0.17.0) is a real
 frame from this same `main.draw`, rendered headlessly by
 `tools/render_screenshot.py`: dummy SDL drivers are set before pygame
