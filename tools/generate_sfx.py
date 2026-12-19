@@ -67,6 +67,10 @@ SOUNDS = {
     "pickup": lambda: _tone(660, 660, 0.07, volume=0.4) + _tone(990, 990, 0.1, volume=0.4),
     # Soft glug: low sine wobble for drinking a potion.
     "potion": lambda: _tone(300, 520, 0.18, volume=0.45),
+    # Quick rising twang for a bow shot.
+    "shoot": lambda: _tone(180, 720, 0.14, volume=0.45, noise=0.2, seed=4),
+    # Short warning tick when an archer takes aim (the telegraph).
+    "aim": lambda: _tone(880, 880, 0.06, volume=0.35) + _tone(880, 880, 0.06, volume=0.35),
     # Deep descending tones for going down the stairs.
     "descend": lambda: _tone(330, 330, 0.12, volume=0.45)
     + _tone(247, 247, 0.12, volume=0.45)
