@@ -29,11 +29,19 @@ Three phases, all rendering-only:
   changes into timed effects; it never delays or blocks input and
   never feeds back into rules. A reduced-motion preference (F3)
   disables bobbing, lunges/recoil, and rising text/ghosts.
+* Living light + particles (0.16.0): the torch falloff flickers
+  deterministically and warms near the hero, decorative wall
+  torches (placed from their own seed stream, decoration only)
+  cast small local light pools, and deaths / shrine use /
+  descending burst small particles. Flicker is weighted toward
+  the hero so view-edge tiles never get darker than the steady
+  falloff, and reduced motion stills flicker and bursts alike.
 """
 
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import dataclass, field
 
 Color = tuple[int, int, int]
@@ -50,6 +58,21 @@ BOB_PERIOD_MS = 1200
 HIT_EFFECT_MS = 420
 FLOATER_MS = 750
 DEATH_EFFECT_MS = 650
+PARTICLE_MS = 600
+
+# Flicker amplitude: at most ±3% beside the hero, fading to zero at
+# the view edge, so edge readability never drops below the steady
+# 0.15.0 falloff. Warm tint peaks beside the hero the same way.
+FLICKER_AMPLITUDE = 0.03
+
+# Decorative wall torches: at most this many per floor, kept apart
+# so pools of light punctuate rooms instead of striping every wall.
+MAX_WALL_TORCHES = 10
+WALL_TORCH_SPACING = 6
+# Own RNG stream for torch placement: XORed into the level seed so
+# decoration can never shift layout, spawns, items, traps, doors,
+# shrines, or elites for a seed.
+_WALL_TORCH_STREAM = 0x70C4
 
 
 def shade(color: Color, factor: float) -> Color:
@@ -74,12 +97,38 @@ def floor_bevel(base: Color) -> tuple[Color, Color]:
     return shade(base, 1.35), shade(base, 0.55)
 
 
-def torch_brightness(distance: float, radius: float = TORCH_RADIUS) -> float:
+def torch_flicker(now_ms: int, *, reduced_motion: bool = False) -> float:
+    """Deterministic flame flicker multiplier, 1 ± FLICKER_AMPLITUDE.
+
+    A pure function of time (two incommensurate sines, no RNG), so
+    the same frame always renders the same and outcomes never
+    depend on it. Reduced motion means perfectly steady light.
+    """
+    if reduced_motion:
+        return 1.0
+    wave = (
+        0.65 * math.sin(now_ms / 173.0)
+        + 0.35 * math.sin(now_ms / 61.0 + 1.7)
+    )
+    return 1.0 + FLICKER_AMPLITUDE * wave
+
+
+def torch_brightness(
+    distance: float,
+    radius: float = TORCH_RADIUS,
+    *,
+    now_ms: int | None = None,
+    reduced_motion: bool = False,
+) -> float:
     """Brightness multiplier for a visible tile ``distance`` away.
 
     Pure function of distance: 1.25 beside the hero (a warm pool of
     light), 1.0 a few tiles out, easing to 0.68 at the view edge
     and never below it, so nothing visible becomes unreadable.
+    With ``now_ms`` the falloff flickers (see :func:`torch_flicker`),
+    weighted by nearness: strongest beside the hero, exactly the
+    steady value at the edge, so flicker can never make an edge
+    tile, door, trap, or shrine dimmer than the steady falloff.
     """
     if radius <= 0:
         return 1.0
@@ -87,14 +136,97 @@ def torch_brightness(distance: float, radius: float = TORCH_RADIUS) -> float:
     # Smoothstep easing: gentle near the hero, steeper mid-range,
     # flattening at the edge instead of a hard ring.
     eased = fraction * fraction * (3.0 - 2.0 * fraction)
-    return TORCH_NEAR_BOOST + (TORCH_EDGE_BRIGHTNESS - TORCH_NEAR_BOOST) * eased
+    brightness = (
+        TORCH_NEAR_BOOST + (TORCH_EDGE_BRIGHTNESS - TORCH_NEAR_BOOST) * eased
+    )
+    if now_ms is not None:
+        flicker = torch_flicker(now_ms, reduced_motion=reduced_motion)
+        brightness *= 1.0 + (flicker - 1.0) * (1.0 - fraction)
+    return max(TORCH_EDGE_BRIGHTNESS, brightness)
 
 
-def lit_color(color: Color, brightness: float, *, visible: bool) -> Color:
-    """Apply torch ``brightness``; memory tiles are never brightened."""
+def torch_warmth(distance: float, radius: float = TORCH_RADIUS) -> float:
+    """Warm-tint strength 0..1 for a tile ``distance`` from the hero.
+
+    Full beside the hero, easing to zero at the view edge, so only
+    the pool of light around the hero takes the warm cast and
+    distant tiles keep their exact palette colors.
+    """
+    if radius <= 0:
+        return 0.0
+    fraction = max(0.0, min(1.0, distance / radius))
+    return (1.0 - fraction) ** 2
+
+
+def warm_tint(color: Color, strength: float) -> Color:
+    """Shift ``color`` warm by ``strength`` (0..1): red up, blue down.
+
+    Deliberately slight (at most +12% red / -14% blue at full
+    strength) so palette colors — including the colorblind set —
+    stay mutually distinct under the tint; shape/glyph markers
+    above the lighting carry identity regardless.
+    """
+    strength = max(0.0, min(1.0, strength))
+    if strength == 0.0:
+        return color
+    red, green, blue = color
+    return (
+        max(0, min(255, round(red * (1.0 + 0.12 * strength)))),
+        max(0, min(255, round(green * (1.0 + 0.03 * strength)))),
+        max(0, min(255, round(blue * (1.0 - 0.14 * strength)))),
+    )
+
+
+def lit_color(
+    color: Color,
+    brightness: float,
+    *,
+    visible: bool,
+    warmth: float = 0.0,
+) -> Color:
+    """Apply torch ``brightness``/``warmth``; memory is never lit.
+
+    Explored-but-unseen tiles are never brightened and never
+    warmed, so remembered layout reads exactly as before.
+    """
     if not visible:
-        brightness = min(brightness, 1.0)
-    return shade(color, brightness)
+        return shade(color, min(brightness, 1.0))
+    return warm_tint(shade(color, brightness), warmth)
+
+
+def wall_torch_positions(grid, level_seed: int) -> tuple[tuple[int, int], ...]:
+    """Decorative wall-torch tiles for one floor, deterministically.
+
+    Candidates are wall tiles with a floor tile directly below
+    (the extruded front face a torch can hang on); placement draws
+    from its own RNG stream derived from ``level_seed``, so it can
+    never shift layout, spawns, items, traps, doors, shrines, or
+    elites. Torches are decoration only: no gameplay, FOV, or save
+    state, and callers draw them only on explored tiles (dimmed
+    from memory, light pool only while visible), so they never
+    reveal unseen layout. The same grid + seed always yields the
+    same torches, in sorted order.
+    """
+    height = len(grid)
+    candidates = [
+        (x, y)
+        for y in range(height - 1)
+        for x, tile in enumerate(grid[y])
+        if tile != 0 and grid[y + 1][x] == 0
+    ]
+    rng = random.Random(level_seed ^ _WALL_TORCH_STREAM)
+    rng.shuffle(candidates)
+    chosen: list[tuple[int, int]] = []
+    for position in candidates:
+        if len(chosen) >= MAX_WALL_TORCHES:
+            break
+        if all(
+            abs(position[0] - other[0]) + abs(position[1] - other[1])
+            >= WALL_TORCH_SPACING
+            for other in chosen
+        ):
+            chosen.append(position)
+    return tuple(sorted(chosen))
 
 
 def bob_offset(
@@ -160,25 +292,71 @@ class VisualEffects:
     _seen: dict[int, _Seen] = field(default_factory=dict)
     _effects: list[_Effect] = field(default_factory=list)
     _last_ms: int | None = None
+    _shrines_seen: dict[int, bool] = field(default_factory=dict)
+    _pending_bursts: list[tuple[str, tuple[int, int]]] = field(
+        default_factory=list
+    )
 
     def reset(self) -> None:
         self._seen.clear()
         self._effects.clear()
         self._last_ms = None
+        self._shrines_seen.clear()
+        # Pending bursts survive a reset on purpose: descending
+        # resets the observer for the new floor, then queues the
+        # descend burst to materialise on the next rendered frame.
 
-    def observe(self, entries, now_ms: int) -> None:
+    def queue_burst(self, kind: str, position: tuple[int, int]) -> None:
+        """Queue a particle burst for the next observed frame.
+
+        For events the frame observer cannot see as a transition
+        (descending replaces the whole floor). Rendering-only: the
+        burst starts at the next frame's clock, never blocks input,
+        and is dropped silently if no frame is ever drawn.
+        """
+        self._pending_bursts.append((kind, position))
+
+    def observe(self, entries, now_ms: int, *, shrines=()) -> None:
         """Record one frame.
 
         ``entries`` is an iterable of ``(fighter, is_hero, visible)``.
         A fighter seen for the first time only sets a baseline (no
         effect), and changes that happen out of sight update the
         baseline silently, so effects never reveal unseen action.
+        ``shrines`` is an iterable of ``(shrine, visible)``; a shrine
+        flipping to spent while visible bursts particles, a first
+        sighting or an unseen flip only sets the baseline.
         """
         if self._last_ms is not None and now_ms < self._last_ms:
             # Clock went backwards (tests, new session): start clean
             # rather than expiring everything oddly.
             self.reset()
         self._last_ms = now_ms
+        for kind, position in self._pending_bursts:
+            self._effects.append(
+                _Effect(
+                    kind="burst",
+                    position=position,
+                    start_ms=now_ms,
+                    duration_ms=PARTICLE_MS,
+                    name=kind,
+                )
+            )
+        self._pending_bursts.clear()
+        for shrine, visible in shrines:
+            spent = bool(getattr(shrine, "spent", False))
+            previous_spent = self._shrines_seen.get(id(shrine))
+            self._shrines_seen[id(shrine)] = spent
+            if visible and previous_spent is False and spent:
+                self._effects.append(
+                    _Effect(
+                        kind="burst",
+                        position=shrine.position,
+                        start_ms=now_ms,
+                        duration_ms=PARTICLE_MS,
+                        name="shrine",
+                    )
+                )
         entries = list(entries)
         by_id = {id(fighter): (fighter, is_hero) for fighter, is_hero, _ in entries}
         for fighter, is_hero, visible in entries:
@@ -197,6 +375,15 @@ class VisualEffects:
                         fighter_key=getattr(fighter, "key", ""),
                         name=fighter.name,
                         is_hero=is_hero,
+                    )
+                )
+                self._effects.append(
+                    _Effect(
+                        kind="burst",
+                        position=current.position,
+                        start_ms=now_ms,
+                        duration_ms=PARTICLE_MS,
+                        name="death",
                     )
                 )
             delta = current.hp - previous.hp
@@ -334,4 +521,41 @@ class VisualEffects:
                     round(200 * (1.0 - fraction)),
                 )
             )
+        return result
+
+    def particles(self, now_ms: int, *, reduced_motion: bool = False):
+        """Active burst particles.
+
+        Each is ``(position, dx_px, dy_px, radius_px, alpha, kind)``
+        where kind is ``"death"`` / ``"shrine"`` / ``"descend"``.
+        Directions are a deterministic golden-angle fan (no RNG, so
+        a frame renders identically every time), easing outward and
+        drifting up as they fade. Reduced motion disables bursts
+        entirely; bursts never delay input and are drawn under the
+        telegraph/marker layer by the caller.
+        """
+        if reduced_motion:
+            return []
+        result = []
+        for effect in self._effects:
+            if effect.kind != "burst":
+                continue
+            fraction = effect.fraction(now_ms)
+            if fraction >= 1.0:
+                continue
+            count = 14 if effect.name == "descend" else 10
+            spread = 13.0 if effect.name == "descend" else 10.0
+            for index in range(count):
+                angle = index * 2.399963 + (index % 3) * 0.35
+                distance = spread * _ease_out(fraction) * (0.55 + 0.15 * (index % 4))
+                result.append(
+                    (
+                        effect.position,
+                        round(math.cos(angle) * distance),
+                        round(math.sin(angle) * distance - 6 * fraction),
+                        2 if index % 3 else 3,
+                        round(230 * (1.0 - fraction)),
+                        effect.name,
+                    )
+                )
         return result
