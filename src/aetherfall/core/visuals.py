@@ -36,6 +36,15 @@ Three phases, all rendering-only:
   descending burst small particles. Flicker is weighted toward
   the hero so view-edge tiles never get darker than the steady
   falloff, and reduced motion stills flicker and bursts alike.
+* Movement/combat juice (0.19.0, math in ``core/motion.py``):
+  fighters slide between tiles over ~120ms instead of teleporting
+  (a new step mid-slide retargets from the current visual position,
+  so input is never queued behind animation), hero damage adds a
+  brief decaying board shake (never the HUD), and floating combat
+  numbers are capped. Teleports (blink/descend/load) and unseen
+  moves never slide. Reduced motion stills slides/shake/rising
+  text (numbers appear statically and fade); the shapes fallback
+  gets the same slide/lunge/flash/numbers as sprites.
 """
 
 from __future__ import annotations
@@ -43,6 +52,16 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
+
+from aetherfall.core.motion import (
+    MAX_FLOATERS,
+    cap_floaters,
+    floater_rise_alpha,
+    is_slideable_step,
+    shake_offset,
+    slide_visual_position,
+)
+from aetherfall.core.motion import slide_offset as _slide_offset_px
 
 Color = tuple[int, int, int]
 
@@ -275,6 +294,16 @@ class _Seen:
     hp: int
     position: tuple[int, int]
     alive: bool
+    visible: bool = True
+
+
+@dataclass
+class _Slide:
+    # Fractional tile position the slide starts from (fractional
+    # when a step interrupts an earlier slide mid-flight).
+    from_position: tuple[float, float]
+    to_position: tuple[int, int]
+    start_ms: int
 
 
 @dataclass
@@ -290,6 +319,8 @@ class VisualEffects:
     """
 
     _seen: dict[int, _Seen] = field(default_factory=dict)
+    _slides: dict[int, _Slide] = field(default_factory=dict)
+    _shake_start_ms: int | None = None
     _effects: list[_Effect] = field(default_factory=list)
     _last_ms: int | None = None
     _shrines_seen: dict[int, bool] = field(default_factory=dict)
@@ -299,6 +330,8 @@ class VisualEffects:
 
     def reset(self) -> None:
         self._seen.clear()
+        self._slides.clear()
+        self._shake_start_ms = None
         self._effects.clear()
         self._last_ms = None
         self._shrines_seen.clear()
@@ -361,8 +394,11 @@ class VisualEffects:
         by_id = {id(fighter): (fighter, is_hero) for fighter, is_hero, _ in entries}
         for fighter, is_hero, visible in entries:
             previous = self._seen.get(id(fighter))
-            current = _Seen(fighter.hp, fighter.position, fighter.is_alive)
+            current = _Seen(
+                fighter.hp, fighter.position, fighter.is_alive, visible
+            )
             self._seen[id(fighter)] = current
+            self._track_slide(fighter, previous, current, visible, now_ms)
             if previous is None or not visible:
                 continue
             if previous.alive and not current.alive:
@@ -388,6 +424,10 @@ class VisualEffects:
                 )
             delta = current.hp - previous.hp
             if delta < 0 and previous.alive:
+                if is_hero:
+                    # Board shake on hero damage only (see
+                    # screen_shake); enemy hits never shake.
+                    self._shake_start_ms = now_ms
                 direction, attacker_id = self._attacker_direction(fighter, by_id)
                 self._effects.append(
                     _Effect(
@@ -428,6 +468,100 @@ class VisualEffects:
             for effect in self._effects
             if now_ms - effect.start_ms < effect.duration_ms
         ]
+        self._trim_floaters()
+        self._slides = {
+            fighter_id: slide
+            for fighter_id, slide in self._slides.items()
+            if _slide_offset_px(
+                slide.from_position, slide.to_position,
+                slide.start_ms, now_ms,
+            ) != (0, 0)
+            or now_ms - slide.start_ms < 1
+        }
+
+    def _track_slide(self, fighter, previous, current, visible, now_ms):
+        """Start/retarget/clear one fighter's tile slide.
+
+        Only a visible single-tile step by a living fighter slides:
+        first sightings, unseen moves (which must not reveal action
+        out of sight), teleports (blink), and deaths appear exactly
+        on their tile. A step that interrupts a slide starts from
+        the fighter's current visual position, so rapid moves chain
+        smoothly and input is never delayed or snapped back.
+        """
+        fighter_id = id(fighter)
+        if (
+            previous is None
+            or not visible
+            or not previous.visible
+            or not previous.alive
+            or not current.alive
+            or previous.position == current.position
+        ):
+            if (
+                previous is not None
+                and previous.position != current.position
+            ) or not current.alive:
+                self._slides.pop(fighter_id, None)
+            return
+        if not is_slideable_step(previous.position, current.position):
+            self._slides.pop(fighter_id, None)
+            return
+        existing = self._slides.get(fighter_id)
+        if existing is not None:
+            from_position = slide_visual_position(
+                existing.from_position,
+                existing.to_position,
+                existing.start_ms,
+                now_ms,
+            )
+        else:
+            from_position = (
+                float(previous.position[0]),
+                float(previous.position[1]),
+            )
+        self._slides[fighter_id] = _Slide(
+            from_position=from_position,
+            to_position=current.position,
+            start_ms=now_ms,
+        )
+
+    def _trim_floaters(self) -> None:
+        """Cap concurrent floating numbers, oldest dropped first."""
+        floaters = [e for e in self._effects if e.kind == "floater"]
+        if len(floaters) <= MAX_FLOATERS:
+            return
+        keep = {id(effect) for effect in cap_floaters(floaters)}
+        self._effects = [
+            effect
+            for effect in self._effects
+            if effect.kind != "floater" or id(effect) in keep
+        ]
+
+    def slide_offset(
+        self, fighter, now_ms: int, *, tile_size: int = 24,
+        reduced_motion: bool = False,
+    ) -> tuple[int, int]:
+        """Pixel slide offset alone (for the ground shadow)."""
+        slide = self._slides.get(id(fighter))
+        if slide is None or slide.to_position != fighter.position:
+            return (0, 0)
+        return _slide_offset_px(
+            slide.from_position,
+            slide.to_position,
+            slide.start_ms,
+            now_ms,
+            tile_size=tile_size,
+            reduced_motion=reduced_motion,
+        )
+
+    def screen_shake(
+        self, now_ms: int, *, reduced_motion: bool = False
+    ) -> tuple[int, int]:
+        """Board-shake offset from the latest hero damage."""
+        return shake_offset(
+            self._shake_start_ms, now_ms, reduced_motion=reduced_motion
+        )
 
     @staticmethod
     def _attacker_direction(victim, by_id) -> tuple[tuple[int, int], int]:
@@ -452,15 +586,27 @@ class VisualEffects:
         return ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0)), attacker_id
 
     def fighter_offset(
-        self, fighter, now_ms: int, *, reduced_motion: bool = False
+        self, fighter, now_ms: int, *, tile_size: int = 24,
+        reduced_motion: bool = False,
     ) -> tuple[tuple[int, int], float]:
-        """(pixel offset, hit-flash 0..1) for one fighter this frame."""
+        """(pixel offset, hit-flash 0..1) for one fighter this frame.
+
+        The offset combines the tile slide, idle bob, and
+        lunge/recoil; reduced motion zeroes all three (the flash
+        remains, paired with the floating number). Same in both
+        renderers: the caller applies it for sprites and shapes.
+        """
         phase = (
             fighter.position[0] * 31
             + fighter.position[1] * 17
             + sum(ord(char) for char in getattr(fighter, "key", "") or fighter.name)
         )
         offset = bob_offset(now_ms, phase, reduced_motion=reduced_motion)
+        slide = self.slide_offset(
+            fighter, now_ms, tile_size=tile_size,
+            reduced_motion=reduced_motion,
+        )
+        offset = (offset[0] + slide[0], offset[1] + slide[1])
         flash = 0.0
         for effect in self._effects:
             if effect.kind != "hit":
@@ -491,18 +637,18 @@ class VisualEffects:
         for effect in self._effects:
             if effect.kind != "floater":
                 continue
-            fraction = effect.fraction(now_ms)
-            rise = 0 if reduced_motion else round(14 * _ease_out(fraction))
-            result.append(
-                (
-                    effect.position,
-                    effect.text,
-                    effect.heal,
-                    rise,
-                    round(255 * (1.0 - fraction)),
-                )
+            rise, alpha = floater_rise_alpha(
+                effect.start_ms,
+                now_ms,
+                effect.duration_ms,
+                reduced_motion=reduced_motion,
             )
-        return result
+            if alpha <= 0:
+                continue
+            result.append(
+                (effect.position, effect.text, effect.heal, rise, alpha)
+            )
+        return cap_floaters(result)
 
     def ghosts(self, now_ms: int, *, reduced_motion: bool = False):
         """Active death ghosts: (position, name, is_hero, rise_px, alpha)."""
