@@ -23,6 +23,11 @@ launch with ``--palette colorblind``. The choice persists in
 ``~/.aetherfall/settings.json`` (or ``$AETHERFALL_SETTINGS``) as plain
 JSON; a missing/corrupt file simply means the default palette, and a
 failed write never crashes the game (mirroring best-run records).
+
+The same settings file also carries the large-text accessibility
+preference (``large_text``: press **T** on the menu or in game, or
+launch with ``--large-text`` / ``--no-large-text``). Both preferences
+share the load/save helpers below and preserve each other's keys.
 """
 
 from __future__ import annotations
@@ -71,10 +76,13 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     "elixir_of_vigor": _YELLOW,
     "regeneration_potion": _SKY_BLUE,
     "blink_scroll": _REDDISH_PURPLE,
+    "frost_bomb": (170, 225, 255),
+    "brass_key": (200, 170, 60),
 }
 _COLORBLIND_ITEM_KINDS: dict[str, Color] = {
     "potion": _VERMILLION,
     "scroll": _REDDISH_PURPLE,
+    "key": (200, 170, 60),
     "bomb": _WHITE,
     "ammo": (190, 150, 100),
     "armor": _BLUE,
@@ -89,6 +97,7 @@ _COLORBLIND_STATUSES: dict[str, Color] = {
     "poison": _BLUISH_GREEN,
     "regeneration": _SKY_BLUE,
     "stun": _YELLOW,
+    "frozen": _SKY_BLUE,
 }
 
 # Front-end semantic colors that are not tied to a data entry. The
@@ -109,6 +118,8 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_boss": (255, 90, 240),
         "minimap_trap": (255, 150, 60),
         "minimap_trap_spent": (130, 130, 140),
+        "door": (200, 160, 90),
+        "minimap_door": (240, 200, 80),
     },
     PALETTE_COLORBLIND: {
         "hero": _COLORBLIND_HERO,
@@ -124,6 +135,8 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_boss": _REDDISH_PURPLE,
         "minimap_trap": _ORANGE,
         "minimap_trap_spent": (150, 150, 160),
+        "door": _ORANGE,
+        "minimap_door": _YELLOW,
     },
 }
 
@@ -202,40 +215,27 @@ def default_settings_path() -> Path:
     return Path.home() / ".aetherfall" / "settings.json"
 
 
-def load_palette_preference(path: Path | None = None) -> str:
-    """Saved palette, or ``default`` for missing/corrupt settings.
-
-    Never raises: a bad settings file can never block a run. A bare
-    ``{"palette": "colorblind"}`` mapping is accepted alongside the
-    versioned wrapper this module writes.
-    """
+def _load_settings(path: Path | None) -> dict:
+    """Settings mapping, or {} for a missing/corrupt file. Never raises."""
     target = path if path is not None else default_settings_path()
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return PALETTE_DEFAULT
-    if not isinstance(data, dict):
-        return PALETTE_DEFAULT
-    return normalize_palette(data.get("palette"))
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def save_palette_preference(palette: str, path: Path | None = None) -> bool:
-    """Persist ``palette`` atomically; False if the write failed.
+def _save_settings(updates: dict, path: Path | None) -> bool:
+    """Merge ``updates`` into the settings file atomically.
 
-    Other keys already in the settings file are preserved, so future
-    settings can share the file. Never raises for an unwritable target.
+    Other keys already in the file are preserved, so palette and
+    large-text preferences share one file. Never raises.
     """
     target = path if path is not None else default_settings_path()
-    data: dict = {}
-    try:
-        existing = json.loads(target.read_text(encoding="utf-8"))
-        if isinstance(existing, dict):
-            data = existing
-    except (OSError, ValueError):
-        data = {}
+    data = _load_settings(target)
     data["format"] = SETTINGS_FORMAT
     data["version"] = SETTINGS_VERSION
-    data["palette"] = normalize_palette(palette)
+    data.update(updates)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_suffix(target.suffix + ".tmp")
@@ -246,3 +246,30 @@ def save_palette_preference(palette: str, path: Path | None = None) -> bool:
     except OSError:
         return False
     return True
+
+
+def load_palette_preference(path: Path | None = None) -> str:
+    """Saved palette, or ``default`` for missing/corrupt settings.
+
+    Never raises: a bad settings file can never block a run. A bare
+    ``{"palette": "colorblind"}`` mapping is accepted alongside the
+    versioned wrapper this module writes.
+    """
+    return normalize_palette(_load_settings(path).get("palette"))
+
+
+def save_palette_preference(palette: str, path: Path | None = None) -> bool:
+    """Persist ``palette`` atomically; False if the write failed."""
+    return _save_settings({"palette": normalize_palette(palette)}, path)
+
+
+def load_large_text_preference(path: Path | None = None) -> bool:
+    """Saved large-text flag; missing/corrupt settings mean False."""
+    return _load_settings(path).get("large_text") is True
+
+
+def save_large_text_preference(
+    large_text: bool, path: Path | None = None
+) -> bool:
+    """Persist the large-text flag atomically; False if write failed."""
+    return _save_settings({"large_text": bool(large_text)}, path)

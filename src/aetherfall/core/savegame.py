@@ -20,8 +20,10 @@ Layout (version 1)::
       "enemies": [ ...fighter... ],
       "items": [ ...item... ],
       "traps": [ ...trap... ],   // additive; older saves load with none
-      // fighter "is_elite"/"elite_drop"/"elite_drop_claimed" and item
-      // "effect" (scrolls) are likewise additive optional fields
+      "doors": [ ...door... ],   // additive; older saves load with none
+      // fighter "is_elite"/"elite_drop"/"elite_drop_claimed", item
+      // "effect" (scrolls), and status "breaks_on_damage" (frozen)
+      // are likewise additive optional fields
       "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
       "explored": [[x, y], ...],
       "log": ["..."],
@@ -36,6 +38,7 @@ on load, which keeps the save honest if view rules ever change.
 from __future__ import annotations
 
 from aetherfall.core.combat import Fighter
+from aetherfall.core.doors import LockedDoor
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
 from aetherfall.core.status import StatusEffect
@@ -46,6 +49,7 @@ SAVE_VERSION = 1
 
 _ITEM_KINDS = (
     "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon", "scroll",
+    "key",
 )
 
 
@@ -64,6 +68,7 @@ def status_to_dict(status: StatusEffect) -> dict:
         "healing_per_turn": status.healing_per_turn,
         "turns_remaining": status.turns_remaining,
         "skips_turn": status.skips_turn,
+        "breaks_on_damage": status.breaks_on_damage,
     }
 
 
@@ -132,6 +137,14 @@ def trap_to_dict(trap: Trap) -> dict:
         "glyph": trap.glyph,
         "revealed": trap.revealed,
         "triggered": trap.triggered,
+    }
+
+
+def door_to_dict(door: LockedDoor) -> dict:
+    return {
+        "position": list(door.position),
+        "alcove": list(door.alcove),
+        "locked": door.locked,
     }
 
 
@@ -209,6 +222,9 @@ def _status_from_dict(data: object, field: str) -> StatusEffect:
             data.get("healing_per_turn", 0), f"{field}.healing_per_turn", minimum=0  # type: ignore[union-attr]
         ),
         skips_turn=_as_bool(data.get("skips_turn", False), f"{field}.skips_turn"),  # type: ignore[union-attr]
+        breaks_on_damage=_as_bool(
+            data.get("breaks_on_damage", False), f"{field}.breaks_on_damage"  # type: ignore[union-attr]
+        ),
     )
 
 
@@ -353,6 +369,15 @@ def trap_from_dict(data: object, field: str) -> Trap:
         glyph=glyph,  # type: ignore[arg-type]
         revealed=_as_bool(data.get("revealed", False), f"{field}.revealed"),  # type: ignore[union-attr]
         triggered=_as_bool(data.get("triggered", False), f"{field}.triggered"),  # type: ignore[union-attr]
+    )
+
+
+def door_from_dict(data: object, field: str) -> LockedDoor:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    return LockedDoor(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        alcove=_as_position(data.get("alcove"), f"{field}.alcove"),  # type: ignore[union-attr]
+        locked=_as_bool(data.get("locked", True), f"{field}.locked"),  # type: ignore[union-attr]
     )
 
 

@@ -1,4 +1,4 @@
-"""Data-driven status effects (poison, regeneration, stun).
+"""Data-driven status effects (poison, regeneration, stun, frozen).
 
 A status definition lives in ``data/status_effects.json``. The front end
 turns a definition into a :class:`StatusEffect` template; applying it copies
@@ -16,12 +16,18 @@ Rules are intentionally small and predictable:
 * Poison damage ignores defense and regeneration never exceeds max HP.
   If a tick defeats the fighter, later statuses do not tick and the
   fighter does not act that turn.
-* Stun (``skips_turn``) is not decremented by :func:`tick_statuses`.
-  After regeneration/poison tick, the game layer calls
-  :func:`consume_stun`; a stunned fighter loses exactly that action.
-  Recovering grants one turn of stun immunity, so repeated applications
-  cannot lock a fighter out forever: stun, one free action, then stun
-  may land again.
+* Turn-skipping effects (``skips_turn``: stun, frozen) are not
+  decremented by :func:`tick_statuses`. After regeneration/poison
+  tick, the game layer calls :func:`consume_stun`; the victim loses
+  exactly that action per remaining turn. Recovering grants one turn
+  of immunity to turn-skipping effects, so repeated applications
+  cannot lock a fighter out forever: skip, one free action, then a
+  skip may land again.
+* Frozen also has ``breaks_on_damage``: any damage that reaches the
+  victim (a weapon hit, a trap, or a poison tick) shatters the ice
+  early and grants the same one turn of immunity. Order within a
+  turn is therefore regeneration, then poison (which may break
+  frozen), then the turn-skip is consumed only if still active.
 """
 
 from __future__ import annotations
@@ -43,6 +49,7 @@ class StatusEffect:
     turns_remaining: int
     healing_per_turn: int = 0
     skips_turn: bool = False
+    breaks_on_damage: bool = False
 
     def copy(self) -> StatusEffect:
         return replace(self)
@@ -57,6 +64,7 @@ def status_from_template(key: str, template: dict) -> StatusEffect:
         turns_remaining=int(template["duration"]),
         healing_per_turn=int(template.get("healing_per_turn", 0)),
         skips_turn=bool(template.get("skips_turn", False)),
+        breaks_on_damage=bool(template.get("breaks_on_damage", False)),
     )
 
 
@@ -86,7 +94,10 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     if existing is None:
         fighter.statuses.append(template.copy())
         if template.skips_turn:
-            return f"{fighter.name} is stunned!"
+            adjective = {"stun": "stunned"}.get(
+                template.key, template.name.lower()
+            )
+            return f"{fighter.name} is {adjective}!"
         if template.healing_per_turn > 0 and template.damage_per_turn == 0:
             return f"{fighter.name} gains {template.name.lower()}!"
         return f"{fighter.name} is {template.name.lower()}ed!"
@@ -97,6 +108,9 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
         existing.healing_per_turn, template.healing_per_turn
     )
     existing.skips_turn = existing.skips_turn or template.skips_turn
+    existing.breaks_on_damage = (
+        existing.breaks_on_damage or template.breaks_on_damage
+    )
     existing.turns_remaining = max(
         existing.turns_remaining, template.turns_remaining
     )
@@ -126,6 +140,28 @@ def consume_stun(fighter: Fighter) -> bool:
             fighter.stun_immunity = max(fighter.stun_immunity, 1)
         return True
     return False
+
+
+def break_on_damage(fighter: Fighter) -> list[str]:
+    """Shatter damage-breaking statuses (frozen) after damage lands.
+
+    Callers invoke this only when damage actually reached the fighter
+    and it survived. Breaking grants one turn of immunity to
+    turn-skipping effects, mirroring stun recovery, so the freed
+    fighter cannot be immediately re-frozen before acting.
+    """
+    messages: list[str] = []
+    for status in list(fighter.statuses):
+        if not status.breaks_on_damage:
+            continue
+        fighter.statuses.remove(status)
+        fighter.stun_immunity = max(fighter.stun_immunity, 1)
+        messages.append(
+            f"The {status.name.lower()} ice on {fighter.name} shatters!"
+            if status.key == "frozen"
+            else f"{fighter.name} breaks free of the {status.name.lower()}!"
+        )
+    return messages
 
 
 def cure_status(fighter: Fighter, key: str) -> bool:
@@ -173,6 +209,8 @@ def tick_statuses(fighter: Fighter) -> list[str]:
             messages.append(
                 f"{status.name} burns {fighter.name} for {damage} damage."
             )
+            if fighter.is_alive and damage > 0:
+                messages.extend(break_on_damage(fighter))
         status.turns_remaining -= 1
         if not fighter.is_alive:
             messages.append(f"{fighter.name} succumbs to {status.name.lower()}!")
@@ -186,7 +224,11 @@ def tick_statuses(fighter: Fighter) -> list[str]:
             remaining.append(status)
         else:
             messages.append(f"The {status.name.lower()} wears off {fighter.name}.")
-    fighter.statuses = remaining + carried
+    # A poison tick may have shattered a carried frozen status;
+    # only carry turn-skips that are still active on the fighter.
+    fighter.statuses = remaining + [
+        status for status in carried if status in fighter.statuses
+    ]
     if fighter.is_alive and fighter.stun_immunity > 0:
         fighter.stun_immunity -= 1
     return messages

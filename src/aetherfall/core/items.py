@@ -21,7 +21,9 @@ Item kinds:
   (see :func:`equip_weapon`). Distinct from ``weapon`` (the bow) so
   ranged-weapon lookup can never mistake a sword for a bow.
 * ``bomb`` — throwable; ``range`` is its throw range and
-  ``status_on_hit`` names the status it inflicts (stun bombs).
+  ``status_on_hit`` names the status it inflicts (stun/frost bombs).
+* ``key`` — carried consumable that unlocks one locked door
+  (``core/doors.py``); the game layer spends it on the bump-unlock.
 * ``scroll`` — readable consumable; ``effect`` names what reading it
   does (``blink`` teleports the hero — destination rules live in
   ``core/blink.py`` and the game layer applies them, since they need

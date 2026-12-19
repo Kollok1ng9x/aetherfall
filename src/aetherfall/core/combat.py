@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from aetherfall.core.status import StatusEffect, apply_status
+from aetherfall.core.status import StatusEffect, apply_status, break_on_damage
 
 
 @dataclass
@@ -105,6 +105,10 @@ def resolve_attack(
     if not defender.is_alive:
         message += f" {defender.name} is defeated!"
         return message
+    # Damage shatters frozen before any new status from this hit is
+    # applied, so a frost-inflicting hit could still freeze afresh.
+    for break_message in break_on_damage(defender):
+        message += f" {break_message}"
     effect = status_effect if status_effect is not None else attacker.inflicts_status
     if effect is not None:
         status_message = apply_status(defender, effect)
