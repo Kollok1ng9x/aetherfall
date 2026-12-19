@@ -42,6 +42,7 @@ def arena_game():
     game.player.position = (2, 5)
     game.enemies = []
     game.items = []
+    game.traps = []
     game.stairs = (14, 10)
     game._update_fov()
     return game

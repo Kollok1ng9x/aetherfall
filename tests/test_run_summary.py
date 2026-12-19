@@ -18,6 +18,7 @@ def open_game(difficulty="normal"):
     game.player.position = (5, 5)
     game.enemies = []
     game.items = []
+    game.traps = []
     game.stairs = (18, 10)
     game.explored = set()
     game._update_fov()

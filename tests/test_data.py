@@ -122,6 +122,23 @@ def test_ember_imp_is_ranged_poison_from_data_alone():
     assert not imp.get("boss")
 
 
+def test_traps_have_required_fields():
+    traps = load("traps.json")
+    statuses = load("status_effects.json")
+    assert "spike_trap" in traps
+    assert "snare_trap" in traps
+    for key, trap in traps.items():
+        assert trap["name"], key
+        assert len(trap["glyph"]) == 1, key
+        assert len(trap["color"]) == 3, key
+        assert all(0 <= channel <= 255 for channel in trap["color"]), key
+        assert trap.get("damage", 0) > 0 or "status_on_hit" in trap, key
+        if "status_on_hit" in trap:
+            assert trap["status_on_hit"] in statuses, key
+    assert traps["spike_trap"]["damage"] > 0
+    assert traps["snare_trap"]["status_on_hit"] == "stun"
+
+
 def test_melee_weapons_improve_by_tier():
     items = load("items.json")
     assert items["dagger"]["attack_bonus"] == 1

@@ -52,8 +52,12 @@ def test_markers_only_reveal_explored_stairs():
         assert markers["stairs"] is None
     game.explored.add(game.stairs)
     assert game.minimap_markers()["stairs"] == game.stairs
-    # No enemy/item markers exist at all.
-    assert set(markers) == {"explored", "visible", "hero", "stairs", "boss"}
+    # No enemy/item markers exist at all; traps mark only once
+    # revealed and explored (none are revealed at spawn).
+    assert set(markers) == {
+        "explored", "visible", "hero", "stairs", "boss", "traps"
+    }
+    assert markers["traps"] == []
 
 
 def test_boss_marker_rules():
