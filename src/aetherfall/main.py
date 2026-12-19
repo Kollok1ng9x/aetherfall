@@ -11,6 +11,12 @@ import pygame
 
 from aetherfall import __version__
 from aetherfall.core.combat import Fighter, resolve_attack
+from aetherfall.core.difficulty import (
+    DEFAULT_DIFFICULTY,
+    DIFFICULTIES,
+    DIFFICULTY_ORDER,
+    difficulty_settings,
+)
 from aetherfall.core.fov import compute_fov
 from aetherfall.core.items import Item, equip_armor, item_from_template, use_item
 from aetherfall.core.map_gen import FLOOR, generate_dungeon, is_walkable
@@ -39,19 +45,30 @@ from aetherfall.core.status import (
     status_from_template,
     tick_statuses,
 )
+from aetherfall.keybindings import (
+    DEFAULT_KEYBINDINGS,
+    MOVE_DELTAS,
+    action_for_key,
+    action_keys_text,
+    controls_text,
+    load_keybindings,
+    move_keys_text,
+)
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
     draw_fighter,
     draw_item,
+    draw_minimap,
     draw_stairs,
     draw_tile,
+    minimap_rect,
     resolve_renderer,
 )
 
 GRID_WIDTH = 44
 GRID_HEIGHT = 28
 TILE_SIZE = 24
-HUD_HEIGHT = 156
+HUD_HEIGHT = 176
 
 COLOR_BACKGROUND = (12, 12, 20)
 COLOR_PLAYER = (240, 220, 120)
@@ -64,19 +81,6 @@ VIEW_RADIUS = 8
 # Enemies only hunt the hero once they are reasonably close; otherwise the
 # whole floor would converge on the entrance before it is even explored.
 ENEMY_AGGRO_RANGE = 12
-
-MOVE_KEYS = {
-    pygame.K_UP: (0, -1),
-    pygame.K_w: (0, -1),
-    pygame.K_DOWN: (0, 1),
-    pygame.K_s: (0, 1),
-    pygame.K_LEFT: (-1, 0),
-    pygame.K_a: (-1, 0),
-    pygame.K_RIGHT: (1, 0),
-    pygame.K_d: (1, 0),
-}
-DESCEND_KEYS = (pygame.K_GREATER, pygame.K_PERIOD, pygame.K_RETURN, pygame.K_KP_ENTER)
-
 
 def default_save_path() -> Path:
     """Where F5/F9 save and load, overridable for tests and portable runs."""
@@ -236,8 +240,24 @@ def status_template(key: str | None) -> StatusEffect | None:
 class Game:
     """One run: descend level by level until the hero falls."""
 
-    def __init__(self, seed: int = 42) -> None:
+    def __init__(
+        self,
+        seed: int = 42,
+        difficulty: str = DEFAULT_DIFFICULTY,
+        keybindings: dict[str, tuple[int, ...]] | None = None,
+        *,
+        choosing_difficulty: bool = False,
+    ) -> None:
         self.seed = seed
+        self.difficulty = (
+            difficulty if difficulty in DIFFICULTIES else DEFAULT_DIFFICULTY
+        )
+        self.keybindings = (
+            dict(keybindings) if keybindings is not None else dict(DEFAULT_KEYBINDINGS)
+        )
+        # Run-start menu state; transient UI, never saved. Direct
+        # construction (tests, tools) skips it and plays immediately.
+        self.choosing_difficulty = choosing_difficulty
         self.level = 1
         self.player = Fighter(
             name="Hero",
@@ -254,12 +274,7 @@ class Game:
             "arrows": 12,
         }
         self.turn_count = 0
-        self.log: list[str] = [
-            "You descend into Aetherfall.",
-            "Move with arrows/WASD. F shoots; Tab targets; G stuns; Q heals; E regenerates.",
-            "Walk over armor to equip it if it beats what you wear. Cultists stun!",
-            "Archers aim for a turn before firing — break their line of sight!",
-        ]
+        self.log: list[str] = self._opening_log()
         self.grid: list[list[int]] = []
         self.rooms = []
         self.enemies: list[Fighter] = []
@@ -275,6 +290,55 @@ class Game:
         self.sounds: SoundBank | None = None
         self._generate_level()
 
+    @property
+    def difficulty_label(self) -> str:
+        return difficulty_settings(self.difficulty).label
+
+    def _key_text(self, action: str, *, limit: int | None = None) -> str:
+        return action_keys_text(self.keybindings, action, limit=limit)
+
+    def _opening_log(self) -> list[str]:
+        return [
+            f"You descend into Aetherfall. Difficulty: {self.difficulty_label}.",
+            (
+                f"Move with {move_keys_text(self.keybindings)}. "
+                f"{self._key_text('shoot')} shoots; {self._key_text('target')} "
+                f"targets; {self._key_text('stun')} stuns; "
+                f"{self._key_text('heal')} heals; {self._key_text('regen')} "
+                "regenerates."
+            ),
+            "Walk over armor to equip it if it beats what you wear. Cultists stun!",
+            "Archers aim for a turn before firing — break their line of sight!",
+        ]
+
+    def choose_difficulty(self, difficulty: str) -> bool:
+        """Pick the run difficulty from the start menu and (re)start floor 1.
+
+        Only valid while the menu is open, so difficulty can never be
+        changed mid-run to dodge a hard floor. The seed is kept, so the
+        same dungeon layout is replayed under the chosen scaling.
+        """
+        if not self.choosing_difficulty or difficulty not in DIFFICULTIES:
+            return False
+        self.difficulty = difficulty
+        self.choosing_difficulty = False
+        self.level = 1
+        self.turn_count = 0
+        self.player = Fighter(
+            name="Hero",
+            hp=40,
+            max_hp=40,
+            attack=8,
+            defense=2,
+            speed=10,
+            color=COLOR_PLAYER,
+        )
+        self.inventory = {"health_potion": 1, "short_bow": 1, "arrows": 12}
+        self.log = self._opening_log()
+        self._death_announced = False
+        self._generate_level()
+        return True
+
     # -- save / load -----------------------------------------------------
 
     def to_save_data(self) -> dict:
@@ -284,6 +348,7 @@ class Game:
             "version": SAVE_VERSION,
             "game_version": __version__,
             "seed": self.seed,
+            "difficulty": self.difficulty,
             "level": self.level,
             "turn_count": self.turn_count,
             "grid": grid_to_rows(self.grid),
@@ -336,6 +401,16 @@ class Game:
             or game.level < 1
         ):
             raise SaveError("Save field 'level' must be a positive integer.")
+        difficulty = data.get("difficulty", DEFAULT_DIFFICULTY)
+        if difficulty not in DIFFICULTIES:
+            raise SaveError(
+                "Save field 'difficulty' must be one of: "
+                + ", ".join(DIFFICULTY_ORDER)
+                + "."
+            )
+        game.difficulty = difficulty
+        game.keybindings = dict(DEFAULT_KEYBINDINGS)
+        game.choosing_difficulty = False
         game.turn_count = data.get("turn_count", 0)
         if (
             not isinstance(game.turn_count, int)
@@ -447,7 +522,7 @@ class Game:
         try:
             text = target.read_text(encoding="utf-8")
         except FileNotFoundError:
-            raise SaveError("No saved game found. Press F5 to save first.") from None
+            raise SaveError("No saved game found. Save first with your save key.") from None
         try:
             data = json.loads(text)
         except json.JSONDecodeError as error:
@@ -507,7 +582,10 @@ class Game:
             return
         self.cancel_targeting(log=False)
         self.level += 1
-        healed = min(5, self.player.max_hp - self.player.hp)
+        healed = min(
+            difficulty_settings(self.difficulty).descend_heal,
+            self.player.max_hp - self.player.hp,
+        )
         self.player.hp += healed
         self._generate_level()
         message = f"You descend to level {self.level}. The dark deepens."
@@ -547,8 +625,9 @@ class Game:
         # Rooms further from the entrance (and deeper dungeon levels) draw
         # from higher enemy tiers, so the danger ramps up as you explore.
         # Deeper levels also scale enemy stats and add extra spawns.
-        hp_bonus = (self.level - 1) * 3
-        attack_bonus = (self.level - 1) // 2
+        settings = difficulty_settings(self.difficulty)
+        hp_bonus = settings.enemy_hp_bonus(self.level)
+        attack_bonus = settings.enemy_attack_bonus(self.level)
         spawn_rooms = self.rooms[1:]
         for index, room in enumerate(spawn_rooms):
             depth = index / max(1, len(spawn_rooms) - 1)
@@ -559,7 +638,7 @@ class Game:
                 if templates[key].get("tier", 1) <= max_tier
                 and not templates[key].get("boss", False)
             ]
-            count = 2 if self.level >= 3 and index % 2 == 0 else 1
+            count = 2 if settings.extra_spawns(self.level, index) else 1
             for _slot in range(count):
                 position = self._free_tile(room, occupied)
                 if position is None:
@@ -649,8 +728,9 @@ class Game:
             return None
         occupied.add(position)
         boss_number = self.level // 5
-        hp = template["hp"] + (boss_number - 1) * 8
-        attack_bonus = boss_number - 1
+        settings = difficulty_settings(self.difficulty)
+        hp = template["hp"] + settings.boss_hp_bonus(boss_number)
+        attack_bonus = settings.boss_attack_bonus(boss_number)
         ranged_attack = template.get("ranged_attack")
         return Fighter(
             name=template["name"],
@@ -716,7 +796,10 @@ class Game:
             pool.append("greater_health_potion")
         if self.level >= 4 and "elixir_of_vigor" in templates:
             pool.append("elixir_of_vigor")
-        plan = [rng.choice(pool) for _ in range(2)]
+        plan = [
+            rng.choice(pool)
+            for _ in range(difficulty_settings(self.difficulty).healing_potions)
+        ]
         if self.level >= 2 and "regeneration_potion" in templates:
             plan.append("regeneration_potion")
         else:
@@ -956,7 +1039,7 @@ class Game:
         if is_stunned(self.player):
             self.log.append(
                 "You are stunned! Your next action will be lost; "
-                "press Space to recover."
+                f"press {self._key_text('wait')} to recover."
             )
             return None
         bow = self.bow()
@@ -989,7 +1072,9 @@ class Game:
         self.log.append(
             f"Targeting {selected.name} ({shot_range:.1f} tiles, "
             f"HP {selected.hp}/{selected.max_hp}). "
-            "Tab cycles, F shoots, G stuns, Esc cancels."
+            f"{self._key_text('target')} cycles, "
+            f"{self._key_text('shoot')} shoots, {self._key_text('stun')} "
+            f"stuns, {self._key_text('cancel')} cancels."
         )
         self._play("target")
         return selected
@@ -1021,7 +1106,7 @@ class Game:
                 self.cancel_targeting(log=False)
                 self.log.append(
                     "Your selected target is no longer a legal shot. "
-                    "Press Tab to target again."
+                    f"Press {self._key_text('target')} to target again."
                 )
                 return
         elif targets:
@@ -1068,7 +1153,7 @@ class Game:
                 self.cancel_targeting(log=False)
                 self.log.append(
                     "Your selected target is not a legal stun-bomb throw. "
-                    "Press Tab to target again."
+                    f"Press {self._key_text('target')} to target again."
                 )
                 return
         elif targets:
@@ -1116,7 +1201,10 @@ class Game:
             self.cancel_targeting(log=False)
             self.player.position = target
             if target == self.stairs:
-                self.log.append("Stairs lead down. Press > to descend.")
+                self.log.append(
+                    f"Stairs lead down. Press "
+                    f"{self._key_text('descend', limit=1)} to descend."
+                )
         else:
             return  # Bumped into a wall: no turn is spent.
         self._pick_up_items()
@@ -1164,7 +1252,8 @@ class Game:
         if not self.player.is_alive and not self._death_announced:
             self._death_announced = True
             self.log.append(
-                f"You have fallen on level {self.level}. Press R to try again."
+                f"You have fallen on level {self.level}. "
+                f"Press {self._key_text('restart')} to try again."
             )
 
     def _finish_player_turn(self) -> None:
@@ -1253,6 +1342,30 @@ class Game:
             self.log.append("Floor cleared! Find the stairs (>) and descend.")
 
 
+    def minimap_markers(self) -> dict:
+        """What the minimap may show, without leaking unseen content.
+
+        Explored geometry is memory; the stairs marker appears once the
+        stairs tile has been explored. The boss marker is the boss's
+        exact tile only while the boss is currently visible; otherwise,
+        on a boss floor whose stairs are explored, it marks the stairs
+        (the boss room) rather than tracking the boss through walls.
+        Enemies and items are never marked.
+        """
+        boss = self.living_boss()
+        boss_marker = None
+        if boss is not None and boss.position in self.visible:
+            boss_marker = boss.position
+        elif boss is not None and self.stairs in self.explored:
+            boss_marker = self.stairs
+        return {
+            "explored": set(self.explored),
+            "visible": set(self.visible),
+            "hero": self.player.position,
+            "stairs": self.stairs if self.stairs in self.explored else None,
+            "boss": boss_marker,
+        }
+
     def hud_lines(self) -> list[str]:
         """HUD text lines (status, inventory/armor, effects, controls).
 
@@ -1266,7 +1379,7 @@ class Game:
         if stun is not None:
             effects.append(
                 f"STUNNED ({stun.turns_remaining} turn) — next action lost, "
-                "Space recovers"
+                f"{self._key_text('wait')} recovers"
             )
         if poison is not None:
             effects.append(f"POISONED ({poison.turns_remaining} turns, Q cures)")
@@ -1279,9 +1392,10 @@ class Game:
             effects.append("STEADIED (next stun will not take hold)")
         return [
             (
-                f"Level {self.level}   Hero HP {self.player.hp}/"
-                f"{self.player.max_hp}   Enemies left: "
-                f"{sum(e.is_alive for e in self.enemies)}   {self.armor_text()}"
+                f"Level {self.level}   {self.difficulty_label}   "
+                f"Hero HP {self.player.hp}/{self.player.max_hp}   "
+                f"Enemies left: {sum(e.is_alive for e in self.enemies)}   "
+                f"{self.armor_text()}"
             ),
             (
                 f"Healing potions: {self.potion_count()}   "
@@ -1290,11 +1404,7 @@ class Game:
                 f"Arrows: {self.arrow_count()}"
             ),
             "   ".join(effects) if effects else "No status effects",
-            (
-                "Arrows/WASD move   Tab target   F shoot   G stun   Esc cancel   "
-                "Q heal   E regen   Space wait   > descend   F5 save   F9 load   "
-                "R restart"
-            ),
+            controls_text(self.keybindings),
         ]
 
 
@@ -1410,8 +1520,11 @@ def draw(
         shot_range = distance(game.player.position, target.position)
         target_text = (
             f"TARGET: {target.name} — {shot_range:.1f} tiles, "
-            f"HP {target.hp}/{target.max_hp}   Tab cycle   F shoot   "
-            "G stun   Esc cancel"
+            f"HP {target.hp}/{target.max_hp}   "
+            f"{game._key_text('target')} cycle   "
+            f"{game._key_text('shoot')} shoot   "
+            f"{game._key_text('stun')} stun   "
+            f"{game._key_text('cancel')} cancel"
         )
     elif boss is not None:
         target_text = (
@@ -1419,15 +1532,124 @@ def draw(
             "Stairs sealed until the boss falls."
         )
     else:
-        target_text = "Tab: choose a target   F: quick shot   G: stun bomb"
+        target_text = (
+            f"{game._key_text('target')}: choose a target   "
+            f"{game._key_text('shoot')}: quick shot   "
+            f"{game._key_text('stun')}: stun bomb"
+        )
     for index, line in enumerate(lines):
         screen.blit(font.render(line, True, COLOR_TEXT), (8, hud_top + 6 + index * 20))
-    screen.blit(font.render(target_text, True, COLOR_TARGET), (8, hud_top + 86))
+    screen.blit(font.render(target_text, True, COLOR_TARGET), (8, hud_top + 92))
     for index, message in enumerate(game.log[-2:]):
         screen.blit(
-            font.render(message, True, COLOR_TEXT), (8, hud_top + 110 + index * 20)
+            font.render(message, True, COLOR_TEXT), (8, hud_top + 118 + index * 20)
         )
+    draw_minimap(
+        screen,
+        game.grid,
+        game.minimap_markers(),
+        font,
+        rect=minimap_rect(
+            GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
+        ),
+        mode=mode,
+    )
+    if game.choosing_difficulty:
+        _draw_difficulty_menu(screen, font)
     pygame.display.flip()
+
+
+def _draw_difficulty_menu(screen: pygame.Surface, font: pygame.font.Font) -> None:
+    """Run-start difficulty selection overlay (keys 1/2/3)."""
+    width, height = 560, 250
+    left = (GRID_WIDTH * TILE_SIZE - width) // 2
+    top = (GRID_HEIGHT * TILE_SIZE - height) // 2
+    pygame.draw.rect(screen, (18, 18, 30), (left, top, width, height))
+    pygame.draw.rect(screen, COLOR_TARGET, (left, top, width, height), 2)
+    title = font.render("Choose difficulty", True, COLOR_TARGET)
+    screen.blit(title, (left + 24, top + 18))
+    for index, key in enumerate(DIFFICULTY_ORDER):
+        settings = DIFFICULTIES[key]
+        marker = " (classic balance)" if key == DEFAULT_DIFFICULTY else ""
+        line = font.render(
+            f"{index + 1}. {settings.label}{marker} — {settings.description}",
+            True,
+            COLOR_TEXT,
+        )
+        screen.blit(line, (left + 24, top + 58 + index * 34))
+    hint = font.render(
+        "Press 1, 2, or 3. Enter/Esc starts on Normal.", True, COLOR_TEXT
+    )
+    screen.blit(hint, (left + 24, top + height - 38))
+
+
+def handle_key(
+    key: int,
+    game: Game,
+    sounds: SoundBank | None = None,
+) -> Game:
+    """Dispatch one key press through the active keybindings.
+
+    Returns the game to continue with (a fresh game on restart, the
+    loaded game on load, otherwise the same object). While the
+    difficulty menu is open, 1/2/3 choose and Enter/Esc start on
+    Normal; menu keys take precedence over bindings so a remapped
+    action can never soft-lock run start.
+    """
+    if game.choosing_difficulty:
+        menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
+        if key in menu_keys:
+            game.choose_difficulty(menu_keys[key])
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+            game.choose_difficulty(DEFAULT_DIFFICULTY)
+        return game
+    action = action_for_key(game.keybindings, key)
+    if action is None:
+        return game
+    if action in MOVE_DELTAS:
+        dx, dy = MOVE_DELTAS[action]
+        game.player_move(dx, dy)
+    elif action == "target":
+        game.cycle_target()
+    elif action == "cancel":
+        game.cancel_targeting()
+    elif action == "heal":
+        game.use_potion()
+    elif action == "regen":
+        game.use_regeneration_potion()
+    elif action == "shoot":
+        game.shoot()
+    elif action == "stun":
+        game.throw_stun_bomb()
+    elif action == "wait":
+        game.wait()
+    elif action == "descend":
+        game.descend()
+    elif action == "save":
+        try:
+            game.save_to_file()
+            game.log.append("Game saved.")
+        except OSError as error:
+            game.log.append(f"Could not save: {error.strerror or error}")
+    elif action == "load":
+        try:
+            loaded = Game.load_from_file()
+            loaded.keybindings = dict(game.keybindings)
+            loaded.sounds = sounds
+            loaded.log.append("Game loaded.")
+            return loaded
+        except (SaveError, OSError) as error:
+            game.log.append(f"Could not load: {error}")
+    elif action == "restart":
+        fresh = Game(
+            seed=random.randint(0, 10**9),
+            difficulty=game.difficulty,
+            keybindings=game.keybindings,
+            choosing_difficulty=True,
+        )
+        fresh.sounds = sounds
+        return fresh
+    return game
 
 
 def main() -> None:
@@ -1439,8 +1661,11 @@ def main() -> None:
     font = pygame.font.SysFont(None, 20)
     clock = pygame.time.Clock()
     sounds = SoundBank()
-    game = Game(seed=42)
+    keybindings, binding_errors = load_keybindings()
+    game = Game(seed=42, keybindings=keybindings, choosing_difficulty=True)
     game.sounds = sounds
+    for error in binding_errors:
+        game.log.append(f"Keybindings: {error}")
 
     running = True
     while running:
@@ -1448,42 +1673,7 @@ def main() -> None:
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_TAB:
-                    game.cycle_target()
-                elif event.key == pygame.K_ESCAPE:
-                    game.cancel_targeting()
-                elif event.key in (pygame.K_q, pygame.K_h):
-                    game.use_potion()
-                elif event.key == pygame.K_e:
-                    game.use_regeneration_potion()
-                elif event.key == pygame.K_f:
-                    game.shoot()
-                elif event.key == pygame.K_g:
-                    game.throw_stun_bomb()
-                elif event.key == pygame.K_SPACE:
-                    game.wait()
-                elif event.key == pygame.K_F5:
-                    try:
-                        game.save_to_file()
-                        game.log.append("Game saved.")
-                    except OSError as error:
-                        game.log.append(f"Could not save: {error.strerror or error}")
-                elif event.key == pygame.K_F9:
-                    try:
-                        loaded = Game.load_from_file()
-                        loaded.sounds = sounds
-                        loaded.log.append("Game loaded.")
-                        game = loaded
-                    except (SaveError, OSError) as error:
-                        game.log.append(f"Could not load: {error}")
-                elif event.key in DESCEND_KEYS:
-                    game.descend()
-                elif event.key == pygame.K_r:
-                    game = Game(seed=random.randint(0, 10**9))
-                    game.sounds = sounds
-                elif event.key in MOVE_KEYS:
-                    dx, dy = MOVE_KEYS[event.key]
-                    game.player_move(dx, dy)
+                game = handle_key(event.key, game, sounds)
         draw(screen, game, font)
         clock.tick(30)
 

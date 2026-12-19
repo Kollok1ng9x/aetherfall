@@ -468,3 +468,106 @@ def draw_fighter(
              center[1] - glyph.get_height() // 2),
         )
     draw_status_markers(screen, fighter, center)
+
+
+# -- minimap ---------------------------------------------------------------
+
+COLOR_MINIMAP_PANEL = (16, 16, 26)
+COLOR_MINIMAP_BORDER = (90, 86, 120)
+COLOR_MINIMAP_FLOOR = (70, 74, 110)
+COLOR_MINIMAP_WALL = (110, 104, 150)
+COLOR_MINIMAP_VISIBLE_FLOOR = (120, 130, 190)
+COLOR_MINIMAP_VISIBLE_WALL = (175, 168, 220)
+COLOR_MINIMAP_HERO = (255, 225, 120)
+COLOR_MINIMAP_STAIRS = (255, 255, 255)
+COLOR_MINIMAP_BOSS = (255, 90, 240)
+
+MINIMAP_SCALE = 3
+
+
+def minimap_rect(
+    grid_width: int, grid_height: int, screen_width: int, hud_top: int
+) -> tuple[int, int, int, int]:
+    """Minimap panel rect in the HUD's top-right corner.
+
+    Sized from the grid at ``MINIMAP_SCALE`` pixels per tile plus a
+    label strip, and anchored so it never covers the log lines on the
+    left of the HUD.
+    """
+    width = grid_width * MINIMAP_SCALE + 8
+    height = grid_height * MINIMAP_SCALE + 22
+    return (screen_width - width - 6, hud_top + 4, width, height)
+
+
+def draw_minimap(
+    screen: pygame.Surface,
+    grid,
+    markers: dict,
+    font: pygame.font.Font,
+    *,
+    rect: tuple[int, int, int, int],
+    mode: str,
+) -> None:
+    """Explored-tile minimap: memory geometry plus hero/stairs/boss.
+
+    Only explored tiles are drawn (visible ones brighter); unexplored
+    tiles stay panel-dark, and enemies/items are never marked. The
+    caller decides marker eligibility (see ``Game.minimap_markers``);
+    this function only renders what it is given, identically in sprite
+    and shapes modes apart from marker shape (round vs square).
+    """
+    left, top = rect[0], rect[1]
+    pygame.draw.rect(screen, COLOR_MINIMAP_PANEL, rect)
+    pygame.draw.rect(screen, COLOR_MINIMAP_BORDER, rect, 1)
+    label = font.render("MAP", True, COLOR_MINIMAP_BORDER)
+    screen.blit(label, (left + 4, top + 2))
+    origin_x = left + 4
+    origin_y = top + 18
+    explored = markers.get("explored", set())
+    visible = markers.get("visible", set())
+    for x, y in explored:
+        if not (0 <= y < len(grid) and 0 <= x < len(grid[y])):
+            continue
+        is_floor = grid[y][x] == FLOOR
+        if (x, y) in visible:
+            color = COLOR_MINIMAP_VISIBLE_FLOOR if is_floor else COLOR_MINIMAP_VISIBLE_WALL
+        else:
+            color = COLOR_MINIMAP_FLOOR if is_floor else COLOR_MINIMAP_WALL
+        pygame.draw.rect(
+            screen,
+            color,
+            (
+                origin_x + x * MINIMAP_SCALE,
+                origin_y + y * MINIMAP_SCALE,
+                MINIMAP_SCALE,
+                MINIMAP_SCALE,
+            ),
+        )
+
+    def marker_center(position):
+        return (
+            origin_x + position[0] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
+            origin_y + position[1] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
+        )
+
+    stairs = markers.get("stairs")
+    if stairs is not None:
+        cx, cy = marker_center(stairs)
+        # White cross: stairs read by shape, not color alone.
+        pygame.draw.line(screen, COLOR_MINIMAP_STAIRS, (cx - 3, cy), (cx + 3, cy), 2)
+        pygame.draw.line(screen, COLOR_MINIMAP_STAIRS, (cx, cy - 3), (cx, cy + 3), 2)
+    boss = markers.get("boss")
+    if boss is not None:
+        cx, cy = marker_center(boss)
+        # Magenta diamond ring around the boss/boss-room marker.
+        points = [(cx, cy - 5), (cx + 5, cy), (cx, cy + 5), (cx - 5, cy)]
+        pygame.draw.polygon(screen, COLOR_MINIMAP_BOSS, points, 2)
+    hero = markers.get("hero")
+    if hero is not None:
+        cx, cy = marker_center(hero)
+        if mode == RENDERER_SPRITES:
+            pygame.draw.circle(screen, COLOR_MINIMAP_HERO, (cx, cy), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), 3, 1)
+        else:
+            pygame.draw.rect(screen, COLOR_MINIMAP_HERO, (cx - 3, cy - 3, 6, 6))
+            pygame.draw.rect(screen, COLOR_OUTLINE, (cx - 3, cy - 3, 6, 6), 1)
