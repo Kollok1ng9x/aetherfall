@@ -258,6 +258,24 @@ to the wash so it reads by shape in both palettes. Reduced motion
 zeroes slide/lunge/shake/rise (numbers static, flash remains). No
 gameplay RNG is consumed and nothing is saved.
 
+Stone & glow (0.20.0, math in pure `core/visuals.py`):
+`tile_variant(x, y, salt=...)` is a pure integer hash of the tile
+coordinates (salt decorrelates walls from floors), so floor
+cracks/pebbles/flagstone seams and wall-top chips/front-face
+bricks in `sprites.draw_tile` consume no RNG and can never shift
+layout, spawns, or saves; every texture shade derives from the
+already-lit/tinted/dimmed tile color, so biome tints, torch
+falloff, and memory dimming carry through and palette colors are
+never replaced. `glow_pulse(now_ms, phase, reduced_motion=...)`
+drives `sprites.draw_glow` under visible items, stairs, and ready
+shrines only (explored memory and spent shrines never glow, so
+nothing unseen is revealed; reduced motion steadies it, shapes
+skips it). `sprites.draw_panel` bevels menu/overlay/death panels
+with corner rivets in sprites mode (flat in shapes), and
+`draw_hp_bar` + `hp_bar_fraction`/`hp_bar_band` render the HUD HP
+bar under the minimap beside the numeric HP text, with quarter
+ticks so the level reads by position in both palettes.
+
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
 Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
