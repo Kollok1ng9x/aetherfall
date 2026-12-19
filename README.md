@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.13.0). Descend floor by floor, fight what
+> Status: early development (v0.14.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -21,6 +21,15 @@ engine code.
   is shown on the menu, in the opening log, and in the HUD; invalid
   seeds are rejected with a readable message and a random seed is
   used instead
+- **Daily run:** press **D** on the difficulty menu (or launch with
+  `aetherfall --daily`, which overrides `--seed`) to play today's
+  shared seed — the current date as `YYYYMMDD` (2026-12-19 →
+  `20261219`), so everyone gets the same dungeon that day. The menu,
+  opening log, and HUD name it `Daily seed: YYYYMMDD`; entering a
+  seed manually or restarting randomly clears the daily flag, and a
+  saved daily run still names itself daily when loaded. The death
+  summary and past-runs history record the seed like any other, so a
+  daily run can be reproduced later by entering its seed
 - Field-of-view with fog of war: unseen tiles are hidden, explored tiles
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
@@ -76,6 +85,16 @@ engine code.
   HUD/log with a compact layout that still fits beside the minimap.
   The choice persists in `~/.aetherfall/settings.json` alongside the
   palette
+- **Fullscreen toggle:** press **F11** anywhere — difficulty menu,
+  seed entry, an open overlay, or in game — or launch with
+  `--fullscreen` (`--windowed` starts windowed), to switch between
+  windowed and fullscreen without restarting the run. The logical
+  window size is scaled (`pygame.SCALED`), so the HUD, overlays, and
+  minimap render identically in both modes, including large text.
+  It is a free action, the menu and HUD always name the state, and
+  the choice persists in `~/.aetherfall/settings.json` alongside the
+  palette, large-text, and mute settings (each preserves the
+  others; a corrupt settings file means windowed)
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -111,7 +130,7 @@ engine code.
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
   shown in the log and HUD, plus one copy-friendly line —
-  `Aetherfall 0.13.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  `Aetherfall 0.14.0 | Normal | seed 1234 | depth 4 | 9 kills |
   37 turns | fallen` — as the last log line, the HUD effects line,
   and the middle of a centered death banner, matching the
   past-runs history entry field for field
@@ -188,10 +207,20 @@ engine code.
   target/boss/status markers on top. Set
   `AETHERFALL_RENDERER=shapes` for the original colored-shapes look;
   sprite failures fall back to shapes automatically
+- **Smoke bombs:** a data-driven consumable (`data/items.json`,
+  `smoke_turns: 3`, guaranteed spawn from level 2 and part of the
+  boss reward). Press **V** (remappable `smoke` action) to set one
+  off: it costs the bomb and a turn, cancels every enemy's held
+  aim/telegraph at once (boss included), and ranged enemies cannot
+  acquire aim for the next 3 enemy phases (counting the one right
+  after use) — they must close in and fight melee instead, which
+  smoke never blocks. The HUD names the bomb count and remaining
+  smoke turns; using another bomb refreshes the smoke rather than
+  stacking it, and with no bombs nothing is spent
 - Every fifth level, the **Aether Warden** boss guards the stairs near
   their room. Its ward seals the stairs until it falls; defeating it
   grants a greater health potion, a regeneration potion, a stun bomb,
-  a frost bomb, and arrows
+  a frost bomb, a smoke bomb, and arrows
 - Save/load a run with **F5**/**F9** (versioned JSON at
   `~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`)
 - **Remappable controls:** override any action in
@@ -240,9 +269,11 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 aetherfall            # random seed, shown at run start
 aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
+aetherfall --daily      # today's daily seed (YYYYMMDD, same for everyone)
 aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 aetherfall --large-text          # large-text high-contrast HUD (saved)
 aetherfall --mute                # silence sound effects (saved)
+aetherfall --fullscreen          # fullscreen, scaled (saved; F11 toggles)
 ```
 
 ## Controls
@@ -258,9 +289,11 @@ aetherfall --mute                # silence sound effects (saved)
 | Q or H | Drink a health potion, curing poison (costs a turn) |
 | E | Drink a regeneration potion (costs a turn) |
 | B | Read a blink scroll: teleport to a random visible tile (turn + scroll) |
+| V | Use a smoke bomb: clear enemy aim, ranged aim suppressed 3 turns (turn + bomb) |
 | C | Toggle default / colorblind-friendly palette (free) |
 | T | Toggle large-text high-contrast HUD (free) |
 | M | Toggle sound on/off (free) |
+| F11 | Toggle fullscreen/windowed (free, fixed key, works everywhere) |
 | I | Inventory overlay: items, equipment, statuses (free) |
 | L | Inspect a visible enemy; press again to cycle (free, Esc closes) |
 | P | Records overlay: best runs and past-runs history (free) |
@@ -271,9 +304,11 @@ aetherfall --mute                # silence sound effects (saved)
 | R | Start a new run |
 | 1 / 2 / 3 | Choose Story / Normal / Hard at run start |
 | S (at run start) | Enter a seed: digits, Enter confirms, Esc cancels |
+| D (at run start) | Daily seed: today's date as YYYYMMDD (D still moves right in game) |
 | C (at run start) | Toggle the color palette |
 | T (at run start) | Toggle large text |
 | M (at run start) | Toggle sound on/off |
+| F11 (at run start) | Toggle fullscreen/windowed |
 | I (at run start) | Inventory overlay (free) |
 | L (at run start) | Inspect overlay (free) |
 | P (at run start) | Records overlay (free) |
@@ -282,12 +317,14 @@ aetherfall --mute                # silence sound effects (saved)
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
 (actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
-`frost`, `heal`, `regen`, `blink`, `palette`, `large_text`, `mute`,
+`frost`, `smoke`, `heal`, `regen`, `blink`, `palette`, `large_text`,
+`mute`,
 `inventory`, `help`, `inspect`, `records`, `wait`,
 `descend`, `cancel`, `save`, `load`, `restart`; values are key names
 like `"j"`, `"tab"`, `"space"`, `"f5"`, or a list of them). The
 difficulty menu keys (1/2/3, Enter/Esc for Normal, S for seed entry,
-C for palette, T for large text, M for sound, I for inventory,
+D for the daily seed, C for palette, T for large text, M for sound,
+F11 for fullscreen, I for inventory,
 L for inspect, P for past runs, F1 for help) are
 fixed so a remap can never lock run start. While an overlay is open,
 other keys wait until it is closed (Esc or the same key; the inspect
@@ -327,11 +364,12 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   savegame.py              Versioned JSON save format and validation
   difficulty.py            Story/Normal/Hard scaling table
   records.py               Best-run records + past-runs history (JSON)
-  seeds.py                 Run-seed parsing and validation
+  seeds.py                 Run-seed parsing, validation, and the daily seed
   traps.py                 Trap placement and reveal rules
-  palette.py               Palettes + saved settings (palette, large text, mute)
+  palette.py               Palettes + saved settings (palette, large text, mute, fullscreen)
   doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
+  smoke.py                 Smoke bomb aim-suppression rules
   elites.py                Elite enemy modifiers and scaling
   shrines.py               Healing/ward shrine placement and use rules
 tests/                     Unit tests for the core, data files and game flow
@@ -378,6 +416,9 @@ ruff check src tests tools
 - [x] Venom viper enemy: fast, fragile melee poison striker (0.13.0)
 - [x] Ward shrine: clears statuses and steadies (0.13.0)
 - [x] Copy-friendly death summary line (0.13.0)
+- [x] Daily-run seed: D on the menu / `--daily`, YYYYMMDD (0.14.0)
+- [x] Smoke bomb: clears aim, suppresses ranged aim 3 turns (0.14.0)
+- [x] Fullscreen toggle: F11, saved, scaled layout (0.14.0)
 
 ## Contributing
 

@@ -6,6 +6,74 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-19
+
+### Added
+
+- Daily-run seed (#34): press **D** on the difficulty menu or launch
+  with `--daily` (which overrides `--seed`) to play today's shared
+  seed — the current date as `YYYYMMDD` (2026-12-19 → `20261219`),
+  derived by the pure, date-injectable `core/seeds.daily_seed`, so
+  everyone gets the same dungeon that day and a daily run can be
+  reproduced later by entering its seed. The menu, opening log, and
+  HUD name it `Daily seed: YYYYMMDD`; entering a seed manually (even
+  the same digits) or restarting randomly clears the daily flag.
+  D is move-right in game, but fixed menu keys take precedence on
+  the menu, so there is no conflict. The death share line and
+  past-runs history record the seed field-for-field like any run.
+- Smoke bomb (#35): a data-driven consumable (`data/items.json`,
+  kind `smoke`, `smoke_turns: 3`; rules in `core/smoke.py`),
+  guaranteed from level 2 and part of the boss reward. Press **V**
+  (remappable `smoke` action) to set one off: it costs the bomb and
+  a turn, cancels every living enemy's held aim/telegraph at once
+  (boss included), and ranged enemies cannot acquire aim for the
+  next 3 enemy phases counting the one right after use — the
+  counter decrements at the end of each enemy phase, so the HUD
+  shows 2 remaining on the next hero turn, then 1, and aim returns
+  after expiry. Smoked ranged enemies close in instead; melee is
+  never blocked. Using another bomb refreshes the smoke rather
+  than stacking it; with no bombs nothing is spent; while
+  stunned/frozen the attempt is the lost action and the bomb is
+  kept. The HUD names the count and remaining smoke turns,
+  inventory/inspect explain the suppression, grey puffs ring the
+  hero while it lasts, and the item draws as a canister under a
+  cloud (`~` shapes glyph, mid-grey colorblind color). Note: V was
+  previously unbound, so a keybindings file that remapped another
+  action onto V now reports a duplicate and keeps that action's
+  default, like any duplicate.
+- Fullscreen toggle (#36): press **F11** anywhere — difficulty
+  menu, seed entry, an open overlay, or in game — or launch with
+  `--fullscreen` / `--windowed` (`--no-fullscreen` also works), to
+  switch between windowed and fullscreen without restarting the
+  run. It is a free action that never spends a turn or wastes a
+  stunned/frozen recovery. The display uses `pygame.SCALED`, so
+  the logical size never changes and the HUD, overlays, and minimap
+  render identically in both modes, including large text. The
+  choice persists in `~/.aetherfall/settings.json` alongside the
+  palette, large-text, and mute settings (each preserves the
+  others; missing/corrupt settings mean windowed), the menu and
+  HUD always name the state, and load/restart keep it.
+
+### Changed
+
+- Save format remains version 1 with additive optional fields
+  (`daily`, `smoke_turns`, and the floor item's `smoke_turns`), so
+  0.13.0 saves still load — as non-daily runs with no active smoke.
+  Fullscreen is a front-end preference and is not saved. Seed
+  impact: the smoke bomb joins the guaranteed item plan appended
+  after the brass key, so a seed's layout, enemies, and every
+  earlier guaranteed item keep their tiles; only the smoke bomb's
+  own tile is new, and traps/shrines placed afterwards avoid it,
+  so their tiles may shift versus 0.13.0. Daily runs generate
+  exactly like the same seed entered manually. Balance numbers are
+  unchanged from 0.13.0.
+- The normal-text HUD controls line is more compact (no move/wait
+  labels, heal's first key, "down", combined save/load) and the
+  weapon summary moved to the first HUD line, so every HUD line —
+  now including the smoke count and fullscreen state — fits beside
+  the minimap instead of running under it. The help overlay still
+  spells every binding out in full.
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

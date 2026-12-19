@@ -24,12 +24,13 @@ pip install -e ".[dev]"
   optional `ranged_range`/`ranged_attack`, `status_on_hit`, and `boss`
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   which also covers items (including armor, melee weapons, stun/frost
-  bombs, blink scrolls, and brass keys), status effects (including
-  stun and frozen), traps, locked doors, elite enemies, healing and ward
-  shrines, the colorblind-friendly palette, large text, mute,
-  inventory/help/inspect/records overlays, targeting, boss floors,
-  sprite tiles, remappable controls, difficulty scaling, best-run
-  records and past-runs history, seeded run entry, the minimap,
+  and smoke bombs, blink scrolls, and brass keys), status effects
+  (including stun and frozen), traps, locked doors, elite enemies,
+  healing and ward shrines, the colorblind-friendly palette, large
+  text, mute, fullscreen, inventory/help/inspect/records overlays,
+  targeting, boss floors, sprite tiles, remappable controls,
+  difficulty scaling, best-run records and past-runs history, seeded
+  and daily run entry, the minimap,
   turn flow, and the save format.
 - **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
   before opening a pull request, and add tests for new core behavior.
