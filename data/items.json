@@ -165,5 +165,15 @@
       200,
       80
     ]
+  },
+  "smoke_bomb": {
+    "name": "Smoke Bomb",
+    "kind": "smoke",
+    "smoke_turns": 3,
+    "color": [
+      170,
+      175,
+      185
+    ]
   }
 }
