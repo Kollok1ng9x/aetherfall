@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.19.0). Descend floor by floor, fight what
+> Status: early development (v0.20.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -172,7 +172,16 @@ actively looked after:
   deaths, shrine use, and descending — F2 turns the lighting and
   flicker off, F3 reduced motion stills flicker, flames, and
   bursts, and the shapes fallback shows a `*` glyph for torches
-  and stays otherwise static
+  and stays otherwise static. Stone & glow (0.20.0): floors and
+  walls have deterministic per-tile texture variants — cracks,
+  pebbles, flagstone seams, chipped wall tops, a darker brick —
+  shaded from the tile color so biome tints, torch light, and
+  dimmed memory carry through; visible items, stairs, and ready
+  shrines sit in a soft pulsing glow (steady under F3, never drawn
+  from memory, so nothing unseen is revealed); menu/overlay/death
+  panels are beveled with corner rivets; and the HUD gains an HP
+  bar under the minimap beside the numeric `HP n/max` text (fill
+  level and quarter ticks read by position, never color alone)
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -520,6 +529,7 @@ ruff check src tests tools
   code of conduct, PR/issue templates, first-PR walkthrough (0.17.0)
 - [x] Depth biomes: named two-floor themes with tile tints (0.18.0)
 - [x] Movement/combat juice: tile slides, lunge/flash, capped floaters, hero-damage shake (0.19.0)
+- [x] Stone & glow: tile texture variants, item/stairs/shrine glow, beveled panels, HUD HP bar (0.20.0)
 
 ## Contributing
 

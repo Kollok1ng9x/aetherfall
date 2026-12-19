@@ -6,6 +6,39 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-19
+
+### Added
+
+- Stone & glow, presentation only: floors and walls now have
+  deterministic per-tile texture variants (pure coordinate hash in
+  `core/visuals.tile_variant`, no RNG stream) — floor cracks,
+  pebbles, and flagstone seams, chipped/cracked wall tops, and a
+  darker brick on each wall front face — all shaded from the tile
+  color, so depth-biome tints, torch lighting/flicker, wall-torch
+  pools, and dimmed explored memory apply automatically and the
+  colorblind palette is untouched. Visible items, stairs, and
+  ready shrines sit in a soft pulsing glow (`glow_pulse`, phase-
+  shifted per tile, steady under F3 reduced motion, sprites only,
+  never drawn from memory so unseen layout is never revealed; a
+  spent shrine stops glowing). Stair treads gained dark risers.
+  Difficulty-menu, overlay, and death panels are beveled with
+  corner rivets in the sprites renderer (shapes keeps flat
+  panels), the HUD gained a stone lip where board meets HUD, and
+  an HP bar under the minimap sits beside the numeric `HP n/max`
+  text — fill fraction and quarter ticks read by position, band
+  colors come through the palette, and health is never color
+  alone in either text size. README screenshot regenerated.
+
+### Changed
+
+- Presentation only: gameplay, balance, turn order, field of view,
+  pathfinding, seed generation, spawns, and the save format are
+  unchanged from 0.19.0, and 0.19.0 saves load exactly as before
+  (texture/glow state is never saved). The claimable good first
+  issues (#43–#49) were left untouched for newcomers; no outside
+  contributor work was merged in this release.
+
 ## [0.19.0] - 2026-12-19
 
 ### Added
