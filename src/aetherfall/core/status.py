@@ -164,6 +164,31 @@ def break_on_damage(fighter: Fighter) -> list[str]:
     return messages
 
 
+def negative_statuses(fighter: Fighter) -> list[StatusEffect]:
+    """Active harmful statuses: damaging or turn-skipping ones.
+
+    Regeneration (healing, never harmful) is not negative, so a ward
+    that clears negative statuses never strips the hero's healing.
+    """
+    return [
+        status
+        for status in fighter.statuses
+        if status.damage_per_turn > 0 or status.skips_turn
+    ]
+
+
+def cure_negative_statuses(fighter: Fighter) -> list[str]:
+    """Remove every negative status; return their names, in order."""
+    cured = [status.name for status in negative_statuses(fighter)]
+    if cured:
+        fighter.statuses = [
+            status
+            for status in fighter.statuses
+            if not (status.damage_per_turn > 0 or status.skips_turn)
+        ]
+    return cured
+
+
 def cure_status(fighter: Fighter, key: str) -> bool:
     """Remove one status by key. Returns True if one was removed."""
     before = len(fighter.statuses)

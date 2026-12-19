@@ -195,6 +195,33 @@ def update_record(
     )
 
 
+def run_summary_line(
+    version: str,
+    difficulty_label: str,
+    *,
+    seed: int,
+    depth: int,
+    kills: int,
+    turns: int,
+    outcome: str = "fallen",
+) -> str:
+    """Copy-friendly one-line run summary for sharing a finished run.
+
+    ``Aetherfall 0.13.0 | Hard | seed 1234 | depth 4 | 9 kills |
+    37 turns | fallen`` — every field the past-runs history keeps
+    (difficulty, seed, depth, kills, turns, outcome) plus the game
+    version, in one line a player can paste anywhere. Pure data, so
+    the death screen, HUD, and tests all show the identical line.
+    """
+    kill_word = "kill" if kills == 1 else "kills"
+    turn_word = "turn" if turns == 1 else "turns"
+    return (
+        f"Aetherfall {version} | {difficulty_label} | seed {seed} | "
+        f"depth {depth} | {kills} {kill_word} | {turns} {turn_word} | "
+        f"{outcome}"
+    )
+
+
 def new_best_note(update: RecordUpdate, difficulty_label: str) -> str:
     """Death-summary note for a new best, or ``""`` when not beaten."""
     if not update.is_new_best:

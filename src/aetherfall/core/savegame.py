@@ -159,6 +159,10 @@ def shrine_to_dict(shrine: Shrine) -> dict:
         "color": list(shrine.color),
         "glyph": shrine.glyph,
         "spent": shrine.spent,
+        # Additive in 0.13.0 (ward shrines); older saves omit both
+        # and load as healing shrines.
+        "effect": shrine.effect,
+        "ward_turns": shrine.ward_turns,
     }
 
 
@@ -409,6 +413,18 @@ def shrine_from_dict(data: object, field: str) -> Shrine:
         isinstance(glyph, str) and len(glyph) == 1,
         f"Save field '{field}.glyph' must be a single character.",
     )
+    effect = data.get("effect", "heal")  # type: ignore[union-attr]
+    _require(
+        effect in ("heal", "ward"),
+        f"Save field '{field}.effect' must be 'heal' or 'ward'.",
+    )
+    ward_turns = data.get("ward_turns", 3 if effect == "ward" else 0)  # type: ignore[union-attr]
+    _require(
+        isinstance(ward_turns, int)
+        and not isinstance(ward_turns, bool)
+        and 0 <= ward_turns <= 5,
+        f"Save field '{field}.ward_turns' must be an integer in [0, 5].",
+    )
     return Shrine(
         key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
@@ -417,6 +433,8 @@ def shrine_from_dict(data: object, field: str) -> Shrine:
         color=_as_color(data.get("color", [95, 235, 170]), f"{field}.color"),  # type: ignore[union-attr]
         glyph=glyph,  # type: ignore[arg-type]
         spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+        effect=effect,  # type: ignore[arg-type]
+        ward_turns=ward_turns,  # type: ignore[arg-type]
     )
 
 

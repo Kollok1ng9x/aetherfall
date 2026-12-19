@@ -1,4 +1,4 @@
-"""Healing shrine interactable: one meaningful heal, once per shrine.
+"""Shrine interactables: one meaningful boon, once per shrine.
 
 Rules live in ``data/shrines.json`` (the ``healing_shrine`` entry) so
 the heal amount and frequency are data, not code::
@@ -40,6 +40,23 @@ Design (kept small and predictable, like traps and locked doors):
   use it and it never heals them. Blink scrolls never land on a
   shrine (see ``core/blink.py``), so a blink cannot spend one by
   accident. Healing does not cure poison or any other status.
+
+The ward shrine (``ward_shrine``, 0.13.0) is the second kind: same
+placement rules, its own RNG stream (level seed + 7, placed after
+the healing shrine and avoiding its tile), so adding it never
+changes a seed's layout, spawns, or healing shrine — only the ward
+shrine itself is new. From level 2 each floor has a 35% chance to
+hold one, independently of the healing shrine, so a floor may hold
+both, either, or neither. Stepping onto a ready ward shrine clears
+every negative status (poison, stun, frozen — never regeneration)
+and steadies the hero (``stun_immunity`` raised to ``ward_turns``,
+3) once, then spends it; because the cure lands as the hero steps
+on, that turn's poison tick never happens. The no-benefit rule
+mirrors healing at full HP: with nothing to clear *and* already
+steadied, stepping on it spends nothing and it stays ready. With
+nothing to clear but no steadied turns, the steadied grant alone
+is the benefit and spends it. A spent ward shrine is ordinary
+floor, exactly like a spent healing shrine.
 """
 
 from __future__ import annotations
@@ -49,11 +66,14 @@ from dataclasses import dataclass
 
 from aetherfall.core.combat import Fighter
 from aetherfall.core.map_gen import Grid, Room, is_walkable
+from aetherfall.core.status import cure_negative_statuses, negative_statuses
 
 Point = tuple[int, int]
 Color = tuple[int, int, int]
 
 DEFAULT_SHRINE_COLOR: Color = (95, 235, 170)
+DEFAULT_WARD_COLOR: Color = (150, 140, 255)
+SHRINE_EFFECTS = ("heal", "ward")
 
 
 @dataclass(frozen=True)
@@ -67,14 +87,34 @@ class ShrineSettings:
     chance: float = 0.5
     glyph: str = "&"
     color: Color = DEFAULT_SHRINE_COLOR
+    # "heal" restores HP; "ward" clears negative statuses and
+    # steadies for ``ward_turns`` turns. Additive: pre-0.13.0 data
+    # and saves simply mean a healing shrine.
+    effect: str = "heal"
+    ward_turns: int = 0
 
 
 DEFAULT_SHRINE_SETTINGS = ShrineSettings()
+DEFAULT_WARD_SETTINGS = ShrineSettings(
+    key="ward_shrine",
+    name="Ward Shrine",
+    chance=0.35,
+    glyph="§",
+    color=DEFAULT_WARD_COLOR,
+    effect="ward",
+    ward_turns=3,
+)
+
+
+def _default_settings(key: str) -> ShrineSettings:
+    if key == "ward_shrine":
+        return DEFAULT_WARD_SETTINGS
+    return DEFAULT_SHRINE_SETTINGS
 
 
 @dataclass
 class Shrine:
-    """One placed healing shrine on the current floor."""
+    """One placed shrine (healing or ward) on the current floor."""
 
     key: str
     name: str
@@ -83,6 +123,8 @@ class Shrine:
     color: Color = DEFAULT_SHRINE_COLOR
     glyph: str = "&"
     spent: bool = False
+    effect: str = "heal"
+    ward_turns: int = 0
 
 
 def shrine_settings_from_template(
@@ -95,9 +137,22 @@ def shrine_settings_from_template(
     ``data/shrines.json`` can tune shrines but never crash spawning
     or produce a shrine that heals nothing / more than full HP:
     ``heal_fraction`` is clamped to (0, 1] and ``chance`` to [0, 1].
+    Defaults are per kind: ``ward_shrine`` falls back to the ward
+    defaults, every other key to the healing defaults.
     """
+    defaults = _default_settings(key)
     if not isinstance(template, dict):
-        return ShrineSettings(key=key)
+        return ShrineSettings(
+            key=key,
+            name=defaults.name,
+            heal_fraction=defaults.heal_fraction,
+            min_level=defaults.min_level,
+            chance=defaults.chance,
+            glyph=defaults.glyph,
+            color=defaults.color,
+            effect=defaults.effect,
+            ward_turns=defaults.ward_turns,
+        )
 
     def _text(field: str, fallback: str) -> str:
         value = template.get(field, fallback)
@@ -109,11 +164,11 @@ def shrine_settings_from_template(
             return fallback
         return float(value)
 
-    min_level = template.get("min_level", DEFAULT_SHRINE_SETTINGS.min_level)
+    min_level = template.get("min_level", defaults.min_level)
     if isinstance(min_level, bool) or not isinstance(min_level, int):
-        min_level = DEFAULT_SHRINE_SETTINGS.min_level
-    glyph = _text("glyph", DEFAULT_SHRINE_SETTINGS.glyph)
-    raw_color = template.get("color", DEFAULT_SHRINE_COLOR)
+        min_level = defaults.min_level
+    glyph = _text("glyph", defaults.glyph)
+    raw_color = template.get("color", defaults.color)
     if (
         isinstance(raw_color, (list, tuple))
         and len(raw_color) == 3
@@ -126,25 +181,37 @@ def shrine_settings_from_template(
     ):
         color: Color = (raw_color[0], raw_color[1], raw_color[2])
     else:
-        color = DEFAULT_SHRINE_COLOR
+        color = defaults.color
+    effect = template.get("effect", defaults.effect)
+    if effect not in SHRINE_EFFECTS:
+        effect = defaults.effect
+    ward_turns = template.get("ward_turns", defaults.ward_turns)
+    if isinstance(ward_turns, bool) or not isinstance(ward_turns, int):
+        ward_turns = defaults.ward_turns
     return ShrineSettings(
         key=key,
-        name=_text("name", DEFAULT_SHRINE_SETTINGS.name),
+        name=_text("name", defaults.name),
         heal_fraction=min(
             1.0,
             max(
                 0.01,
                 _float(
-                    "heal_fraction", DEFAULT_SHRINE_SETTINGS.heal_fraction
+                    "heal_fraction", defaults.heal_fraction
                 ),
             ),
         ),
         min_level=max(1, min_level),
         chance=min(
-            1.0, max(0.0, _float("chance", DEFAULT_SHRINE_SETTINGS.chance))
+            1.0, max(0.0, _float("chance", defaults.chance))
         ),
         glyph=glyph[:1],
         color=color,
+        effect=effect,
+        # A ward shrine always steadies for at least a turn; a
+        # healing shrine never steadies.
+        ward_turns=(
+            min(5, max(1, ward_turns)) if effect == "ward" else 0
+        ),
     )
 
 
@@ -159,6 +226,8 @@ def shrine_from_settings(
         heal_fraction=settings.heal_fraction,
         color=settings.color,
         glyph=settings.glyph,
+        effect=settings.effect,
+        ward_turns=settings.ward_turns,
     )
 
 
@@ -178,7 +247,8 @@ def place_shrine(
     enemy/item/trap tile, and any locked-door tile and alcove, so a
     shrine never replaces or shares a tile with any of them. The
     chance roll and the tile choice draw from one RNG seeded by the
-    caller (the game passes level seed + 6), in that order, over
+    caller (the game passes level seed + 6 for healing, + 7 for ward),
+    in that order, over
     sorted candidates — the same seed and level always produce the
     same shrine (or the same absence). Floors below ``min_level``,
     floors whose roll fails, and floors with no legal candidate
@@ -240,3 +310,57 @@ def use_shrine(shrine: Shrine, fighter: Fighter) -> int:
     fighter.hp += healed
     shrine.spent = True
     return healed
+
+
+@dataclass(frozen=True)
+class WardOutcome:
+    """Result of stepping onto a ward shrine.
+
+    ``spent`` is False exactly when the shrine stayed ready (spent
+    already, dead hero, or no benefit: nothing to clear while
+    already steadied). ``cured`` names the negative statuses
+    removed; ``steadied_turns`` is the hero's stun immunity after
+    the ward (0 when the shrine did not fire).
+    """
+
+    spent: bool
+    cured: tuple[str, ...] = ()
+    steadied_turns: int = 0
+
+
+def ward_benefit(shrine: Shrine, fighter: Fighter) -> bool:
+    """Whether ``shrine`` would do anything for ``fighter`` now.
+
+    A benefit is clearing at least one negative status or gaining
+    steadied turns the hero does not already have. Mirrors the
+    healing shrine's full-HP rule: no benefit, no spend.
+    """
+    if shrine.spent or not fighter.is_alive:
+        return False
+    if negative_statuses(fighter):
+        return True
+    return fighter.stun_immunity <= 0
+
+
+def use_ward_shrine(shrine: Shrine, fighter: Fighter) -> WardOutcome:
+    """Ward ``fighter`` from ``shrine`` once; see ``WardOutcome``.
+
+    Clears every negative status (regeneration is preserved) and
+    steadies the fighter for the shrine's ``ward_turns`` enemy
+    phases. The stored immunity is ``ward_turns + 1`` because the
+    current turn's status tick (which decrements immunity) still
+    runs after the step that triggered the ward; the +1 absorbs
+    that tick so the hero really is protected for ``ward_turns``
+    phases and the HUD counts down from ``ward_turns``. With no
+    benefit the shrine stays ready and nothing changes.
+    """
+    if not ward_benefit(shrine, fighter):
+        return WardOutcome(spent=False)
+    cured = tuple(cure_negative_statuses(fighter))
+    fighter.stun_immunity = max(
+        fighter.stun_immunity, shrine.ward_turns + 1
+    )
+    shrine.spent = True
+    return WardOutcome(
+        spent=True, cured=cured, steadied_turns=shrine.ward_turns
+    )
