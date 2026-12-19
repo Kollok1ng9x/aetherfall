@@ -30,12 +30,14 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
    frozen and steadies (with nothing to clear while steadied it
    stays ready), and a spent shrine is ordinary floor),
    shoot (`F`), throw a stun bomb
-   (`G`) or frost bomb (`X`), drink a healing potion (`Q`), drink a
+   (`G`) or frost bomb (`X`), use a smoke bomb (`V`), drink a
+   healing potion (`Q`), drink a
    regeneration potion (`E`), read a blink scroll (`B`), wait
    (Space), descend (`>`), or bump a locked door (unlocks and steps
    through with a brass key; without one it is a free wall bump).
    Entering/cycling/cancelling targeting (`Tab`/`Esc`), toggling
-   the palette (`C`), large text (`T`), or sound (`M`), and
+   the palette (`C`), large text (`T`), sound (`M`), or fullscreen
+   (`F11`), and
    opening/closing/cycling the inventory (`I`), inspect (`L`),
    records (`P`), or help (`F1`) overlays are free. Illegal actions (wall bump,
    shooting/throwing with no legal target, descending while a boss
@@ -129,8 +131,10 @@ from hidden randomness in a fight.
   `range`, optional `status_on_hit` — the bow), `ammo` (`amount` per
   pickup), `armor` (`defense_bonus`), `melee_weapon` (`attack_bonus`),
   `bomb` (`range` + `status_on_hit`), `scroll` (`effect`, e.g.
-  `blink`), and `key` (unlocks one locked door). Guaranteed spawns
+  `blink`), `key` (unlocks one locked door), and `smoke`
+  (`smoke_turns`). Guaranteed spawns
   (regeneration, stun bomb, blink scroll, frost bomb, brass key,
+  smoke bomb,
   armor, melee weapon, arrows) are planned in `Game._spawn_items`;
   add new guaranteed content there.
 - **Armor:** one slot on the fighter (`armor_bonus`/`armor_key`/
@@ -196,8 +200,8 @@ both modes with dummy SDL drivers and compare pixel signatures.
 
 ## Controls (`keybindings.py`)
 
-Every action (move ×4, target, shoot, stun, frost, heal, regen,
-blink, palette, large_text, mute, inventory, help, inspect,
+Every action (move ×4, target, shoot, stun, frost, smoke, heal,
+regen, blink, palette, large_text, mute, inventory, help, inspect,
 records, wait, descend, cancel, save, load, restart) has a
 defaults-table entry;
 `main.handle_key` dispatches through the active bindings, and HUD/log
@@ -313,6 +317,22 @@ opening log, in the HUD, and in the death summary; the same seed and
 difficulty reproduce floor 1's layout, spawns, and traps exactly
 because every floor derives from the run seed.
 
+The daily run derives its seed from the calendar instead:
+`core/seeds.daily_seed(on=None)` returns the date as `YYYYMMDD`
+(2026-12-19 → `20261219`), with the date injectable for tests.
+**D** on the difficulty menu (`Game.start_daily`) or `--daily` at
+launch (which overrides `--seed`; see `main.launch_seed`) sets that
+seed and a `daily` flag on the run. Generation is unchanged — the
+flag only makes the menu, opening log, and HUD name it
+`Daily seed: YYYYMMDD`. Entering a seed manually clears the flag
+(even if the digits match today's), a random restart clears it, and
+the flag is an additive save field (`"daily"`, older saves load as
+non-daily) so a loaded daily run still names itself. The death
+share line and past-runs history record the seed field-for-field
+like any run, so yesterday's daily is reproducible by entering its
+seed. D is `move_right` in game; on the menu the fixed menu keys
+take precedence over bindings, so there is no conflict.
+
 ## Palettes (`core/palette.py`)
 
 Two palettes: `default` (data-file/front-end colors, unchanged) and
@@ -351,6 +371,23 @@ toggling (load/restart, which keep the preference) cannot leak
 sound. Like the palette it is not run state and is not in saves;
 the menu and HUD name the sound state.
 
+The same settings file also carries the `fullscreen` preference
+(same helpers; missing/corrupt means windowed). Selection: **F11**
+is a fixed key handled before every other state in
+`main.handle_key` (menu, seed entry, overlay, in game — free, never
+wastes a stunned/frozen recovery), or `--fullscreen` / `--windowed`
+(`--no-fullscreen`) at launch, overriding and re-saving like mute.
+`Game.toggle_fullscreen` only flips/persists `Game.fullscreen` and
+logs it, which keeps it headless-testable; the main loop notices
+the change and calls `main.apply_display_mode`, which recreates
+the surface with `pygame.SCALED` (plus `pygame.FULLSCREEN` when
+on). SCALED keeps the logical size at the windowed size in both
+modes, so `draw`, the HUD, overlays, and the minimap need no
+layout change and large text fits identically; a failed mode
+switch logs and keeps the previous mode. Like the other
+preferences it is not run state, is not in saves, and load/restart
+keep the current value; the menu and HUD name the state.
+
 ## Blink scrolls (`core/blink.py`, `data/items.json`)
 
 `blink_scroll` is a `scroll` item (`effect: "blink"`), carried and
@@ -372,6 +409,35 @@ are sorted and chosen with an RNG derived from seed/level/turn, so
 blinks reproduce exactly, including across save/load. The descend
 sound is reused; the scroll has its own sprite and `%` shapes glyph;
 the HUD shows the count.
+
+## Smoke bombs (`core/smoke.py`, `data/items.json`)
+
+`smoke_bomb` is a `smoke` item (`smoke_turns: 3` in
+`data/items.json`, clamped to 1–10 by
+`core/smoke.smoke_turns_from_template`), carried and counted like
+other consumables, with a guaranteed spawn from level 2 appended
+*after* the brass key in `Game._spawn_items` so every earlier
+guaranteed item keeps its tile for a seed (traps/shrines placed
+afterwards avoid the smoke tile, so their tiles may shift versus
+older versions; layout, enemies, and earlier items never move). It
+is also part of the boss reward. Using one (**V**, remappable
+`smoke`) costs the bomb and a turn, cancels every living enemy's
+held aim at once (`core/smoke.clear_aims`, boss included), and sets
+`Game.smoke_turns` to the item's duration — refreshing, never
+stacking. The counter decrements at the *end* of each enemy phase,
+so the smoke covers exactly `smoke_turns` enemy phases counting
+the one right after use (HUD shows 2 remaining on the next hero
+turn with the default 3); while it is active a ranged enemy cannot
+acquire or hold aim and falls through to pathfinding/melee, and
+melee is never blocked. No bombs spends nothing; while
+stunned/frozen the attempt is the lost action, the bomb is kept,
+and active smoke still ticks that phase. Descending keeps the
+smoke. Active turns and the floor item's `smoke_turns` are additive
+save fields (older saves load as 0). The HUD names the count and a
+`SMOKE (n turns)` tag, inventory/inspect explain the suppression,
+grey puffs ring the hero while it lasts, and the item draws as a
+canister under a cloud (`~` shapes glyph, mid-grey colorblind
+color). The stun sound is reused.
 
 ## Elite enemies (`core/elites.py`, `data/elites.json`)
 
