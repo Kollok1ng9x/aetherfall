@@ -6,6 +6,45 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+### Added
+
+- Local best-run records (#16): the best finished run per difficulty
+  (deepest level, then most kills; turns and seed kept for display)
+  persists in `~/.aetherfall/records.json` (or `$AETHERFALL_RECORDS`),
+  updated on death only when beaten. The difficulty menu shows each
+  difficulty's best, and the death summary notes a new record
+  ("New best depth on Hard!"). Missing/corrupt records never crash;
+  invalid entries are skipped and a beaten record rewrites the file
+  atomically.
+- Seeded run entry (#17): enter a seed with `--seed SEED` or by
+  pressing **S** on the difficulty menu (digits, Enter confirms, Esc
+  cancels), so a shared death-summary seed with the same difficulty
+  reproduces floor 1's layout and spawns exactly. The active seed is
+  shown on the menu, in the opening log, and in the HUD. Invalid
+  seeds are rejected with a readable message and a random seed is
+  used instead — never a crash or an argparse exit.
+- Trap tiles (#18): data-driven spike traps (flat damage, armor does
+  not reduce it) and snare traps (stun, normal stun-immunity rules)
+  in `data/traps.json`, placed deterministically per floor (2 on
+  level 1, +1 every two levels, at most 6) avoiding the hero spawn
+  room, stairs, enemy/item spawns, and each other. Traps are hidden
+  until stepped on or spotted from an adjacent visible tile, then
+  permanently revealed (board + minimap once explored; live and spent
+  traps marked differently). Each trap triggers once, for the hero
+  only; revealed traps still spring if stepped on, so walk around
+  them. Save/load preserves hidden/revealed/triggered state.
+
+### Changed
+
+- Launching without `--seed` now rolls a random run seed instead of
+  always starting seed 42 (restart already did); the seed is shown
+  at run start so any run can be shared and reproduced.
+- Save format remains version 1 with additive optional `traps` and
+  `new_record_note` fields, so 0.7.0 saves still load (with no traps
+  on the current floor).
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

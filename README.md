@@ -9,12 +9,18 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.7.0). Descend floor by floor, fight what
+> Status: early development (v0.8.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
 
-- Seeded procedural dungeon generation (same seed, same dungeon)
+- Seeded procedural dungeon generation (same seed, same dungeon):
+  launch with `aetherfall --seed 1234` or press **S** on the
+  difficulty menu to enter a seed, so a shared death-summary seed
+  with the same difficulty reproduces the exact run. The active seed
+  is shown on the menu, in the opening log, and in the HUD; invalid
+  seeds are rejected with a readable message and a random seed is
+  used instead
 - Field-of-view with fog of war: unseen tiles are hidden, explored tiles
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
@@ -55,6 +61,18 @@ engine code.
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
   shown in the log and HUD
+- **Best-run records:** the best finished run per difficulty (deepest
+  level, then most kills) is kept in `~/.aetherfall/records.json`
+  (or `$AETHERFALL_RECORDS`), updated on death only when beaten,
+  shown on the difficulty menu, and noted in the death summary
+  ("New best depth on Hard!"). A corrupt records file never crashes
+  the game
+- **Trap tiles:** hidden spike traps (flat damage) and snare traps
+  (stun) from `data/traps.json`, placed deterministically each floor
+  away from the entrance, stairs, and spawns. Step next to one to
+  spot it — then walk around it, because revealed traps still spring
+  if stepped on. Each trap triggers once; revealed traps stay marked
+  on the board and minimap (live vs spent)
 - Sprite tiles drawn in code (original geometry, no art assets):
   hero, every enemy, the boss, items, and stairs have distinct
   silhouettes, with target/boss/status markers on top. Set
@@ -73,16 +91,17 @@ engine code.
   in place, so a bad config can never leave you unbound. The HUD
   always shows the active bindings
 - **Difficulty settings:** pick Story, Normal, or Hard at run start
-  (keys **1/2/3**; Enter/Esc starts Normal). Difficulty scales enemy
+  (keys **1/2/3**; Enter/Esc starts Normal; **S** enters a seed).
+  The menu also shows your best run on each difficulty. Difficulty scales enemy
   growth, extra spawns, healing-potion availability, descend healing,
   and boss growth through one documented table
   (`src/aetherfall/core/difficulty.py`); Normal is exactly the classic
   balance. The HUD shows the difficulty and saves preserve it
 - **Minimap:** the HUD corner maps explored tiles (visible ones
-  brighter), your position, the stairs once explored, and the boss
-  (exact tile while visible, otherwise the explored boss room). It
-  never reveals unexplored areas, enemies, or items, and works in
-  both renderer modes
+  brighter), your position, the stairs once explored, the boss
+  (exact tile while visible, otherwise the explored boss room), and
+  revealed traps once explored. It never reveals unexplored areas,
+  hidden traps, enemies, or items, and works in both renderer modes
 - A* pathfinding for enemy movement, with an aggro range so the whole
   floor does not converge on you at once
 - Turn-based bump combat with attack/defense resolution
@@ -100,7 +119,8 @@ cd aetherfall
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-aetherfall
+aetherfall            # random seed, shown at run start
+aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
 ```
 
 ## Controls
@@ -119,6 +139,7 @@ aetherfall
 | F5 / F9 | Save / load your run |
 | R | Start a new run |
 | 1 / 2 / 3 | Choose Story / Normal / Hard at run start |
+| S (at run start) | Enter a seed: digits, Enter confirms, Esc cancels |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
@@ -126,7 +147,8 @@ Every key above can be remapped in `~/.aetherfall/keybindings.json`
 `heal`, `regen`, `wait`, `descend`, `cancel`, `save`, `load`,
 `restart`; values are key names like `"j"`, `"tab"`, `"space"`,
 `"f5"`, or a list of them). The difficulty menu keys (1/2/3,
-Enter/Esc for Normal) are fixed so a remap can never lock run start.
+Enter/Esc for Normal, S for seed entry) are fixed so a remap can
+never lock run start.
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions, armor, and weapons start appearing too.
@@ -140,6 +162,7 @@ free actions like cancelling targeting or saving never waste it.
 data/enemies.json          Enemy definitions (edit these to add enemies)
 data/items.json            Item definitions (potions, bow, arrows, armor, weapons, bombs)
 data/status_effects.json   Status definitions (poison, regeneration, stun)
+data/traps.json            Trap definitions (spike damage, snare stun)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
@@ -157,6 +180,9 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   items.py                 Item effects
   savegame.py              Versioned JSON save format and validation
   difficulty.py            Story/Normal/Hard scaling table
+  records.py               Best-run records per difficulty (JSON)
+  seeds.py                 Run-seed parsing and validation
+  traps.py                 Trap placement and reveal rules
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -180,6 +206,9 @@ ruff check src tests tools
 - [x] Minimap of explored tiles (0.6.0)
 - [x] Enemy variety: ember imp, a ranged/status enemy from data (0.7.0)
 - [x] Run summary on death (0.7.0)
+- [x] Local best-run records per difficulty (0.8.0)
+- [x] Seeded run entry: `--seed` flag and menu seed entry (0.8.0)
+- [x] Trap tiles: spike and snare traps (0.8.0)
 
 ## Contributing
 
