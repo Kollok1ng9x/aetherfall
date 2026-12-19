@@ -13,5 +13,11 @@
     "name": "Stun",
     "duration": 1,
     "skips_turn": true
+  },
+  "frozen": {
+    "name": "Frozen",
+    "duration": 2,
+    "skips_turn": true,
+    "breaks_on_damage": true
   }
 }

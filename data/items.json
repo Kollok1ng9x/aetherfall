@@ -145,5 +145,25 @@
       120,
       255
     ]
+  },
+  "frost_bomb": {
+    "name": "Frost Bomb",
+    "kind": "bomb",
+    "range": 6,
+    "status_on_hit": "frozen",
+    "color": [
+      150,
+      220,
+      255
+    ]
+  },
+  "brass_key": {
+    "name": "Brass Key",
+    "kind": "key",
+    "color": [
+      240,
+      200,
+      80
+    ]
   }
 }
