@@ -12,6 +12,7 @@ from pathlib import Path
 import pygame
 
 from aetherfall import __version__
+from aetherfall.core.biomes import biome_for_depth
 from aetherfall.core.blink import choose_blink_destination
 from aetherfall.core.combat import Fighter, resolve_attack
 from aetherfall.core.difficulty import (
@@ -617,6 +618,15 @@ class Game:
         return difficulty_settings(self.difficulty).label
 
     @property
+    def biome(self):
+        """Depth biome theme for the current floor (core/biomes.py).
+
+        Derived from ``level`` alone: no save field, no seed or
+        spawn effect, and pre-0.18.0 saves get the right theme.
+        """
+        return biome_for_depth(self.level)
+
+    @property
     def seed_label(self) -> str:
         """Menu/log seed wording, naming a daily seed as daily."""
         if self.daily:
@@ -1043,7 +1053,10 @@ class Game:
                 "I inventory, L inspect, P past runs, F1 help, "
                 "F2 lighting, F3 reduced motion, F11 fullscreen."
             ),
-            "Goal: find the stairs (>) and descend as deep as you can.",
+            (
+                "Goal: find the stairs (>) and descend deep. "
+                f"Biome: {self.biome.name} (shifts every 2 depths)."
+            ),
             (
                 "Every 5th level the Aether Warden's ward seals the "
                 "stairs until it falls."
@@ -1259,7 +1272,8 @@ class Game:
     def _opening_log(self) -> list[str]:
         lines = [
             (
-                f"You descend into Aetherfall. "
+                f"You descend into Aetherfall — the {self.biome.name}. "
+                f"{self.biome.tagline} "
                 f"Difficulty: {self.difficulty_label}. {self.seed_label}."
             ),
         ]
@@ -1896,7 +1910,10 @@ class Game:
         # Rendering-only celebration burst on the next drawn frame
         # (queued after the floor reset so it survives it).
         self.visual_effects.queue_burst("descend", self.player.position)
-        message = f"You descend to level {self.level}. The dark deepens."
+        message = (
+            f"You descend to level {self.level} — the {self.biome.name}. "
+            f"{self.biome.tagline}"
+        )
         if healed:
             message += f" (+{healed} HP)"
         self.log.append(message)
@@ -3576,6 +3593,7 @@ def draw(
                 warmth=warmth,
                 # Front face only above a known (explored) floor
                 # tile, so extrusion never reveals unseen layout.
+                biome=game.biome,
                 front_face=(
                     tile_value != FLOOR
                     and y + 1 < GRID_HEIGHT

@@ -30,7 +30,10 @@ light. Torch lighting dims visible tiles toward the view edge
 under a vignette (markers are drawn above it in ``main.draw``),
 and fighters bob/lunge/flash with floating damage numbers and a
 death ghost — all rendering-only, all off in the shapes fallback,
-which stays flat and static. Compare before/after by toggling
+which stays flat and static. Depth biomes (0.18.0, core/biomes.py)
+tint floor/wall tiles per two-floor band in the sprites renderer
+only; the biome is named in the log/help, never color alone, and
+fighter/item/marker colors are never tinted. Compare before/after by toggling
 lighting (F2) / reduced motion (F3) or launching with
 ``AETHERFALL_RENDERER=shapes`` for the original flat look.
 
@@ -58,6 +61,7 @@ import os
 
 import pygame
 
+from aetherfall.core.biomes import Biome, apply_tint
 from aetherfall.core.combat import Fighter
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.items import Item
@@ -370,6 +374,7 @@ def draw_tile(
     brightness: float = 1.0,
     front_face: bool = False,
     warmth: float = 0.0,
+    biome: Biome | None = None,
 ) -> None:
     """One dungeon tile; explored-but-unseen tiles are dimmed memory.
 
@@ -386,6 +391,14 @@ def draw_tile(
     The shapes fallback stays flat.
     """
     base = semantic_color(palette, "floor" if tile_value == FLOOR else "wall")
+    # Depth biome tint (0.18.0, core/biomes.py): sprites renderer
+    # only, so the shapes fallback stays flat and unchanged. Only
+    # floor/wall tiles are tinted — fighters, items, traps, shrines,
+    # doors, and markers keep their palette colors exactly.
+    if biome is not None and mode == RENDERER_SPRITES:
+        base = apply_tint(
+            base, biome.floor_tint if tile_value == FLOOR else biome.wall_tint
+        )
     if visible:
         color = lit_color(base, brightness, visible=True, warmth=warmth)
     elif explored:
@@ -418,7 +431,18 @@ def draw_tile(
                 (left + tile - 2, top), (left + tile - 2, top + tile - 2),
             )
             # Deterministic speckles so floors have texture, not noise.
+            # A biome accent (moss, embers, ice, aether) tints the
+            # speckles; explored memory gets the dimmed accent, and
+            # the Stone Crypt (accent None) keeps the neutral speckle.
             speckle = dim(color, 2)
+            if biome is not None and biome.accent is not None:
+                accent = biome.accent if visible else dim(biome.accent)
+                speckle = tuple(  # type: ignore[assignment]
+                    (channel + accent_channel) // 2
+                    for channel, accent_channel in zip(
+                        speckle, accent, strict=True
+                    )
+                )
             offset = (x * 7 + y * 13) % 12
             pygame.draw.rect(screen, speckle, (left + 4 + offset, top + 6, 2, 2))
             pygame.draw.rect(
