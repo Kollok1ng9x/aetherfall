@@ -1,0 +1,15 @@
+{
+  "healing_shrine": {
+    "name": "Healing Shrine",
+    "heal_fraction": 0.4,
+    "min_level": 2,
+    "chance": 0.5,
+    "glyph": "&",
+    "color": [
+      95,
+      235,
+      170
+    ],
+    "description": "Step onto it while hurt to restore 40% of max HP once; at full HP it stays ready, and a spent shrine is ordinary floor."
+  }
+}

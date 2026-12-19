@@ -101,6 +101,22 @@
     "ranged_attack": 5,
     "status_on_hit": "poison"
   },
+  "frost_wraith": {
+    "name": "Frost Wraith",
+    "hp": 18,
+    "attack": 6,
+    "defense": 1,
+    "speed": 9,
+    "tier": 3,
+    "color": [
+      165,
+      225,
+      255
+    ],
+    "ranged_range": 5,
+    "ranged_attack": 5,
+    "status_on_hit": "frozen"
+  },
   "obsidian_golem": {
     "name": "Obsidian Golem",
     "hp": 30,
