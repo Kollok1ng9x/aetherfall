@@ -218,6 +218,25 @@ reduced motion (F3 / `reduced_motion` / `--reduced-motion`,
 default off) persist in the settings file like the other
 preferences; shapes mode ignores both and stays flat/static.
 
+Living light + particles (0.16.0, also pure `core/visuals.py`):
+`torch_flicker(now_ms)` is a deterministic ±3% sine sum;
+`torch_brightness(distance, now_ms=...)` weights it by nearness so
+the view edge keeps exactly the steady value and never drops below
+the 0.68 floor, and `torch_warmth`/`warm_tint` add a warm cast that
+eases to zero at the edge (memory tiles are never brightened or
+warmed). Decorative wall torches come from
+`wall_torch_positions(grid, level_seed)` — wall tiles with floor
+below, spaced apart, capped, drawn from an XORed own RNG stream so
+seed layout/spawns never shift; `main.draw` excludes door tiles,
+draws torches only on explored tiles (dimmed from memory), and
+lets only visible torches pool light onto visible tiles.
+`VisualEffects` also bursts particles: visible deaths, visible
+shrine spent-flips (observed via the `shrines=` argument), and a
+queued descend burst that survives the per-floor reset; particles
+are a deterministic golden-angle fan drawn under
+telegraphs/markers/floaters, disabled by reduced motion, and
+absent from the shapes fallback (which shows a `*` torch glyph).
+
 ## Controls (`keybindings.py`)
 
 Every action (move ×4, target, shoot, stun, frost, smoke, heal,
