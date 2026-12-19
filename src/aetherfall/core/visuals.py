@@ -45,6 +45,16 @@ Three phases, all rendering-only:
   an HP bar beside the numeric HP text. All shades derive from
   the tile/palette color, so biome tints, torch lighting, dimmed
   memory, and the colorblind palette carry through unchanged.
+* Ambient depth (0.21.0): floor tiles darken toward known
+  neighbouring walls (ambient occlusion — gradient strips on the
+  wall side plus deeper corners where two walls meet), so rooms
+  read as carved space instead of a flat checker, and faint dust
+  motes drift in the hero's torchlight. Occlusion is computed by
+  the caller from explored tiles only, so it can never reveal an
+  unseen wall; motes are drawn only on visible tiles and only
+  while torch lighting is on. Both are pure functions of tile
+  coordinates / the animation clock — no RNG stream, nothing
+  saved — and reduced motion stills the motes in place.
 * Movement/combat juice (0.19.0, math in ``core/motion.py``):
   fighters slide between tiles over ~120ms instead of teleporting
   (a new step mid-slide retargets from the current visual position,
@@ -331,6 +341,98 @@ def hp_bar_band(fraction: float) -> str:
     if fraction > 0.25:
         return "mid"
     return "low"
+
+
+# Ambient depth (0.21.0): wall ambient occlusion + dust motes.
+# Occlusion alphas stay modest: the darkest strip is under half
+# black, so traps/doors/items on a wall-adjacent floor tile remain
+# plainly readable in both palettes, visible or dimmed memory.
+AO_EDGE_ALPHA = 105
+AO_CORNER_ALPHA = 70
+AO_DEPTH_PX = 7
+DUST_MOTE_COUNT = 26
+DUST_RADIUS_TILES = 6.0
+
+
+def ao_edges(
+    *,
+    north: bool = False,
+    south: bool = False,
+    east: bool = False,
+    west: bool = False,
+) -> tuple[str, ...]:
+    """Occluded floor edges, from known wall neighbours.
+
+    The caller passes ``True`` only for neighbours that are both
+    walls *and* explored, so occlusion never reveals unseen
+    layout. Returns edge names in a stable order for the renderer.
+    """
+    edges = []
+    if north:
+        edges.append("north")
+    if south:
+        edges.append("south")
+    if west:
+        edges.append("west")
+    if east:
+        edges.append("east")
+    return tuple(edges)
+
+
+def ao_strip_alpha(step: int, depth: int = AO_DEPTH_PX) -> int:
+    """Alpha of occlusion strip ``step`` px from the wall (0-based).
+
+    Falls off quadratically from AO_EDGE_ALPHA at the wall to
+    near-zero at ``depth`` px, so the gradient melts into the
+    floor instead of ending in a hard line.
+    """
+    if depth <= 0 or step < 0 or step >= depth:
+        return 0
+    fraction = 1.0 - step / depth
+    return round(AO_EDGE_ALPHA * fraction * fraction)
+
+
+def dust_motes(
+    now_ms: int,
+    hero: tuple[int, int],
+    *,
+    reduced_motion: bool = False,
+) -> tuple[tuple[float, float, int, int], ...]:
+    """Dust motes drifting in the hero's torchlight.
+
+    Each mote is ``(x_tiles, y_tiles, alpha, radius_px)`` in board
+    tile coordinates (fractional). Placement is a pure hash of the
+    mote index — no RNG stream — scattered in a disc of
+    DUST_RADIUS_TILES around the hero; each mote slowly bobs and
+    sways on incommensurate sines (stilled under reduced motion,
+    where motes hang faint and static). Alpha fades toward the
+    disc edge so motes never pop in at the view boundary. The
+    caller draws a mote only when its tile is visible and torch
+    lighting is on, so motes never reveal unseen layout.
+    """
+    motes = []
+    for index in range(DUST_MOTE_COUNT):
+        # Deterministic scatter: golden-angle spiral, hash-jittered.
+        angle = index * 2.399963
+        radius = DUST_RADIUS_TILES * math.sqrt(
+            (index + 0.5) / DUST_MOTE_COUNT
+        )
+        jitter = ((index * 2654435761) & 0xFFFF) / 0xFFFF - 0.5
+        base_x = hero[0] + 0.5 + math.cos(angle) * radius + jitter * 0.6
+        base_y = hero[1] + 0.5 + math.sin(angle) * radius - jitter * 0.6
+        if reduced_motion:
+            drift_x = drift_y = 0.0
+        else:
+            drift_x = 0.16 * math.sin(now_ms / 2400.0 + index * 1.7)
+            drift_y = 0.13 * math.sin(now_ms / 3100.0 + index * 2.3)
+        fade = max(0.0, 1.0 - radius / DUST_RADIUS_TILES)
+        alpha = round(70 * fade * fade)
+        if alpha <= 0:
+            continue
+        motes.append(
+            (base_x + drift_x, base_y + drift_y, alpha, 1 + index % 2)
+        )
+    return tuple(motes)
 
 
 def _ease_out(fraction: float) -> float:
