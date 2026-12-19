@@ -12,6 +12,11 @@ from pathlib import Path
 import pygame
 
 from aetherfall import __version__
+from aetherfall.ambient_render import (
+    draw_ambient_particles,
+    draw_color_grade,
+)
+from aetherfall.core.ambient import ambient_particles, color_grade
 from aetherfall.core.biomes import biome_for_depth
 from aetherfall.core.blink import choose_blink_destination
 from aetherfall.core.combat import Fighter, resolve_attack
@@ -119,7 +124,6 @@ from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap
 from aetherfall.core.visuals import (
     VisualEffects,
     ao_edges,
-    dust_motes,
     glow_pulse,
     hp_bar_fraction,
     torch_brightness,
@@ -140,7 +144,6 @@ from aetherfall.sprites import (
     RENDERER_SPRITES,
     draw_death_ghost,
     draw_door,
-    draw_dust_motes,
     draw_fighter,
     draw_floater,
     draw_glow,
@@ -158,6 +161,7 @@ from aetherfall.sprites import (
     minimap_rect,
     resolve_renderer,
 )
+from aetherfall.telegraph import draw_telegraphs
 
 GRID_WIDTH = 44
 GRID_HEIGHT = 28
@@ -3673,20 +3677,28 @@ def draw(
             radius=8 * TILE_SIZE,
         )
     if lit:
-        # Dust motes (0.21.0) drifting in the torchlight, above
-        # the tiles/vignette but below torches/entities/markers.
-        # Only motes on visible tiles draw, so they never mark
-        # unseen layout; reduced motion stills them in place.
-        draw_dust_motes(
+        # Per-biome atmosphere: a subtle color grade plus ambient
+        # particles (dust/spores/embers/snow/aether), above the
+        # tiles/vignette but below torches/entities/telegraphs/
+        # markers. Only particles on visible tiles draw, so they
+        # never mark unseen layout; reduced motion stills them.
+        # The Stone Crypt grade is neutral and its particles are
+        # the 0.21.0 dust motes unchanged.
+        draw_color_grade(
+            board, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE,
+            color_grade(game.biome.key), mode=mode,
+        )
+        draw_ambient_particles(
             board,
             [
-                mote
-                for mote in dust_motes(
+                particle
+                for particle in ambient_particles(
+                    game.biome.key,
                     now_ms,
                     game.player.position,
                     reduced_motion=game.reduced_motion,
                 )
-                if (int(mote[0]), int(mote[1])) in game.visible
+                if (int(particle[0]), int(particle[1])) in game.visible
             ],
             tile=TILE_SIZE, mode=mode,
         )
@@ -3857,23 +3869,28 @@ def draw(
             board, position, text, floater_font, tile=TILE_SIZE, mode=mode,
             heal=heal, rise=rise, alpha=alpha, palette=palette,
         )
-    # Telegraph aiming archers with a line to the hero plus a "!" marker,
-    # so the threat is readable by shape and text, not color alone.
-    # Drawn above lighting and entities so it is never dimmed.
-    for enemy in game.enemies:
-        if enemy.is_alive and enemy.aiming and enemy.position in game.visible:
-            start = (
-                enemy.position[0] * TILE_SIZE + TILE_SIZE // 2,
-                enemy.position[1] * TILE_SIZE + TILE_SIZE // 2,
-            )
-            end = (
-                game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
-                game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
-            )
-            aim_color = semantic_color(palette, "aim")
-            pygame.draw.line(board, aim_color, start, end, 2)
-            marker = font.render("!", True, aim_color)
-            board.blit(marker, (start[0] - 3, start[1] - TILE_SIZE))
+    # Telegraph clarity overlay: dashed trajectory, corner
+    # brackets, hatched hero danger zone, "!" plate + countdown
+    # pips (see telegraph.py). Drawn above lighting, glow,
+    # entities, particles, and floaters so it is never dimmed or
+    # washed out; readable by shape/pattern, not color alone, in
+    # both renderers and palettes.
+    draw_telegraphs(
+        board,
+        [
+            enemy.position
+            for enemy in game.enemies
+            if enemy.is_alive
+            and enemy.aiming
+            and enemy.position in game.visible
+        ],
+        game.player.position,
+        font,
+        tile=TILE_SIZE,
+        palette=palette,
+        now_ms=now_ms,
+        reduced_motion=game.reduced_motion,
+    )
     target = game.selected_target
     if (
         game.targeting_mode
