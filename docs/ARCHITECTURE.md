@@ -7,7 +7,7 @@ and which rules to preserve. For setup and pull-request basics, start with
 ## The one big rule: headless core, pygame front end
 
 ```text
-data/*.json                 content: enemies, items, status effects, traps
+data/*.json                 content: enemies, items, statuses, traps, elites
 src/aetherfall/core/        simulation rules — never imports pygame
 src/aetherfall/main.py      Game state, turn flow, input, HUD
 src/aetherfall/keybindings.py  remappable controls + JSON config
@@ -27,8 +27,9 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
    immediately; a lethal trap ends the run before enemies act),
    shoot (`F`), throw a stun bomb
    (`G`), drink a healing potion (`Q`), drink a regeneration potion
-   (`E`), wait (Space), or descend (`>`). Entering/cycling/cancelling
-   targeting (`Tab`/`Esc`) is free. Illegal actions (wall bump,
+   (`E`), read a blink scroll (`B`), wait (Space), or descend (`>`).
+   Entering/cycling/cancelling targeting (`Tab`/`Esc`) and toggling
+   the palette (`C`) are free. Illegal actions (wall bump,
    shooting/throwing with no legal target, descending while a boss
    ward seals the stairs) spend no turn. If the hero is stunned, the
    first turn-spending action attempt is the lost action instead:
@@ -102,9 +103,10 @@ from hidden randomness in a fight.
   (`heal`, optional `cures_status`/`grants_status`), `weapon` (`damage`,
   `range`, optional `status_on_hit` — the bow), `ammo` (`amount` per
   pickup), `armor` (`defense_bonus`), `melee_weapon` (`attack_bonus`),
-  and `bomb` (`range` + `status_on_hit`). Guaranteed spawns
-  (regeneration, stun bomb, armor, melee weapon, arrows) are planned
-  in `Game._spawn_items`; add new guaranteed content there.
+  `bomb` (`range` + `status_on_hit`), and `scroll` (`effect`, e.g.
+  `blink`). Guaranteed spawns (regeneration, stun bomb, blink scroll,
+  armor, melee weapon, arrows) are planned in `Game._spawn_items`;
+  add new guaranteed content there.
 - **Armor:** one slot on the fighter (`armor_bonus`/`armor_key`/
   `armor_name`). `core/items.py: equip_armor` only equips strictly
   better armor; equal/worse stays on the floor and replaced armor
@@ -129,6 +131,9 @@ from hidden randomness in a fight.
   `color`, plus `damage` and/or `status_on_hit`). Placement, reveal,
   and trigger rules live in `core/traps.py` and `Game._trigger_trap`;
   a trap with a new *kind* of effect needs core code plus tests.
+- **Elite tuning:** edit `data/elites.json` (`min_level`, `chance`,
+  `hp_multiplier`, attack bonuses, `drop_item`); see the elites
+  section below. A new enemy automatically can spawn elite.
 - **Sprite:** add a `_draw_<key>_sprite` function in
   `src/aetherfall/sprites.py` and register it in `_FIGHTER_SPRITES`
   (enemies) — items dispatch by `kind`. Sprites are original pygame
@@ -139,9 +144,10 @@ Data tests validate these files, including that status references exist.
 
 ## Rendering (`sprites.py`)
 
-`main.draw(..., renderer=None)` resolves the mode via
+`main.draw(..., renderer=None, palette=None)` resolves the mode via
 `AETHERFALL_RENDERER` (`sprites` default, `shapes` for the original
-colored circles/rectangles with letter glyphs). Sprite drawing is
+colored circles/rectangles with letter glyphs) and the palette from
+the game unless overridden. Sprite drawing is
 exception-safe per tile: a failing sprite falls back to shapes for
 that tile instead of crashing the frame. Target crosshair/label,
 boss ring/label, aiming line/`!`, and poison/regeneration/stun
@@ -151,8 +157,9 @@ both modes with dummy SDL drivers and compare pixel signatures.
 
 ## Controls (`keybindings.py`)
 
-Every action (move ×4, target, shoot, stun, heal, regen, wait,
-descend, cancel, save, load, restart) has a defaults-table entry;
+Every action (move ×4, target, shoot, stun, heal, regen, blink,
+palette, wait, descend, cancel, save, load, restart) has a
+defaults-table entry;
 `main.handle_key` dispatches through the active bindings, and HUD/log
 text is generated from them (`controls_text`, `action_keys_text`) so
 remaps are always what the game advertises. Overrides come from
@@ -164,7 +171,8 @@ the current table are reported and ignored with defaults kept, so
 the result is always complete and duplicate-free. Note the ordering
 consequence: to reuse a key, free it with an earlier action's
 override first. The difficulty menu keys (1/2/3, Enter/Esc, S for
-seed entry) are fixed and take precedence while the menu is open.
+seed entry, C for palette) are fixed and take precedence while the
+menu is open.
 
 ## Difficulty (`core/difficulty.py`)
 
@@ -227,6 +235,72 @@ opening log, in the HUD, and in the death summary; the same seed and
 difficulty reproduce floor 1's layout, spawns, and traps exactly
 because every floor derives from the run seed.
 
+## Palettes (`core/palette.py`)
+
+Two palettes: `default` (data-file/front-end colors, unchanged) and
+`colorblind` (Okabe–Ito style remaps). Definitions and selection are
+headless core so they are unit-tested without a display; `sprites.py`
+draw functions and `main.draw` accept a `palette` and resolve colors
+through `fighter_color`/`item_color`/`trap_color`/`status_color`/
+`semantic_color`. The colorblind set distinguishes hero, each enemy
+type, key consumables, item kinds, traps, status markers,
+boss/target/elite markers, and minimap markers by hue and brightness;
+unknown data-file content falls back to a kind/generic color, never
+invisible. Silhouettes, glyphs, and labels remain the non-color
+signals in both palettes and renderers. Selection: **C** on the
+difficulty menu (fixed) or in game (remappable `palette` action,
+free, never wastes a stunned recovery), or `--palette
+default|colorblind` at launch. The choice persists atomically in
+`~/.aetherfall/settings.json` (or `$AETHERFALL_SETTINGS`, other keys
+preserved); `--palette` overrides and re-saves it; missing/corrupt
+settings mean the default palette and a failed write is logged, never
+fatal. `Game` only touches the file when the front end passes
+`palette_path` (like records); palette is a preference, not run
+state, so it is not in saves and load/restart keep the current one.
+The menu and HUD name the active palette.
+
+## Blink scrolls (`core/blink.py`, `data/items.json`)
+
+`blink_scroll` is a `scroll` item (`effect: "blink"`), carried and
+counted like other consumables, with a guaranteed spawn from level 2
+(appended last in the spawn plan so earlier guaranteed items keep
+their tiles for a seed). Reading one (**B**, remappable `blink`)
+teleports the hero to a uniformly random *visible* floor tile that
+is never the hero's tile, the stairs, a living enemy, any trap, or a
+floor item — so a blink never springs a trap or silently
+picks up/equips/drops equipment; landing beside a trap/item is
+possible and adjacency spotting applies after the blink. Field of
+view is recomputed at the destination before enemies act (aiming
+enemies then follow the normal legality rules). Success costs the
+scroll and a turn; no scroll, or nowhere legal to blink to, spends
+neither (the fizzle message says the scroll is kept); while stunned
+the attempt is the lost action and the scroll is kept. Destinations
+are sorted and chosen with an RNG derived from seed/level/turn, so
+blinks reproduce exactly, including across save/load. The descend
+sound is reused; the scroll has its own sprite and `%` shapes glyph;
+the HUD shows the count.
+
+## Elite enemies (`core/elites.py`, `data/elites.json`)
+
+From level 3, each normally spawned enemy rolls 12% to spawn elite.
+Rolls use their own floor-seeded RNG stream (level seed + 4, after
+enemies +1, items +2, traps +3) in spawn order, so elites never
+change a seed's layout, enemy types/positions, items, or traps —
+only which enemies are elite; same seed + difficulty + level always
+yields the same elites. Scaling applies after difficulty bonuses:
+HP ×2 (rounded up), +2 melee and ranged attack; defense/speed/tier/
+status-on-hit unchanged. The name gains the `Elite` prefix everywhere
+(log, targeting, HUD) and both renderers/palettes draw a star marker
++ ring (`sprites.draw_elite_marker`); the shapes glyph keeps the
+species initial. The boss spawns after the rolls and is never elite
+(save validation also rejects boss+elite). Defeating an elite drops
+a health potion on its tile exactly once, however it died: the drop
+lands in `Game._record_kills` (the exactly-once kill funnel) guarded
+by the saved `elite_drop_claimed` flag, even if an item already sits
+there. Invalid `data/elites.json` fields fall back/clamp field by
+field (`elite_settings_from_template`), so tuning can never crash
+spawning or make an elite weaker than its base.
+
 ## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
 
 `Game.minimap_markers` decides eligibility; `draw_minimap` only
@@ -255,8 +329,9 @@ saved; targeting mode is transient and is not saved.
 `F5` saves and `F9` loads a single run as versioned JSON
 (`~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`). The format
 stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
-aiming, statuses, stun immunity, equipped armor, and boss identity),
-floor items, traps (hidden/revealed/triggered), inventory, explored
+aiming, statuses, stun immunity, equipped armor, boss identity, and
+elite identity/drop state), floor items (including scroll `effect`),
+traps (hidden/revealed/triggered), inventory, explored
 tiles, log, seed, level, turn count, difficulty, enemies defeated,
 equipped weapon, boss-reward state, and the new-record note.
 Visible tiles
@@ -293,6 +368,14 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   depth with more kills; corrupt records never crash the game.
 - An invalid entered seed never crashes or blocks run start: it is
   rejected with a message and a random seed is used instead.
+- The palette toggle is always reachable (menu C, in-game action,
+  `--palette`) and free; a corrupt settings file means the default
+  palette, never a crash. Color is never the only signal.
+- A blink destination is always a visible floor tile that is not the
+  stairs, an enemy, a trap, or an item; a fizzled blink spends
+  neither scroll nor turn.
+- Elites never include the boss, never change a seed's layout or
+  spawns, and drop their potion exactly once.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
   death, run summary) in words, not just color.
