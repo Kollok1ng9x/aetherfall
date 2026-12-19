@@ -41,7 +41,7 @@ from aetherfall.sound import SoundBank
 GRID_WIDTH = 44
 GRID_HEIGHT = 28
 TILE_SIZE = 24
-HUD_HEIGHT = 96
+HUD_HEIGHT = 156
 
 COLOR_BACKGROUND = (12, 12, 20)
 COLOR_FLOOR = (38, 38, 52)
@@ -52,6 +52,9 @@ COLOR_HUD = (20, 20, 30)
 COLOR_UNSEEN = (5, 5, 8)
 COLOR_STAIRS = (255, 255, 255)
 COLOR_POISON = (110, 230, 110)
+COLOR_TARGET = (255, 240, 140)
+COLOR_REGENERATION = (90, 220, 230)
+COLOR_BOSS = (230, 80, 220)
 
 VIEW_RADIUS = 8
 # Enemies only hunt the hero once they are reasonably close; otherwise the
@@ -104,7 +107,20 @@ def load_enemy_templates() -> dict:
             "speed": 12,
             "tier": 1,
             "color": [80, 200, 80],
-        }
+        },
+        "aether_warden": {
+            "name": "Aether Warden",
+            "hp": 48,
+            "attack": 8,
+            "defense": 1,
+            "speed": 7,
+            "tier": 3,
+            "color": [230, 80, 220],
+            "ranged_range": 6,
+            "ranged_attack": 7,
+            "status_on_hit": "poison",
+            "boss": True,
+        },
     }
 
 
@@ -120,6 +136,20 @@ def load_item_templates() -> dict:
             "heal": 15,
             "cures_status": "poison",
             "color": [220, 80, 80],
+        },
+        "greater_health_potion": {
+            "name": "Greater Health Potion",
+            "kind": "potion",
+            "heal": 30,
+            "cures_status": "poison",
+            "color": [240, 140, 60],
+        },
+        "regeneration_potion": {
+            "name": "Regeneration Potion",
+            "kind": "potion",
+            "heal": 0,
+            "grants_status": "regeneration",
+            "color": [90, 220, 230],
         },
         "short_bow": {
             "name": "Short Bow",
@@ -143,7 +173,14 @@ def load_status_templates() -> dict:
     templates = _load_data("status_effects.json")
     if templates is not None:
         return templates
-    return {"poison": {"name": "Poison", "damage_per_turn": 1, "duration": 3}}
+    return {
+        "poison": {"name": "Poison", "damage_per_turn": 1, "duration": 3},
+        "regeneration": {
+            "name": "Regeneration",
+            "healing_per_turn": 2,
+            "duration": 5,
+        },
+    }
 
 
 def status_template(key: str | None) -> StatusEffect | None:
@@ -179,7 +216,7 @@ class Game:
         self.turn_count = 0
         self.log: list[str] = [
             "You descend into Aetherfall.",
-            "Move with arrows/WASD. F shoots your bow; Q drinks a potion.",
+            "Move with arrows/WASD. F shoots; Tab targets; Q heals; E regenerates.",
             "Archers aim for a turn before firing — break their line of sight!",
         ]
         self.grid: list[list[int]] = []
@@ -191,6 +228,9 @@ class Game:
         self.explored: set[tuple[int, int]] = set()
         self._floor_cleared_announced = False
         self._death_announced = False
+        self.targeting_mode = False
+        self.selected_target: Fighter | None = None
+        self._boss_reward_claimed = False
         self.sounds: SoundBank | None = None
         self._generate_level()
 
@@ -224,6 +264,7 @@ class Game:
             "log": list(self.log[-50:]),
             "floor_cleared_announced": self._floor_cleared_announced,
             "death_announced": self._death_announced,
+            "boss_reward_claimed": self._boss_reward_claimed,
         }
 
     @classmethod
@@ -330,11 +371,19 @@ class Game:
         ):
             raise SaveError("Save field 'log' must be a list of messages.")
         game.log = list(log) or ["You descend into Aetherfall."]
-        for flag in ("floor_cleared_announced", "death_announced"):
+        for flag in (
+            "floor_cleared_announced",
+            "death_announced",
+            "boss_reward_claimed",
+        ):
             if not isinstance(data.get(flag, False), bool):
                 raise SaveError(f"Save field '{flag}' must be true or false.")
         game._floor_cleared_announced = data.get("floor_cleared_announced", False)
         game._death_announced = data.get("death_announced", False)
+        game._boss_reward_claimed = data.get("boss_reward_claimed", False)
+        # Targeting is transient UI state, never part of a save.
+        game.targeting_mode = False
+        game.selected_target = None
         game.sounds = None
         game.visible = set()
         game._update_fov()  # also folds visible tiles into explored
@@ -386,6 +435,8 @@ class Game:
         self.items = self._spawn_items()
         self.explored = set()
         self._floor_cleared_announced = False
+        self._boss_reward_claimed = False
+        self.cancel_targeting(log=False)
         self._update_fov()
 
     def descend(self) -> None:
@@ -395,6 +446,15 @@ class Game:
         if self.player.position != self.stairs:
             self.log.append("There are no stairs here. Find the '>' to descend.")
             return
+        self._check_boss_defeat()
+        boss = self.living_boss()
+        if boss is not None:
+            self.log.append(
+                f"{boss.name}'s ward seals the stairs. "
+                "Defeat the boss first!"
+            )
+            self._play("boss")
+            return
         # Descending takes a turn, so poison ticks before the hero leaves
         # this floor. Enemies on the new floor do not get a free turn.
         self.turn_count += 1
@@ -402,6 +462,7 @@ class Game:
         if not self.player.is_alive:
             self._announce_death()
             return
+        self.cancel_targeting(log=False)
         self.level += 1
         healed = min(5, self.player.max_hp - self.player.hp)
         self.player.hp += healed
@@ -410,6 +471,13 @@ class Game:
         if healed:
             message += f" (+{healed} HP)"
         self.log.append(message)
+        boss = self.living_boss()
+        if boss is not None:
+            self.log.append(
+                f"Warning: {boss.name} guards the stairs on this level. "
+                "The stairs stay sealed until the boss falls."
+            )
+            self._play("boss")
         self._play("descend")
 
     def _free_tile(self, room, occupied: set[tuple[int, int]]):
@@ -446,6 +514,7 @@ class Game:
                 key
                 for key in sorted(templates)
                 if templates[key].get("tier", 1) <= max_tier
+                and not templates[key].get("boss", False)
             ]
             count = 2 if self.level >= 3 and index % 2 == 0 else 1
             for _slot in range(count):
@@ -479,7 +548,113 @@ class Game:
                         ),
                     )
                 )
+        if self.level % 5 == 0:
+            boss = self._spawn_boss(templates, occupied)
+            if boss is not None:
+                enemies.append(boss)
         return enemies
+
+    def _spawn_boss(
+        self,
+        templates: dict,
+        occupied: set[tuple[int, int]],
+    ) -> Fighter | None:
+        """Place the fifth-level boss near the stairs, deterministically.
+
+        The boss is excluded from the normal spawn pool. It prefers the
+        nearest free floor tile to the stairs inside the stairs room,
+        then the nearest free floor tile anywhere, with position as the
+        tie-breaker. Scaling is gentler than normal enemies so the fight
+        is a milestone rather than a stat wall.
+        """
+        boss_keys = [
+            key for key in sorted(templates) if templates[key].get("boss", False)
+        ]
+        if not boss_keys:
+            return None
+        key = boss_keys[0]
+        template = templates[key]
+        last = self.rooms[-1]
+        room_tiles = [
+            (x, y)
+            for y in range(last.y, last.y + last.height)
+            for x in range(last.x, last.x + last.width)
+        ]
+        all_tiles = [
+            (x, y)
+            for y, row in enumerate(self.grid)
+            for x, tile in enumerate(row)
+            if tile == FLOOR
+        ]
+        candidates = sorted(
+            room_tiles,
+            key=lambda position: (distance(position, self.stairs), position),
+        ) + sorted(
+            all_tiles,
+            key=lambda position: (distance(position, self.stairs), position),
+        )
+        position = next(
+            (
+                candidate
+                for candidate in candidates
+                if candidate not in occupied
+                and is_walkable(self.grid, candidate[0], candidate[1])
+            ),
+            None,
+        )
+        if position is None:
+            return None
+        occupied.add(position)
+        boss_number = self.level // 5
+        hp = template["hp"] + (boss_number - 1) * 8
+        attack_bonus = boss_number - 1
+        ranged_attack = template.get("ranged_attack")
+        return Fighter(
+            name=template["name"],
+            hp=hp,
+            max_hp=hp,
+            attack=template["attack"] + attack_bonus,
+            defense=template["defense"],
+            speed=template["speed"],
+            position=position,
+            color=tuple(template["color"]),
+            key=key,
+            ranged_range=template.get("ranged_range", 0),
+            ranged_attack=(
+                None if ranged_attack is None else ranged_attack + attack_bonus
+            ),
+            inflicts_status=status_template(template.get("status_on_hit")),
+            is_boss=True,
+        )
+
+    def boss_enemy(self) -> Fighter | None:
+        """The boss on this floor, living or defeated, if any."""
+        return next((enemy for enemy in self.enemies if enemy.is_boss), None)
+
+    def living_boss(self) -> Fighter | None:
+        boss = self.boss_enemy()
+        return boss if boss is not None and boss.is_alive else None
+
+    def _check_boss_defeat(self) -> None:
+        """Grant the one-time boss reward when the boss first falls."""
+        boss = self.boss_enemy()
+        if boss is None or boss.is_alive or self._boss_reward_claimed:
+            return
+        self._boss_reward_claimed = True
+        boss.aiming = False
+        self.inventory["greater_health_potion"] = (
+            self.inventory.get("greater_health_potion", 0) + 1
+        )
+        self.inventory["arrows"] = self.inventory.get("arrows", 0) + 6
+        self.inventory["regeneration_potion"] = (
+            self.inventory.get("regeneration_potion", 0) + 1
+        )
+        self.log.append(
+            f"{boss.name} falls! The stair ward breaks. "
+            "You claim a Greater Health Potion, a Regeneration Potion, "
+            "and 6 arrows."
+        )
+        self._play("pickup")
 
     def _spawn_items(self) -> list[Item]:
         templates = load_item_templates()
@@ -497,6 +672,10 @@ class Game:
         rooms = list(self.rooms[1:])  # copy: never shuffle the real rooms
         rng.shuffle(rooms)
         plan = [rng.choice(pool) for _ in range(min(3, len(rooms)))]
+        # From level 2, one potion slot is always regeneration so the
+        # status is reliably obtainable without replacing healing potions.
+        if self.level >= 2 and plan and "regeneration_potion" in templates:
+            plan[-1] = "regeneration_potion"
         if "arrows" in templates:
             plan.extend(["arrows"] * min(2, max(0, len(rooms) - len(plan))))
         for room, key in zip(rooms, plan):
@@ -512,11 +691,21 @@ class Game:
     # -- player actions --------------------------------------------------
 
     def potion_count(self) -> int:
+        """Healing potions only; regeneration potions are counted apart."""
         templates = load_item_templates()
         return sum(
             count
             for key, count in self.inventory.items()
             if templates.get(key, {}).get("kind") == "potion"
+            and templates.get(key, {}).get("heal", 0) > 0
+        )
+
+    def regeneration_potion_count(self) -> int:
+        templates = load_item_templates()
+        return sum(
+            count
+            for key, count in self.inventory.items()
+            if templates.get(key, {}).get("grants_status") == "regeneration"
         )
 
     def arrow_count(self) -> int:
@@ -543,36 +732,63 @@ class Game:
         carried = [
             key
             for key, count in self.inventory.items()
-            if count > 0 and templates.get(key, {}).get("kind") == "potion"
+            if count > 0
+            and templates.get(key, {}).get("kind") == "potion"
+            and templates.get(key, {}).get("heal", 0) > 0
         ]
         if not carried:
-            self.log.append("You have no potions left.")
+            self.log.append("You have no healing potions left.")
             return
         key = min(carried, key=lambda k: templates[k].get("heal", 0))
+        self.cancel_targeting(log=False)
         self.inventory[key] -= 1
         item = item_from_template(key, templates[key], self.player.position)
         self.log.append(use_item(self.player, item))
         self._play("potion")
         self._finish_player_turn()
 
-    def shoot(self) -> None:
-        """Fire the bow at the nearest visible enemy in range; costs a turn.
+    def use_regeneration_potion(self) -> None:
+        """Drink a regeneration potion (E); costs a turn.
 
-        Auto-targeting keeps the controls to one key (F): the nearest
-        living enemy the hero can see, within the bow's range, at least
-        two tiles away, with a clear line of sight. A failed shot (no
-        bow, no arrows, no legal target) spends no turn and no arrow.
-        Arrows are poison-tipped, so a surviving target is poisoned.
+        Kept separate from Q so a player never spends a regeneration
+        potion when they meant to heal/cure poison, or vice versa.
         """
         if not self.player.is_alive:
             return
+        templates = load_item_templates()
+        carried = [
+            key
+            for key, count in self.inventory.items()
+            if count > 0
+            and templates.get(key, {}).get("grants_status") == "regeneration"
+        ]
+        if not carried:
+            self.log.append("You have no regeneration potions left.")
+            return
+        key = min(carried)
+        self.cancel_targeting(log=False)
+        self.inventory[key] -= 1
+        item = item_from_template(key, templates[key], self.player.position)
+        self.log.append(
+            use_item(
+                self.player,
+                item,
+                granted_status=status_template(item.grants_status),
+            )
+        )
+        self._play("regen")
+        self._finish_player_turn()
+
+    def bow_targets(self) -> list[Fighter]:
+        """Legal bow targets in deterministic suggested order.
+
+        Aiming enemies come first (they are about to fire), then nearest,
+        then lowest HP, then position/name/key so equal choices never
+        depend on spawn or dictionary order.
+        """
         bow = self.bow()
-        if bow is None:
-            self.log.append("You have no bow.")
-            return
-        if self.arrow_count() <= 0:
-            self.log.append("You are out of arrows!")
-            return
+        if bow is None or not self.player.is_alive:
+            return []
         targets = [
             enemy
             for enemy in self.enemies
@@ -582,19 +798,103 @@ class Game:
                 self.grid, self.player.position, enemy.position, bow.range
             )
         ]
-        if not targets:
-            self.log.append("No enemy in bow range with a clear shot.")
-            return
-        # An enemy that is aiming at the hero is the urgent target.
-        target = min(
+        return sorted(
             targets,
             key=lambda enemy: (
                 not enemy.aiming,
                 distance(self.player.position, enemy.position),
                 enemy.hp,
                 enemy.position,
+                enemy.name,
+                enemy.key,
             ),
         )
+
+    def cancel_targeting(self, *, log: bool = True) -> bool:
+        """Leave targeting mode without spending a turn or arrow."""
+        if not self.targeting_mode and self.selected_target is None:
+            return False
+        self.targeting_mode = False
+        self.selected_target = None
+        if log:
+            self.log.append("Targeting cancelled.")
+        return True
+
+    def cycle_target(self) -> Fighter | None:
+        """Enter targeting mode or cycle to the next legal bow target.
+
+        Entering and cycling are free actions. The first suggested target
+        is an aiming enemy when one exists; otherwise the nearest legal
+        target. If the previous selection died, moved, or lost line of
+        sight, cycling restarts from the first currently legal target.
+        """
+        if not self.player.is_alive:
+            return None
+        if self.bow() is None:
+            self.cancel_targeting(log=False)
+            self.log.append("You have no bow.")
+            return None
+        if self.arrow_count() <= 0:
+            self.cancel_targeting(log=False)
+            self.log.append("You are out of arrows!")
+            return None
+        targets = self.bow_targets()
+        if not targets:
+            self.cancel_targeting(log=False)
+            self.log.append("No enemy in bow range with a clear shot.")
+            return None
+        if self.targeting_mode and self.selected_target in targets:
+            index = targets.index(self.selected_target)
+            selected = targets[(index + 1) % len(targets)]
+        else:
+            selected = targets[0]
+        self.targeting_mode = True
+        self.selected_target = selected
+        shot_range = distance(self.player.position, selected.position)
+        self.log.append(
+            f"Targeting {selected.name} ({shot_range:.1f} tiles, "
+            f"HP {selected.hp}/{selected.max_hp}). "
+            "Tab cycles, F shoots, Esc cancels."
+        )
+        self._play("target")
+        return selected
+
+    def shoot(self) -> None:
+        """Fire the bow; costs one arrow and one turn only on a legal shot.
+
+        Plain F is the quick shot at the first suggested target. In
+        targeting mode F confirms the selected target instead. A failed
+        shot (no bow, no arrows, no legal target, or a selected target
+        that died/moved/lost line of sight) spends no turn and no arrow.
+        Arrows are poison-tipped, so a surviving target is poisoned.
+        """
+        if not self.player.is_alive:
+            return
+        bow = self.bow()
+        if bow is None:
+            self.cancel_targeting(log=False)
+            self.log.append("You have no bow.")
+            return
+        if self.arrow_count() <= 0:
+            self.cancel_targeting(log=False)
+            self.log.append("You are out of arrows!")
+            return
+        targets = self.bow_targets()
+        if self.targeting_mode:
+            target = self.selected_target
+            if target is None or target not in targets:
+                self.cancel_targeting(log=False)
+                self.log.append(
+                    "Your selected target is no longer a legal shot. "
+                    "Press Tab to target again."
+                )
+                return
+        elif targets:
+            target = targets[0]
+        else:
+            self.log.append("No enemy in bow range with a clear shot.")
+            return
+        self.cancel_targeting(log=False)
         self.inventory["arrows"] -= 1
         self.log.append(
             resolve_attack(
@@ -606,12 +906,14 @@ class Game:
             )
         )
         self._play("enemy_death" if not target.is_alive else "shoot")
+        self._check_boss_defeat()
         self._finish_player_turn()
 
     def wait(self) -> None:
         """Wait one turn (Space) — useful to let poison work or lure foes."""
         if not self.player.is_alive:
             return
+        self.cancel_targeting(log=False)
         self.log.append("You wait.")
         self._finish_player_turn()
 
@@ -628,9 +930,12 @@ class Game:
         target = (self.player.position[0] + dx, self.player.position[1] + dy)
         enemy = self.enemy_at(target)
         if enemy is not None:
+            self.cancel_targeting(log=False)
             self.log.append(resolve_attack(self.player, enemy))
             self._play("enemy_death" if not enemy.is_alive else "hit")
+            self._check_boss_defeat()
         elif is_walkable(self.grid, target[0], target[1]):
+            self.cancel_targeting(log=False)
             self.player.position = target
             if target == self.stairs:
                 self.log.append("Stairs lead down. Press > to descend.")
@@ -729,6 +1034,7 @@ class Game:
             elif len(path) == 2:
                 self.log.append(resolve_attack(enemy, self.player))
                 self._play("player_hurt")
+        self._check_boss_defeat()
         self._announce_death()
         if (
             self.player.is_alive
@@ -786,6 +1092,48 @@ def draw(screen: pygame.Surface, game: Game, font: pygame.font.Font) -> None:
     for enemy in game.enemies:
         if enemy.is_alive and enemy.position in game.visible:
             _draw_fighter(screen, enemy)
+    target = game.selected_target
+    if (
+        game.targeting_mode
+        and target is not None
+        and target.is_alive
+        and target.position in game.visible
+    ):
+        center = (
+            target.position[0] * TILE_SIZE + TILE_SIZE // 2,
+            target.position[1] * TILE_SIZE + TILE_SIZE // 2,
+        )
+        # Crosshair plus text label: selection is never color alone.
+        pygame.draw.circle(screen, COLOR_TARGET, center, TILE_SIZE // 2, 2)
+        pygame.draw.line(
+            screen, COLOR_TARGET, (center[0] - 14, center[1]), (center[0] - 6, center[1]), 2
+        )
+        pygame.draw.line(
+            screen, COLOR_TARGET, (center[0] + 6, center[1]), (center[0] + 14, center[1]), 2
+        )
+        pygame.draw.line(
+            screen, COLOR_TARGET, (center[0], center[1] - 14), (center[0], center[1] - 6), 2
+        )
+        pygame.draw.line(
+            screen, COLOR_TARGET, (center[0], center[1] + 6), (center[0], center[1] + 14), 2
+        )
+        label = font.render("TARGET", True, COLOR_TARGET)
+        screen.blit(
+            label,
+            (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
+        )
+    boss = game.living_boss()
+    if boss is not None and boss.position in game.visible:
+        center = (
+            boss.position[0] * TILE_SIZE + TILE_SIZE // 2,
+            boss.position[1] * TILE_SIZE + TILE_SIZE // 2,
+        )
+        pygame.draw.circle(screen, COLOR_BOSS, center, TILE_SIZE // 2, 3)
+        label = font.render("BOSS", True, COLOR_BOSS)
+        screen.blit(
+            label,
+            (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
+        )
     if game.player.is_alive:
         _draw_fighter(screen, game.player)
 
@@ -794,25 +1142,51 @@ def draw(screen: pygame.Surface, game: Game, font: pygame.font.Font) -> None:
         screen, COLOR_HUD, (0, hud_top, GRID_WIDTH * TILE_SIZE, HUD_HEIGHT)
     )
     poison = get_status(game.player, "poison")
-    poison_text = (
-        f"   POISONED ({poison.turns_remaining} turns, Q cures)"
-        if poison is not None
-        else ""
+    regeneration = get_status(game.player, "regeneration")
+    status_effects = []
+    if poison is not None:
+        status_effects.append(
+            f"POISONED ({poison.turns_remaining} turns, Q cures)"
+        )
+    if regeneration is not None:
+        status_effects.append(
+            f"REGENERATING (+{regeneration.healing_per_turn} HP/turn, "
+            f"{regeneration.turns_remaining} turns)"
+        )
+    effects_text = (
+        "   ".join(status_effects) if status_effects else "No status effects"
     )
     status = (
-        f"Level {game.level}   Hero HP {game.player.hp}/{game.player.max_hp}"
-        f"{poison_text}   Enemies left: {sum(e.is_alive for e in game.enemies)}   "
-        f"Potions: {game.potion_count()}   Arrows: {game.arrow_count()}"
+        f"Level {game.level}   Hero HP {game.player.hp}/{game.player.max_hp}   "
+        f"Enemies left: {sum(e.is_alive for e in game.enemies)}   "
+        f"Healing potions: {game.potion_count()}   "
+        f"Regen potions: {game.regeneration_potion_count()}   "
+        f"Arrows: {game.arrow_count()}"
     )
     controls = (
-        "Arrows/WASD move/bump-attack   F shoot bow   Q drink potion   "
+        "Arrows/WASD move   Tab target   F shoot   Esc cancel   Q heal   E regen   "
         "Space wait   > descend   F5 save   F9 load   R restart"
     )
+    if game.targeting_mode and target is not None and target.is_alive:
+        shot_range = distance(game.player.position, target.position)
+        target_text = (
+            f"TARGET: {target.name} — {shot_range:.1f} tiles, "
+            f"HP {target.hp}/{target.max_hp}   Tab cycle   F shoot   Esc cancel"
+        )
+    elif boss is not None:
+        target_text = (
+            f"BOSS: {boss.name} — HP {boss.hp}/{boss.max_hp}. "
+            "Stairs sealed until the boss falls."
+        )
+    else:
+        target_text = "Tab: choose a bow target   F: quick shot"
     screen.blit(font.render(status, True, COLOR_TEXT), (8, hud_top + 6))
-    screen.blit(font.render(controls, True, COLOR_TEXT), (8, hud_top + 26))
+    screen.blit(font.render(effects_text, True, COLOR_TEXT), (8, hud_top + 26))
+    screen.blit(font.render(controls, True, COLOR_TEXT), (8, hud_top + 46))
+    screen.blit(font.render(target_text, True, COLOR_TARGET), (8, hud_top + 66))
     for index, message in enumerate(game.log[-2:]):
         screen.blit(
-            font.render(message, True, COLOR_TEXT), (8, hud_top + 50 + index * 20)
+            font.render(message, True, COLOR_TEXT), (8, hud_top + 90 + index * 20)
         )
     pygame.display.flip()
 
@@ -826,6 +1200,25 @@ def _draw_fighter(screen: pygame.Surface, fighter: Fighter) -> None:
     if get_status(fighter, "poison") is not None:
         # Green ring: poisoned. The HUD/log also name it in text.
         pygame.draw.circle(screen, COLOR_POISON, center, TILE_SIZE // 2 - 1, 2)
+    if get_status(fighter, "regeneration") is not None:
+        # Cyan inner ring plus a plus marker: regenerating.
+        pygame.draw.circle(
+            screen, COLOR_REGENERATION, center, TILE_SIZE // 2 - 4, 2
+        )
+        pygame.draw.line(
+            screen,
+            COLOR_REGENERATION,
+            (center[0] - 4, center[1]),
+            (center[0] + 4, center[1]),
+            2,
+        )
+        pygame.draw.line(
+            screen,
+            COLOR_REGENERATION,
+            (center[0], center[1] - 4),
+            (center[0], center[1] + 4),
+            2,
+        )
 
 
 def main() -> None:
@@ -846,8 +1239,14 @@ def main() -> None:
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN:
-                if event.key in (pygame.K_q, pygame.K_h):
+                if event.key == pygame.K_TAB:
+                    game.cycle_target()
+                elif event.key == pygame.K_ESCAPE:
+                    game.cancel_targeting()
+                elif event.key in (pygame.K_q, pygame.K_h):
                     game.use_potion()
+                elif event.key == pygame.K_e:
+                    game.use_regeneration_potion()
                 elif event.key == pygame.K_f:
                     game.shoot()
                 elif event.key == pygame.K_SPACE:

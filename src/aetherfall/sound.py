@@ -21,6 +21,9 @@ SOUND_NAMES = (
     "descend",
     "shoot",
     "aim",
+    "target",
+    "regen",
+    "boss",
 )
 
 
