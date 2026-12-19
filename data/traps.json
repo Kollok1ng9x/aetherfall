@@ -1,0 +1,24 @@
+{
+  "spike_trap": {
+    "name": "Spike Trap",
+    "damage": 6,
+    "glyph": "^",
+    "color": [
+      225,
+      225,
+      235
+    ],
+    "description": "Hidden spikes deal flat damage when stepped on."
+  },
+  "snare_trap": {
+    "name": "Snare Trap",
+    "status_on_hit": "stun",
+    "glyph": "o",
+    "color": [
+      250,
+      230,
+      90
+    ],
+    "description": "A hidden snare stuns the hero when stepped on."
+  }
+}
