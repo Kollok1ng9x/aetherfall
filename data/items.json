@@ -135,5 +135,15 @@
       170,
       90
     ]
+  },
+  "blink_scroll": {
+    "name": "Blink Scroll",
+    "kind": "scroll",
+    "effect": "blink",
+    "color": [
+      170,
+      120,
+      255
+    ]
   }
 }

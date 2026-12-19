@@ -1,0 +1,12 @@
+{
+  "elite": {
+    "name_prefix": "Elite",
+    "min_level": 3,
+    "chance": 0.12,
+    "hp_multiplier": 2.0,
+    "attack_bonus": 2,
+    "ranged_attack_bonus": 2,
+    "drop_item": "health_potion",
+    "marker": "star"
+  }
+}
