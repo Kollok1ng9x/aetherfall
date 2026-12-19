@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.5.0). Descend floor by floor, fight what
+> Status: early development (v0.6.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -57,6 +57,23 @@ engine code.
   and arrows
 - Save/load a run with **F5**/**F9** (versioned JSON at
   `~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`)
+- **Remappable controls:** override any action in
+  `~/.aetherfall/keybindings.json` (or `$AETHERFALL_KEYBINDINGS`),
+  e.g. `{"shoot": "j", "heal": ["u", "h"]}`. Unknown actions/keys
+  and duplicates are reported in the log and ignored — defaults stay
+  in place, so a bad config can never leave you unbound. The HUD
+  always shows the active bindings
+- **Difficulty settings:** pick Story, Normal, or Hard at run start
+  (keys **1/2/3**; Enter/Esc starts Normal). Difficulty scales enemy
+  growth, extra spawns, healing-potion availability, descend healing,
+  and boss growth through one documented table
+  (`src/aetherfall/core/difficulty.py`); Normal is exactly the classic
+  balance. The HUD shows the difficulty and saves preserve it
+- **Minimap:** the HUD corner maps explored tiles (visible ones
+  brighter), your position, the stairs once explored, and the boss
+  (exact tile while visible, otherwise the explored boss room). It
+  never reveals unexplored areas, enemies, or items, and works in
+  both renderer modes
 - A* pathfinding for enemy movement, with an aggro range so the whole
   floor does not converge on you at once
 - Turn-based bump combat with attack/defense resolution
@@ -92,7 +109,15 @@ aetherfall
 | > or Enter | Descend the stairs (stand on `>` first) |
 | F5 / F9 | Save / load your run |
 | R | Start a new run |
+| 1 / 2 / 3 | Choose Story / Normal / Hard at run start |
 | Close window | Quit |
+
+Every key above can be remapped in `~/.aetherfall/keybindings.json`
+(actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
+`heal`, `regen`, `wait`, `descend`, `cancel`, `save`, `load`,
+`restart`; values are key names like `"j"`, `"tab"`, `"space"`,
+`"f5"`, or a list of them). The difficulty menu keys (1/2/3,
+Enter/Esc for Normal) are fixed so a remap can never lock run start.
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions and armor start appearing too.
@@ -110,7 +135,8 @@ docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
 src/aetherfall/main.py     pygame front end: game loop, input, HUD
-src/aetherfall/sprites.py  Code-drawn sprite tiles + shapes fallback
+src/aetherfall/keybindings.py  Remappable controls + JSON config
+src/aetherfall/sprites.py  Code-drawn sprite tiles, minimap, shapes fallback
 src/aetherfall/sound.py    Sound playback (silent if no audio device)
 src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   map_gen.py               Seeded dungeon generation
@@ -121,6 +147,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   status.py                Status effects (ticks, refresh, cure, stun)
   items.py                 Item effects
   savegame.py              Versioned JSON save format and validation
+  difficulty.py            Story/Normal/Hard scaling table
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -140,8 +167,10 @@ ruff check src tests tools
 - [x] A boss guarding the stairs every fifth level (0.4.0)
 - [x] Equipment: data-driven armor (0.5.0); weapons still open
 - [x] Sprite tiles instead of colored shapes (0.5.0, shapes fallback kept)
-- [ ] Remappable controls and difficulty settings
-- [ ] Minimap of explored tiles
+- [x] Remappable controls and difficulty settings (0.6.0)
+- [x] Minimap of explored tiles (0.6.0)
+- [ ] Data-driven weapons: melee weapon equipment
+- [ ] Enemy variety: a ranged/status enemy from data alone
 
 ## Contributing
 

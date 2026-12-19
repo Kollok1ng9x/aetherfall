@@ -24,8 +24,9 @@ pip install -e ".[dev]"
   optional `ranged_range`/`ranged_attack`, `status_on_hit`, and `boss`
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   which also covers items (including armor and stun bombs), status
-  effects (including stun), targeting, boss floors, sprite tiles, turn
-  flow, and the save format.
+  effects (including stun), targeting, boss floors, sprite tiles,
+  remappable controls, difficulty scaling, the minimap, turn flow,
+  and the save format.
 - **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
   before opening a pull request, and add tests for new core behavior.
 - **Small, focused pull requests** are easier to review than large ones.

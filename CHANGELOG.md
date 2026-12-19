@@ -6,6 +6,41 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+### Added
+
+- Remappable controls (#10): a defaults table for every action
+  (move/target/shoot/stun/heal/regen/wait/descend/cancel/save/load/
+  restart) in `src/aetherfall/keybindings.py`, overridable via JSON
+  at `~/.aetherfall/keybindings.json` (or `$AETHERFALL_KEYBINDINGS`).
+  Unknown actions/keys and duplicate assignments are reported in the
+  log and ignored with defaults kept, so a bad config never crashes
+  or unbinds an action. HUD, onboarding, targeting, and stun text
+  show the active bindings; defaults reproduce the classic controls
+  exactly.
+- Difficulty settings (#11): Story/Normal/Hard chosen at run start
+  (1/2/3, Enter/Esc for Normal; restart reopens the menu), shown in
+  the HUD and preserved by save/load (older saves default to Normal).
+  One documented scaling table in `core/difficulty.py` adjusts enemy
+  HP/attack growth, extra-spawn threshold, healing-potion
+  availability, descend healing, and boss growth. Normal is
+  test-locked to the previous balance; combat/status/armor/boss-ward
+  rules are identical on every difficulty.
+- Minimap of explored tiles (#12): HUD-corner map of explored
+  geometry (visible tiles brighter), hero marker, stairs marker once
+  explored, and a boss marker (exact tile only while the boss is
+  visible; otherwise the explored boss room at the stairs). Unexplored
+  areas, enemies, and items are never revealed. Renders in both
+  sprite and shapes modes without covering the log.
+
+### Changed
+
+- Save format remains version 1 with an additive optional
+  `difficulty` field, so 0.5.0 saves still load (as Normal).
+- HUD is taller to fit the minimap panel beside the log.
+
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
