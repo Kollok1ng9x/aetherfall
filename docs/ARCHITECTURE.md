@@ -7,7 +7,7 @@ and which rules to preserve. For setup and pull-request basics, start with
 ## The one big rule: headless core, pygame front end
 
 ```text
-data/*.json                 content: enemies, items, status effects
+data/*.json                 content: enemies, items, status effects, traps
 src/aetherfall/core/        simulation rules — never imports pygame
 src/aetherfall/main.py      Game state, turn flow, input, HUD
 src/aetherfall/keybindings.py  remappable controls + JSON config
@@ -23,7 +23,9 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
 
 ## How a turn flows
 
-1. The player acts: move/bump-attack, shoot (`F`), throw a stun bomb
+1. The player acts: move/bump-attack (stepping on a trap springs it
+   immediately; a lethal trap ends the run before enemies act),
+   shoot (`F`), throw a stun bomb
    (`G`), drink a healing potion (`Q`), drink a regeneration potion
    (`E`), wait (Space), or descend (`>`). Entering/cycling/cancelling
    targeting (`Tab`/`Esc`) is free. Illegal actions (wall bump,
@@ -123,6 +125,10 @@ from hidden randomness in a fight.
 - **Status:** add an entry to `data/status_effects.json`, then reference
   its key from an enemy or item. Damage/healing/stun statuses are
   data-driven; new *kinds* of effect need core code plus tests.
+- **Trap:** add an entry to `data/traps.json` (`name`, `glyph`,
+  `color`, plus `damage` and/or `status_on_hit`). Placement, reveal,
+  and trigger rules live in `core/traps.py` and `Game._trigger_trap`;
+  a trap with a new *kind* of effect needs core code plus tests.
 - **Sprite:** add a `_draw_<key>_sprite` function in
   `src/aetherfall/sprites.py` and register it in `_FIGHTER_SPRITES`
   (enemies) — items dispatch by `kind`. Sprites are original pygame
@@ -157,8 +163,8 @@ canonical action order; unknown actions/keys and duplicates against
 the current table are reported and ignored with defaults kept, so
 the result is always complete and duplicate-free. Note the ordering
 consequence: to reuse a key, free it with an earlier action's
-override first. The difficulty menu keys (1/2/3, Enter/Esc) are
-fixed and take precedence while the menu is open.
+override first. The difficulty menu keys (1/2/3, Enter/Esc, S for
+seed entry) are fixed and take precedence while the menu is open.
 
 ## Difficulty (`core/difficulty.py`)
 
@@ -168,10 +174,58 @@ descend healing, boss HP/attack growth — through one frozen
 dataclass table. Normal's numbers are test-locked to the pre-0.6.0
 balance. Selection happens at run start (`Game.choosing_difficulty`,
 keys 1/2/3 in `handle_key`, overlay in `main.draw`); restart reopens
-the menu, and `choose_difficulty` refuses mid-run changes. The
+the menu, and `choose_difficulty` refuses mid-run changes. The menu
+also shows the run seed (S enters a new one) and the best record per
+difficulty. The
 chosen difficulty is saved (additive field; old saves load as
 Normal) and shown in the HUD. Rules (combat, statuses, armor, boss
 ward) never vary by difficulty.
+
+## Traps (`core/traps.py`, `data/traps.json`)
+
+Spike traps deal flat damage (armor does not reduce it); snare traps
+inflict stun through the normal status rules, including stun
+immunity. Placement is deterministic per floor seed with its own RNG
+stream (level seed + 3, after enemies +1 and items +2), so traps
+never change a seed's layout or spawns. Candidates are floor tiles in
+rooms beyond the hero's spawn room, avoiding the stairs, enemy/item
+spawns, and adjacency to other traps; count is 2 on level 1, +1 every
+two levels, capped at 6, cycling through the data file so both kinds
+appear. A trap is hidden until the hero steps on it or spots it from
+an adjacent *visible* tile (never through a wall corner); once
+revealed it stays revealed on the board (dimmed from memory) and on
+the minimap once explored. Revealed traps still spring if stepped
+on — walking around is the counterplay. Each trap triggers exactly
+once, hero only; a spent trap is safe and drawn flattened/gray.
+Hidden traps draw nothing anywhere, so rendering never leaks them.
+
+## Best-run records (`core/records.py`)
+
+One record per difficulty (deepest level, then most kills; turns and
+seed stored for display/reproduction) in `~/.aetherfall/records.json`
+or `$AETHERFALL_RECORDS`, as versioned JSON. `Game` only touches the
+file when the front end passes `records_path` (direct construction
+in tests/tools disables persistence); death offers the run via
+`update_record`, which writes atomically only when the record is
+beaten. Loading never raises: missing/corrupt files yield no records
+and individually invalid entries are skipped, so a bad file is
+replaced by the next beaten record. The difficulty menu shows each
+best (`Game.difficulty_menu_lines`) and the death summary appends the
+new-best note, which is also saved (`new_record_note`) so a loaded
+dead run keeps its summary.
+
+## Seeded runs (`core/seeds.py`)
+
+A seed is a whole number from 0 to 2**31 - 1. Players enter one with
+`--seed` (parsed as text in `main.parse_cli_args`, so invalid input
+gets a readable message plus a random seed instead of an argparse
+exit) or with **S** on the difficulty menu (`Game.enter_seed`;
+digits/Backspace/Enter/Esc in `handle_key`, menu keys take
+precedence over bindings). Launching or restarting without a seed
+rolls a random one. The active seed is shown on the menu, in the
+opening log, in the HUD, and in the death summary; the same seed and
+difficulty reproduce floor 1's layout, spawns, and traps exactly
+because every floor derives from the run seed.
 
 ## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
 
@@ -180,9 +234,11 @@ renders. Explored tiles draw dimmed, visible tiles brighter,
 unexplored tiles stay panel-dark. Stairs mark once explored. The
 boss marks its exact tile only while currently visible; otherwise,
 if the stairs are explored, the marker sits on the stairs (the boss
-room) so the map never tracks the boss through walls. Enemies and
-items are never marked. The panel anchors to the HUD top-right
-(`minimap_rect`) clear of the log, in both renderer modes.
+room) so the map never tracks the boss through walls. Revealed traps
+mark once explored (orange X while live, gray dot once spent);
+hidden traps, enemies, and items are never marked. The panel anchors
+to the HUD top-right (`minimap_rect`) clear of the log, in both
+renderer modes.
 
 ## Boss floors
 
@@ -200,9 +256,9 @@ saved; targeting mode is transient and is not saved.
 (`~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`). The format
 stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
 aiming, statuses, stun immunity, equipped armor, and boss identity),
-floor items, inventory, explored
+floor items, traps (hidden/revealed/triggered), inventory, explored
 tiles, log, seed, level, turn count, difficulty, enemies defeated,
-equipped weapon, and boss-reward state.
+equipped weapon, boss-reward state, and the new-record note.
 Visible tiles
 are recomputed on load. Every field is validated; corrupt saves raise
 `SaveError` with a readable reason and never half-replace the current
@@ -230,11 +286,18 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   drops, never vanishes. Weapon bonus is melee-only.
 - Every defeated enemy is counted exactly once in the run summary,
   across floors and save/load.
+- Traps never sit on the hero spawn room, stairs, or enemy/item
+  spawns; hidden traps are never drawn or minimap-marked; each trap
+  triggers at most once, and only for the hero.
+- A best-run record is replaced only by a deeper run, or the same
+  depth with more kills; corrupt records never crash the game.
+- An invalid entered seed never crashes or blocks run start: it is
+  rejected with a message and a random seed is used instead.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
   death, run summary) in words, not just color.
 - Generation is deterministic per seed, so bug reports can include a seed
-  and reproduce the exact dungeon.
+  and reproduce the exact dungeon (layout, spawns, and traps).
 
 ## Testing
 
