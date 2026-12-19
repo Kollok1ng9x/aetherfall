@@ -34,6 +34,7 @@ from aetherfall.core.combat import Fighter
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR
 from aetherfall.core.status import get_status
+from aetherfall.core.traps import Trap
 
 RENDERER_SPRITES = "sprites"
 RENDERER_SHAPES = "shapes"
@@ -142,6 +143,58 @@ def draw_stairs(
             pass
     glyph = font.render(">", True, color)
     screen.blit(glyph, (left + 7, top + 3))
+
+
+def draw_trap(
+    screen: pygame.Surface,
+    trap: Trap,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+) -> None:
+    """A revealed trap: spikes or a snare loop, plus its glyph.
+
+    Only revealed traps are ever passed here (hidden traps draw
+    nothing, so the board never leaks them). A triggered trap is
+    spent: drawn flattened/dimmed so it reads as safe. The glyph is
+    drawn in both modes, so trap type never depends on color alone.
+    """
+    left, top = trap.position[0] * tile, trap.position[1] * tile
+    center = _center(trap.position, tile)
+    color = dim(trap.color, 2) if dimmed or trap.triggered else trap.color
+    if mode == RENDERER_SPRITES:
+        try:
+            if trap.damage > 0:  # spike trap: three spikes on a plate
+                plate = dim(color, 2)
+                pygame.draw.rect(screen, plate, (left + 3, top + tile - 7, tile - 6, 3))
+                height = 4 if trap.triggered else 11
+                for offset in (6, 12, 18):
+                    pygame.draw.polygon(
+                        screen,
+                        color,
+                        [
+                            (left + offset - 3, top + tile - 7),
+                            (left + offset, top + tile - 7 - height),
+                            (left + offset + 3, top + tile - 7),
+                        ],
+                    )
+            else:  # snare trap: a rope loop, slack once triggered
+                radius = 5 if trap.triggered else 8
+                pygame.draw.circle(screen, color, center, radius, 2)
+                pygame.draw.circle(screen, color, center, 2)
+                pygame.draw.line(
+                    screen, color, (center[0] + radius, center[1]),
+                    (left + tile - 3, top + 4), 2,
+                )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    glyph = font.render(trap.glyph, True, color)
+    screen.blit(
+        glyph,
+        (left + tile - glyph.get_width() - 1, top + tile - glyph.get_height()),
+    )
 
 
 # -- items ---------------------------------------------------------------
@@ -546,6 +599,8 @@ COLOR_MINIMAP_VISIBLE_WALL = (175, 168, 220)
 COLOR_MINIMAP_HERO = (255, 225, 120)
 COLOR_MINIMAP_STAIRS = (255, 255, 255)
 COLOR_MINIMAP_BOSS = (255, 90, 240)
+COLOR_MINIMAP_TRAP = (255, 150, 60)
+COLOR_MINIMAP_TRAP_SPENT = (130, 130, 140)
 
 MINIMAP_SCALE = 3
 
@@ -573,10 +628,12 @@ def draw_minimap(
     rect: tuple[int, int, int, int],
     mode: str,
 ) -> None:
-    """Explored-tile minimap: memory geometry plus hero/stairs/boss.
+    """Explored-tile minimap: memory geometry plus hero/stairs/boss/traps.
 
     Only explored tiles are drawn (visible ones brighter); unexplored
-    tiles stay panel-dark, and enemies/items are never marked. The
+    tiles stay panel-dark, and enemies/items are never marked. Only
+    revealed traps are marked (live ones as an orange X, spent ones
+    as a gray dot); hidden traps never appear. The
     caller decides marker eligibility (see ``Game.minimap_markers``);
     this function only renders what it is given, identically in sprite
     and shapes modes apart from marker shape (round vs square).
@@ -615,6 +672,20 @@ def draw_minimap(
             origin_y + position[1] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
         )
 
+    for position, triggered in markers.get("traps", []):
+        cx, cy = marker_center(position)
+        if triggered:
+            # Spent trap: a small gray dot — known, but safe now.
+            pygame.draw.circle(screen, COLOR_MINIMAP_TRAP_SPENT, (cx, cy), 1)
+        else:
+            # Live revealed trap: an orange X, distinct from the
+            # stairs cross and boss diamond by shape and color.
+            pygame.draw.line(
+                screen, COLOR_MINIMAP_TRAP, (cx - 2, cy - 2), (cx + 2, cy + 2), 2
+            )
+            pygame.draw.line(
+                screen, COLOR_MINIMAP_TRAP, (cx - 2, cy + 2), (cx + 2, cy - 2), 2
+            )
     stairs = markers.get("stairs")
     if stairs is not None:
         cx, cy = marker_center(stairs)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import random
@@ -28,6 +29,14 @@ from aetherfall.core.items import (
 from aetherfall.core.map_gen import FLOOR, generate_dungeon, is_walkable
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.ranged import can_ranged_attack, distance
+from aetherfall.core.records import (
+    BestRecord,
+    best_text,
+    default_records_path,
+    load_records,
+    new_best_note,
+    update_record,
+)
 from aetherfall.core.savegame import (
     SAVE_FORMAT,
     SAVE_VERSION,
@@ -41,7 +50,10 @@ from aetherfall.core.savegame import (
     require_floor,
     require_in_bounds,
     rooms_from_data,
+    trap_from_dict,
+    trap_to_dict,
 )
+from aetherfall.core.seeds import random_seed, resolve_seed
 from aetherfall.core.status import (
     StatusEffect,
     apply_status,
@@ -51,6 +63,7 @@ from aetherfall.core.status import (
     status_from_template,
     tick_statuses,
 )
+from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
 from aetherfall.keybindings import (
     DEFAULT_KEYBINDINGS,
     MOVE_DELTAS,
@@ -67,6 +80,7 @@ from aetherfall.sprites import (
     draw_minimap,
     draw_stairs,
     draw_tile,
+    draw_trap,
     minimap_rect,
     resolve_renderer,
 )
@@ -263,6 +277,27 @@ def load_status_templates() -> dict:
     }
 
 
+def load_trap_templates() -> dict:
+    """Load trap definitions from data/traps.json (with a fallback)."""
+    templates = _load_data("traps.json")
+    if templates is not None:
+        return templates
+    return {
+        "spike_trap": {
+            "name": "Spike Trap",
+            "damage": 6,
+            "glyph": "^",
+            "color": [225, 225, 235],
+        },
+        "snare_trap": {
+            "name": "Snare Trap",
+            "status_on_hit": "stun",
+            "glyph": "o",
+            "color": [250, 230, 90],
+        },
+    }
+
+
 def status_template(key: str | None) -> StatusEffect | None:
     """Resolve a status key from the data file to a fresh template."""
     if not key:
@@ -283,17 +318,33 @@ class Game:
         keybindings: dict[str, tuple[int, ...]] | None = None,
         *,
         choosing_difficulty: bool = False,
+        seed_message: str | None = None,
+        records_path: Path | None = None,
     ) -> None:
         self.seed = seed
+        # Readable note when an entered seed was rejected and a random
+        # one rolled instead; shown in the menu and opening log.
+        self.seed_message = seed_message
         self.difficulty = (
             difficulty if difficulty in DIFFICULTIES else DEFAULT_DIFFICULTY
         )
         self.keybindings = (
             dict(keybindings) if keybindings is not None else dict(DEFAULT_KEYBINDINGS)
         )
+        # Best-run records: the front end passes the records file so
+        # death can update it and the menu can show it. Direct
+        # construction (tests, tools) leaves it None, which disables
+        # record persistence instead of touching the player's home.
+        self.records_path = records_path
+        self.records: dict[str, BestRecord] = (
+            load_records(records_path) if records_path is not None else {}
+        )
+        self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
         self.choosing_difficulty = choosing_difficulty
+        self.entering_seed = False
+        self.seed_entry = ""
         self.level = 1
         self.player = Fighter(
             name="Hero",
@@ -317,6 +368,7 @@ class Game:
         self.rooms = []
         self.enemies: list[Fighter] = []
         self.items: list[Item] = []
+        self.traps: list[Trap] = []
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
         self.explored: set[tuple[int, int]] = set()
@@ -336,18 +388,32 @@ class Game:
         return action_keys_text(self.keybindings, action, limit=limit)
 
     def _opening_log(self) -> list[str]:
-        return [
-            f"You descend into Aetherfall. Difficulty: {self.difficulty_label}.",
+        lines = [
             (
-                f"Move with {move_keys_text(self.keybindings)}. "
-                f"{self._key_text('shoot')} shoots; {self._key_text('target')} "
-                f"targets; {self._key_text('stun')} stuns; "
-                f"{self._key_text('heal')} heals; {self._key_text('regen')} "
-                "regenerates."
+                f"You descend into Aetherfall. "
+                f"Difficulty: {self.difficulty_label}. Seed: {self.seed}."
             ),
-            "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
-            "Archers aim for a turn before firing — break their line of sight!",
         ]
+        if self.seed_message:
+            lines.append(self.seed_message)
+        lines.extend(
+            [
+                (
+                    f"Move with {move_keys_text(self.keybindings)}. "
+                    f"{self._key_text('shoot')} shoots; {self._key_text('target')} "
+                    f"targets; {self._key_text('stun')} stuns; "
+                    f"{self._key_text('heal')} heals; {self._key_text('regen')} "
+                    "regenerates."
+                ),
+                "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
+                "Archers aim for a turn before firing — break their line of sight!",
+                (
+                    "Watch for hidden traps: step next to one to spot it, "
+                    "then walk around it — stepping on it springs it."
+                ),
+            ]
+        )
+        return lines
 
     def choose_difficulty(self, difficulty: str) -> bool:
         """Pick the run difficulty from the start menu and (re)start floor 1.
@@ -360,6 +426,9 @@ class Game:
             return False
         self.difficulty = difficulty
         self.choosing_difficulty = False
+        self.entering_seed = False
+        self.seed_entry = ""
+        self._new_record_note = ""
         self.level = 1
         self.turn_count = 0
         self.enemies_defeated = 0
@@ -378,6 +447,54 @@ class Game:
         self._death_announced = False
         self._generate_level()
         return True
+
+    def enter_seed(self, text: str) -> str:
+        """Apply a seed typed on the run-start menu; returns a message.
+
+        Only valid while the menu is open. A valid seed regenerates
+        floor 1 from it (same seed + difficulty = same layout and
+        spawns); an invalid seed is rejected with a readable message
+        and a random seed is used instead. Either way the menu stays
+        open so the player still picks a difficulty.
+        """
+        if not self.choosing_difficulty:
+            return "Seeds can only be entered at run start."
+        self.seed, self.seed_message = resolve_seed(text)
+        self.entering_seed = False
+        self.seed_entry = ""
+        self.level = 1
+        self._generate_level()
+        if self.seed_message:
+            return self.seed_message
+        return f"Seed set to {self.seed}."
+
+    def difficulty_menu_lines(self) -> list[str]:
+        """Run-start menu text: difficulties, best records, and seed.
+
+        Kept as data so tests can assert records/seed wording
+        headlessly and ``draw`` only has to blit lines.
+        """
+        lines = ["Choose difficulty", f"Seed: {self.seed}"]
+        if self.seed_message:
+            lines.append(self.seed_message)
+        for index, key in enumerate(DIFFICULTY_ORDER):
+            settings = DIFFICULTIES[key]
+            marker = " (classic balance)" if key == DEFAULT_DIFFICULTY else ""
+            lines.append(
+                f"{index + 1}. {settings.label}{marker} — "
+                f"{settings.description} ({best_text(self.records, key)})"
+            )
+        if self.entering_seed:
+            lines.append(
+                f"Enter seed: {self.seed_entry}_ "
+                "(digits, Enter confirms, Esc cancels)"
+            )
+        else:
+            lines.append(
+                "Press 1, 2, or 3. Enter/Esc starts on Normal. "
+                "S enters a seed."
+            )
+        return lines
 
     # -- save / load -----------------------------------------------------
 
@@ -406,12 +523,14 @@ class Game:
             "player": fighter_to_dict(self.player),
             "enemies": [fighter_to_dict(enemy) for enemy in self.enemies],
             "items": [item_to_dict(item) for item in self.items],
+            "traps": [trap_to_dict(trap) for trap in self.traps],
             "inventory": dict(self.inventory),
             "explored": sorted(list(position) for position in self.explored),
             "log": list(self.log[-50:]),
             "floor_cleared_announced": self._floor_cleared_announced,
             "death_announced": self._death_announced,
             "boss_reward_claimed": self._boss_reward_claimed,
+            "new_record_note": self._new_record_note,
         }
 
     @classmethod
@@ -452,6 +571,17 @@ class Game:
         game.difficulty = difficulty
         game.keybindings = dict(DEFAULT_KEYBINDINGS)
         game.choosing_difficulty = False
+        game.entering_seed = False
+        game.seed_entry = ""
+        game.seed_message = None
+        # Records are front-end state; handle_key reattaches the
+        # records file after a load, like keybindings and sounds.
+        game.records_path = None
+        game.records = {}
+        new_record_note = data.get("new_record_note", "")
+        if not isinstance(new_record_note, str):
+            raise SaveError("Save field 'new_record_note' must be text.")
+        game._new_record_note = new_record_note
         game.turn_count = data.get("turn_count", 0)
         if (
             not isinstance(game.turn_count, int)
@@ -509,6 +639,22 @@ class Game:
         ]
         for index, item in enumerate(game.items):
             require_floor(game.grid, item.position, f"items[{index}].position")
+        # Traps are an additive field: older saves load with none.
+        traps_data = data.get("traps", [])
+        if not isinstance(traps_data, list):
+            raise SaveError("Save field 'traps' must be a list.")
+        game.traps = [
+            trap_from_dict(entry, f"traps[{index}]")
+            for index, entry in enumerate(traps_data)
+        ]
+        trap_positions = set()
+        for index, trap in enumerate(game.traps):
+            require_floor(game.grid, trap.position, f"traps[{index}].position")
+            if trap.position == game.stairs:
+                raise SaveError("Save has a trap on the stairs.")
+            if trap.position in trap_positions:
+                raise SaveError("Save has two traps on one tile.")
+            trap_positions.add(trap.position)
         inventory = data.get("inventory")
         if not isinstance(inventory, dict) or not all(
             isinstance(key, str)
@@ -558,6 +704,9 @@ class Game:
         game.sounds = None
         game.visible = set()
         game._update_fov()  # also folds visible tiles into explored
+        # A trap beside the hero would already have been spotted in
+        # play; reveal silently so loading never rewrites the log.
+        reveal_adjacent_traps(game.traps, game.player.position, game.visible)
         return game
 
     def save_to_file(self, path: Path | None = None) -> Path:
@@ -604,12 +753,14 @@ class Game:
         self.stairs = (last.x + 1, last.y + 1)
         self.enemies = self._spawn_enemies()
         self.items = self._spawn_items()
+        self.traps = self._spawn_traps()
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
         self._counted_kills = set()
         self.cancel_targeting(log=False)
         self._update_fov()
+        self._spot_traps()
 
     def descend(self) -> None:
         """Go down the stairs to the next, harder level."""
@@ -899,6 +1050,62 @@ class Game:
             occupied.add(position)
             items.append(item_from_template(key, templates[key], position))
         return items
+
+    def _spawn_traps(self) -> list[Trap]:
+        """Place hidden traps on tiles nothing else claimed.
+
+        Traps spawn last with their own floor-seeded RNG stream
+        (level seed + 3; enemies use +1, items +2), so adding traps
+        never changes a seed's layout, enemy, or item spawns. They
+        avoid the hero spawn room, the stairs, and every enemy/item
+        tile; see core/traps.py for the full rules.
+        """
+        occupied = {self.player.position, self.stairs}
+        occupied.update(enemy.position for enemy in self.enemies)
+        occupied.update(item.position for item in self.items)
+        return place_traps(
+            self.grid,
+            self.rooms,
+            load_trap_templates(),
+            seed=self._level_seed() + 3,
+            level=self.level,
+            occupied=occupied,
+        )
+
+    def _spot_traps(self) -> None:
+        """Reveal (and announce) traps spotted from an adjacent tile."""
+        for trap in reveal_adjacent_traps(
+            self.traps, self.player.position, self.visible
+        ):
+            self.log.append(
+                f"You spot a {trap.name} nearby! "
+                "Walk around it — stepping on it will spring it."
+            )
+
+    def _trigger_trap(self, trap: Trap) -> None:
+        """Spring a trap the hero stepped on; each trap fires once."""
+        if trap.triggered:
+            return
+        trap.triggered = True
+        trap.revealed = True
+        if trap.damage > 0:
+            # Flat damage: armor does not reduce trap spikes.
+            self.player.hp = max(0, self.player.hp - trap.damage)
+            self.log.append(
+                f"You step on a {trap.name}! "
+                f"It deals {trap.damage} damage."
+            )
+            self._play("player_hurt")
+        if trap.status_key and self.player.is_alive:
+            message = apply_status(
+                self.player, status_template(trap.status_key)
+            )
+            self.log.append(
+                f"You step on a {trap.name}! {message or ''}".strip()
+            )
+            self._play("stun")
+        if not trap.damage and not trap.status_key:
+            self.log.append(f"You step on a {trap.name}! It clicks, spent.")
 
     # -- player actions --------------------------------------------------
 
@@ -1277,10 +1484,21 @@ class Game:
                     f"Stairs lead down. Press "
                     f"{self._key_text('descend', limit=1)} to descend."
                 )
+            trap = trap_at(self.traps, target)
+            if trap is not None:
+                self._trigger_trap(trap)
         else:
             return  # Bumped into a wall: no turn is spent.
+        if not self.player.is_alive:
+            # A lethal trap ends the run on the spot: no pickup, no
+            # status tick, and enemies get no free turn.
+            self.turn_count += 1
+            self._update_fov()
+            self._announce_death()
+            return
         self._pick_up_items()
         self._update_fov()
+        self._spot_traps()
         self._finish_player_turn()
 
     def _pick_up_items(self) -> None:
@@ -1337,18 +1555,42 @@ class Game:
                 self.enemies_defeated += 1
 
     def run_summary(self) -> str:
-        """One-line summary of the run, shown on death and in the HUD."""
+        """One-line summary of the run, shown on death and in the HUD.
+
+        After death it also notes a new best-run record when this run
+        set one (see ``_announce_death``).
+        """
         enemy_word = "enemy" if self.enemies_defeated == 1 else "enemies"
-        return (
+        summary = (
             f"Run summary: {self.difficulty_label}, depth {self.level}, "
             f"{self.turn_count} turns, {self.enemies_defeated} {enemy_word} "
             f"defeated, seed {self.seed}."
         )
+        if self._new_record_note:
+            summary += f" {self._new_record_note}"
+        return summary
 
     def _announce_death(self) -> None:
         if not self.player.is_alive and not self._death_announced:
             self._record_kills()
             self._death_announced = True
+            if self.records_path is not None:
+                # Persist the best run for this difficulty (deepest,
+                # then most kills). A corrupt records file or an
+                # unwritable target never crashes death handling.
+                update = update_record(
+                    self.records_path,
+                    self.difficulty,
+                    depth=self.level,
+                    kills=self.enemies_defeated,
+                    turns=self.turn_count,
+                    seed=self.seed,
+                )
+                if update.is_new_best:
+                    self.records[self.difficulty] = update.current
+                    self._new_record_note = new_best_note(
+                        update, self.difficulty_label
+                    )
             self.log.append(
                 f"You have fallen on level {self.level}. "
                 f"Press {self._key_text('restart')} to try again."
@@ -1452,7 +1694,9 @@ class Game:
         exact tile only while the boss is currently visible; otherwise,
         on a boss floor whose stairs are explored, it marks the stairs
         (the boss room) rather than tracking the boss through walls.
-        Enemies and items are never marked.
+        Revealed traps are marked once their tile is explored (live
+        and spent traps are distinguished); hidden traps, enemies,
+        and items are never marked.
         """
         boss = self.living_boss()
         boss_marker = None
@@ -1466,6 +1710,11 @@ class Game:
             "hero": self.player.position,
             "stairs": self.stairs if self.stairs in self.explored else None,
             "boss": boss_marker,
+            "traps": sorted(
+                (trap.position, trap.triggered)
+                for trap in self.traps
+                if trap.revealed and trap.position in self.explored
+            ),
         }
 
     def hud_lines(self) -> list[str]:
@@ -1495,6 +1744,7 @@ class Game:
         return [
             (
                 f"Level {self.level}   {self.difficulty_label}   "
+                f"Seed {self.seed}   "
                 f"Hero HP {self.player.hp}/{self.player.max_hp}   "
                 f"Enemies left: {sum(e.is_alive for e in self.enemies)}   "
                 f"{self.armor_text()}"
@@ -1551,6 +1801,18 @@ def draw(
             mode=mode,
             dimmed=game.stairs not in game.visible,
         )
+    for trap in game.traps:
+        # Hidden traps draw nothing; revealed ones stay drawn from
+        # memory (dimmed) once explored, like the stairs.
+        if trap.revealed and trap.position in game.explored:
+            draw_trap(
+                screen,
+                trap,
+                font,
+                tile=TILE_SIZE,
+                mode=mode,
+                dimmed=trap.position not in game.visible,
+            )
     for item in game.items:
         if item.position in game.visible:
             draw_item(screen, item, font, tile=TILE_SIZE, mode=mode)
@@ -1664,32 +1926,28 @@ def draw(
         mode=mode,
     )
     if game.choosing_difficulty:
-        _draw_difficulty_menu(screen, font)
+        _draw_difficulty_menu(screen, game, font)
     pygame.display.flip()
 
 
-def _draw_difficulty_menu(screen: pygame.Surface, font: pygame.font.Font) -> None:
-    """Run-start difficulty selection overlay (keys 1/2/3)."""
-    width, height = 560, 250
+def _draw_difficulty_menu(
+    screen: pygame.Surface, game: Game, font: pygame.font.Font
+) -> None:
+    """Run-start overlay: difficulty (1/2/3), best records, seed entry."""
+    lines = game.difficulty_menu_lines()
+    width = 800
+    height = 64 + len(lines) * 30
     left = (GRID_WIDTH * TILE_SIZE - width) // 2
     top = (GRID_HEIGHT * TILE_SIZE - height) // 2
     pygame.draw.rect(screen, (18, 18, 30), (left, top, width, height))
     pygame.draw.rect(screen, COLOR_TARGET, (left, top, width, height), 2)
-    title = font.render("Choose difficulty", True, COLOR_TARGET)
-    screen.blit(title, (left + 24, top + 18))
-    for index, key in enumerate(DIFFICULTY_ORDER):
-        settings = DIFFICULTIES[key]
-        marker = " (classic balance)" if key == DEFAULT_DIFFICULTY else ""
-        line = font.render(
-            f"{index + 1}. {settings.label}{marker} — {settings.description}",
-            True,
-            COLOR_TEXT,
+    for index, text in enumerate(lines):
+        highlighted = index == 0 or (
+            game.entering_seed and index == len(lines) - 1
         )
-        screen.blit(line, (left + 24, top + 58 + index * 34))
-    hint = font.render(
-        "Press 1, 2, or 3. Enter/Esc starts on Normal.", True, COLOR_TEXT
-    )
-    screen.blit(hint, (left + 24, top + height - 38))
+        color = COLOR_TARGET if highlighted else COLOR_TEXT
+        line = font.render(text, True, color)
+        screen.blit(line, (left + 24, top + 20 + index * 30))
 
 
 def handle_key(
@@ -1701,14 +1959,38 @@ def handle_key(
 
     Returns the game to continue with (a fresh game on restart, the
     loaded game on load, otherwise the same object). While the
-    difficulty menu is open, 1/2/3 choose and Enter/Esc start on
-    Normal; menu keys take precedence over bindings so a remapped
-    action can never soft-lock run start.
+    difficulty menu is open, 1/2/3 choose, Enter/Esc start on
+    Normal, and S opens seed entry (digits, Backspace, Enter to
+    confirm, Esc to cancel); menu keys take precedence over bindings
+    so a remapped action can never soft-lock run start.
     """
     if game.choosing_difficulty:
+        if game.entering_seed:
+            digit_keys = {
+                pygame.K_0: "0", pygame.K_1: "1", pygame.K_2: "2",
+                pygame.K_3: "3", pygame.K_4: "4", pygame.K_5: "5",
+                pygame.K_6: "6", pygame.K_7: "7", pygame.K_8: "8",
+                pygame.K_9: "9", pygame.K_KP0: "0", pygame.K_KP1: "1",
+                pygame.K_KP2: "2", pygame.K_KP3: "3", pygame.K_KP4: "4",
+                pygame.K_KP5: "5", pygame.K_KP6: "6", pygame.K_KP7: "7",
+                pygame.K_KP8: "8", pygame.K_KP9: "9",
+            }
+            if key in digit_keys and len(game.seed_entry) < 10:
+                game.seed_entry += digit_keys[key]
+            elif key == pygame.K_BACKSPACE:
+                game.seed_entry = game.seed_entry[:-1]
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                game.enter_seed(game.seed_entry)
+            elif key == pygame.K_ESCAPE:
+                game.entering_seed = False
+                game.seed_entry = ""
+            return game
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
         if key in menu_keys:
             game.choose_difficulty(menu_keys[key])
+        elif key == pygame.K_s:
+            game.entering_seed = True
+            game.seed_entry = ""
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -1744,6 +2026,8 @@ def handle_key(
         try:
             loaded = Game.load_from_file()
             loaded.keybindings = dict(game.keybindings)
+            loaded.records_path = game.records_path
+            loaded.records = dict(game.records)
             loaded.sounds = sounds
             loaded.log.append("Game loaded.")
             return loaded
@@ -1751,17 +2035,44 @@ def handle_key(
             game.log.append(f"Could not load: {error}")
     elif action == "restart":
         fresh = Game(
-            seed=random.randint(0, 10**9),
+            seed=random_seed(),
             difficulty=game.difficulty,
             keybindings=game.keybindings,
             choosing_difficulty=True,
+            records_path=game.records_path,
         )
         fresh.sounds = sounds
         return fresh
     return game
 
 
-def main() -> None:
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Command-line options; ``--seed`` takes text so an invalid seed
+    can be rejected with a readable message (and a random seed used)
+    instead of an argparse error exit."""
+    parser = argparse.ArgumentParser(
+        prog="aetherfall",
+        description="A data-driven, turn-based tactical roguelite.",
+    )
+    parser.add_argument(
+        "--seed",
+        metavar="SEED",
+        default=None,
+        help=(
+            "run seed (whole number, 0 to 2147483647); the same seed "
+            "and difficulty reproduce the same dungeon. Invalid seeds "
+            "are rejected and a random seed is used instead."
+        ),
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"aetherfall {__version__}"
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_cli_args(argv)
+    seed, seed_message = resolve_seed(args.seed)
     pygame.init()
     screen = pygame.display.set_mode(
         (GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT)
@@ -1771,7 +2082,13 @@ def main() -> None:
     clock = pygame.time.Clock()
     sounds = SoundBank()
     keybindings, binding_errors = load_keybindings()
-    game = Game(seed=42, keybindings=keybindings, choosing_difficulty=True)
+    game = Game(
+        seed=seed,
+        keybindings=keybindings,
+        choosing_difficulty=True,
+        seed_message=seed_message,
+        records_path=default_records_path(),
+    )
     game.sounds = sounds
     for error in binding_errors:
         game.log.append(f"Keybindings: {error}")
