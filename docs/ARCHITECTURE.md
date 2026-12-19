@@ -7,7 +7,7 @@ and which rules to preserve. For setup and pull-request basics, start with
 ## The one big rule: headless core, pygame front end
 
 ```text
-data/*.json                 content: enemies, items, statuses, traps, elites
+data/*.json                 content: enemies, items, statuses, traps, elites, shrines
 src/aetherfall/core/        simulation rules — never imports pygame
 src/aetherfall/main.py      Game state, turn flow, input, HUD
 src/aetherfall/keybindings.py  remappable controls + JSON config
@@ -24,14 +24,17 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
 ## How a turn flows
 
 1. The player acts: move/bump-attack (stepping on a trap springs it
-   immediately; a lethal trap ends the run before enemies act),
+   immediately; a lethal trap ends the run before enemies act;
+   stepping onto a healing shrine while hurt uses it, at full HP it
+   stays ready, and a spent shrine is ordinary floor),
    shoot (`F`), throw a stun bomb
    (`G`) or frost bomb (`X`), drink a healing potion (`Q`), drink a
    regeneration potion (`E`), read a blink scroll (`B`), wait
    (Space), descend (`>`), or bump a locked door (unlocks and steps
    through with a brass key; without one it is a free wall bump).
-   Entering/cycling/cancelling targeting (`Tab`/`Esc`) and toggling
-   the palette (`C`) or large text (`T`) are free. Illegal actions (wall bump,
+   Entering/cycling/cancelling targeting (`Tab`/`Esc`), toggling
+   the palette (`C`) or large text (`T`), and opening/closing the
+   inventory (`I`) or help (`F1`) overlays are free. Illegal actions (wall bump,
    shooting/throwing with no legal target, descending while a boss
    ward seals the stairs) spend no turn. If the hero is stunned, the
    first turn-spending action attempt is the lost action instead:
@@ -94,7 +97,9 @@ from hidden randomness in a fight.
   turn; throwing at a steadied target spends both and the log says
   the target shook it off.
 - Frozen (duration 2, from frost bombs thrown with `X`,
-  Tab-targetable) also skips actions, but any damage that reaches
+  Tab-targetable, and from frost wraith hits — tier-3 ranged
+  enemies whose telegraphed shots and melee both inflict it)
+  also skips actions, but any damage that reaches
   the victim shatters it early (`core/status.py: break_on_damage`,
   called from combat resolution, trap spikes, and poison ticks).
   Order is regeneration, then poison — a poison tick that breaks
@@ -109,8 +114,13 @@ from hidden randomness in a fight.
 
 - **Enemy:** add an entry to `data/enemies.json` (`name`, `hp`, `attack`,
   `defense`, `speed`, `tier`, `color`). Optional: `ranged_range` +
-  `ranged_attack` for a shooter, `status_on_hit` for a poisoner, and
+  `ranged_attack` for a shooter, `status_on_hit` for a poisoner
+  (or freezer — the frost wraith), and
   `boss: true` for the fifth-level boss (excluded from normal spawns).
+  Adding an enemy to a tier pool changes enemy composition for
+  existing seeds (same seed reproduces the new version's floor);
+  say so in the changelog. Give it a sprite and a distinct
+  colorblind color too (see below).
 - **Item:** add an entry to `data/items.json`. Kinds are `potion`
   (`heal`, optional `cures_status`/`grants_status`), `weapon` (`damage`,
   `range`, optional `status_on_hit` — the bow), `ammo` (`amount` per
@@ -147,6 +157,9 @@ from hidden randomness in a fight.
 - **Elite tuning:** edit `data/elites.json` (`min_level`, `chance`,
   `hp_multiplier`, attack bonuses, `drop_item`); see the elites
   section below. A new enemy automatically can spawn elite.
+- **Shrine tuning:** edit `data/shrines.json` (`heal_fraction`,
+  `min_level`, `chance`, `glyph`, `color`); see the shrines section
+  below. Invalid fields fall back/clamp field by field, like elites.
 - **Sprite:** add a `_draw_<key>_sprite` function in
   `src/aetherfall/sprites.py` and register it in `_FIGHTER_SPRITES`
   (enemies) — items dispatch by `kind`. Sprites are original pygame
@@ -163,16 +176,17 @@ colored circles/rectangles with letter glyphs) and the palette from
 the game unless overridden. Sprite drawing is
 exception-safe per tile: a failing sprite falls back to shapes for
 that tile instead of crashing the frame. Target crosshair/label,
-boss ring/label, aiming line/`!`, and poison/regeneration/stun
-markers are drawn in both modes; explored-but-unseen tiles and
-remembered stairs are dimmed in both modes. Headless tests render
+boss ring/label, aiming line/`!`, poison/regeneration/stun/frozen
+markers, doors, traps, and healing shrines (altar + `&` glyph) are
+drawn in both modes; explored-but-unseen tiles and remembered
+stairs/doors/shrines are dimmed in both modes. Headless tests render
 both modes with dummy SDL drivers and compare pixel signatures.
 
 ## Controls (`keybindings.py`)
 
 Every action (move ×4, target, shoot, stun, frost, heal, regen,
-blink, palette, large_text, wait, descend, cancel, save, load,
-restart) has a
+blink, palette, large_text, inventory, help, wait, descend, cancel,
+save, load, restart) has a
 defaults-table entry;
 `main.handle_key` dispatches through the active bindings, and HUD/log
 text is generated from them (`controls_text`, `action_keys_text`) so
@@ -185,8 +199,10 @@ the current table are reported and ignored with defaults kept, so
 the result is always complete and duplicate-free. Note the ordering
 consequence: to reuse a key, free it with an earlier action's
 override first. The difficulty menu keys (1/2/3, Enter/Esc, S for
-seed entry, C for palette, T for large text) are fixed and take
-precedence while the menu is open.
+seed entry, C for palette, T for large text, I for inventory, F1
+for help) are fixed and take precedence while the menu is open.
+Defaults avoid stealing classic keys: help is F1 because H is
+heal's alternate.
 
 ## Difficulty (`core/difficulty.py`)
 
@@ -255,10 +271,11 @@ Two palettes: `default` (data-file/front-end colors, unchanged) and
 `colorblind` (Okabe–Ito style remaps). Definitions and selection are
 headless core so they are unit-tested without a display; `sprites.py`
 draw functions and `main.draw` accept a `palette` and resolve colors
-through `fighter_color`/`item_color`/`trap_color`/`status_color`/
-`semantic_color`. The colorblind set distinguishes hero, each enemy
-type, key consumables, item kinds, traps, status markers,
-boss/target/elite markers, and minimap markers by hue and brightness;
+through `fighter_color`/`item_color`/`trap_color`/`shrine_color`/
+`status_color`/`semantic_color`. The colorblind set distinguishes
+hero, each enemy type, key consumables, item kinds, traps, healing
+shrines, status markers, boss/target/elite markers, and minimap
+markers by hue and brightness;
 unknown data-file content falls back to a kind/generic color, never
 invisible. Silhouettes, glyphs, and labels remain the non-color
 signals in both palettes and renderers. Selection: **C** on the
@@ -280,10 +297,11 @@ counted like other consumables, with a guaranteed spawn from level 2
 (appended last in the spawn plan so earlier guaranteed items keep
 their tiles for a seed). Reading one (**B**, remappable `blink`)
 teleports the hero to a uniformly random *visible* floor tile that
-is never the hero's tile, the stairs, a living enemy, any trap, or a
-floor item — so a blink never springs a trap or silently
-picks up/equips/drops equipment; landing beside a trap/item is
-possible and adjacency spotting applies after the blink. Field of
+is never the hero's tile, the stairs, a living enemy, any trap, a
+floor item, or a healing shrine — so a blink never springs a trap,
+silently picks up/equips/drops equipment, or spends a shrine by
+accident; landing beside a trap/item/shrine is possible and
+adjacency spotting applies after the blink. Field of
 view is recomputed at the destination before enemies act (aiming
 enemies then follow the normal legality rules). Success costs the
 scroll and a turn; no scroll, or nowhere legal to blink to, spends
@@ -335,6 +353,48 @@ slab + keyhole, `+` glyph in shapes; opened = open frame) and mark
 on the minimap once explored. Door/alcove/locked state is saved
 (additive `doors` field; load validates grid agreement).
 
+## Healing shrines (`core/shrines.py`, `data/shrines.json`)
+
+From level 2, each floor has a 50% chance to hold one healing
+shrine (`heal_fraction` 0.4, `min_level` 2, `chance` 0.5 in
+`data/shrines.json`; invalid fields fall back/clamp field by field
+via `shrine_settings_from_template`, like elites). Placement
+(`Game._spawn_shrine`) runs last, after traps, with its own RNG
+stream (level seed + 6; enemies +1, items +2, traps +3, elites +4,
+doors +5), choosing from sorted floor tiles in rooms beyond the
+spawn room that nothing else claimed — never the stairs, hero
+spawn, locked-door tile or alcove, a trap, an enemy (boss
+included), or any item (guaranteed items included). Shrines
+therefore never change a seed's layout, spawns, items, traps,
+doors, or elites; only the shrine itself is new. Normal rooms are
+reachable without a key and the sealed alcove is never a
+candidate, so a shrine is always reachable without unlocking. On
+boss floors the stairs/boss room is also excluded: the shrine is a
+pre-boss breather elsewhere on the floor, never a heal inside the
+arena. Interaction is stepping onto the tile (`Game.player_move`
+→ `_step_on_shrine`, core `use_shrine`), like pickups and traps —
+no new key. While hurt it restores 40% of max HP (rounded, at
+least 1, capped at max), spends the shrine, logs the amount, and
+reuses the regeneration sound; the move is the turn, so statuses
+tick and enemies act afterwards, and no status is cured. At full
+HP it spends nothing and logs that it stays ready (leave and step
+back on when hurt); waiting on a shrine does not use it; a spent
+shrine is ordinary walkable floor costing only the normal move.
+A stunned/frozen hero cannot step onto it until recovered (the
+lost action is spent as usual). The tile stays `FLOOR`, so FOV,
+line of sight, and enemy A* treat it as passable: enemies may path
+over or stand on it and never use it, and bumping an enemy standing
+on it attacks as usual. Blink destinations exclude shrine tiles
+(ready or spent), so a blink never spends one by accident.
+Shrines draw in both renderers (stone altar + glowing orb, spent =
+dimmed/cracked/orb gone; `&` glyph in both), remap to bluish green
+in the colorblind palette, mark on the minimap once explored
+(triangle, ready vs spent), and name their state in the HUD once
+explored (`SHRINE & READY`/`SPENT`); unexplored shrines draw and
+hint nothing. Position/heal/spent state is saved (additive
+`shrines` field; load rejects stairs/trap/door/alcove/duplicate
+overlaps, while hero/enemy/item sharing the tile is legal play).
+
 ## Large text (`core/palette.py` settings, `main.draw`)
 
 The `large_text` preference shares `~/.aetherfall/settings.json`
@@ -349,6 +409,32 @@ bold white-on-black HUD/log font, a compact six-line
 (asserted with real font metrics in tests), one log line instead of
 two, and a wider difficulty menu. The menu and HUD name the state.
 
+## Inventory/help overlays (`Game.inventory_lines` / `help_lines`)
+
+`Game.overlay` is transient UI state (`"inventory"` / `"help"` /
+`None`), never saved. Both overlays are free actions on the
+difficulty menu and in game: opening, switching (the other
+overlay key), and closing (Esc, the cancel key, or the same key)
+never spend a turn, tick a status, or waste a stunned/frozen
+recovery, and every other key waits while one is open — so menu
+keys cannot soft-lock run start, including during seed entry
+(fixed I/F1 open there; Esc closes the overlay and returns to
+seed entry). On the menu the remapped `inventory`/`help` actions
+also work unless they collide with a fixed menu key, which wins.
+Line text is data, like `hud_lines`: inventory descriptions are
+built from `data/items.json`/`data/status_effects.json` fields
+(heal, cures/grants, damage/range, status detail) plus the active
+keybindings, and list equipped armor/weapon and active statuses
+(a floor shrine is not inventory and never appears there); help
+lists the active bindings and the core rules, including shrines
+(heal percent/glyph read from `data/shrines.json`). Rendering is
+shared (`main._draw_overlay` / `overlay_panel_rect`): a centered
+panel inside the grid area, wider with a larger bold font and
+black background under large text, title in the target color,
+lines truncated with an ellipsis only as a guard for hand-edited
+data. Tests assert both overlays fit the panel/window with real
+font metrics at a full inventory in both text modes.
+
 ## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
 
 `Game.minimap_markers` decides eligibility; `draw_minimap` only
@@ -357,11 +443,12 @@ unexplored tiles stay panel-dark. Stairs mark once explored. The
 boss marks its exact tile only while currently visible; otherwise,
 if the stairs are explored, the marker sits on the stairs (the boss
 room) so the map never tracks the boss through walls. Revealed traps
-mark once explored (orange X while live, gray dot once spent) and
-explored doors mark as a square (filled center while locked);
-hidden traps, enemies, and items are never marked. The panel anchors
-to the HUD top-right (`minimap_rect`) clear of the log, in both
-renderer modes.
+mark once explored (orange X while live, gray dot once spent),
+explored doors mark as a square (filled center while locked), and
+explored shrines mark as a triangle (bright while ready, gray once
+spent); hidden traps, unexplored shrines, enemies, and items are
+never marked. The panel anchors to the HUD top-right
+(`minimap_rect`) clear of the log, in both renderer modes.
 
 ## Boss floors
 
@@ -381,7 +468,7 @@ stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
 aiming, statuses, stun immunity, equipped armor, boss identity, and
 elite identity/drop state), floor items (including scroll `effect`),
 traps (hidden/revealed/triggered), doors (position/alcove/locked),
-inventory, explored
+shrines (position/heal fraction/spent), inventory, explored
 tiles, log, seed, level, turn count, difficulty, enemies defeated,
 equipped weapon, boss-reward state, and the new-record note.
 Visible tiles
@@ -424,8 +511,13 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   `--palette`) and free; a corrupt settings file means the default
   palette, never a crash. Color is never the only signal.
 - A blink destination is always a visible floor tile that is not the
-  stairs, an enemy, a trap, or an item; a fizzled blink spends
-  neither scroll nor turn.
+  stairs, an enemy, a trap, an item, or a shrine; a fizzled blink
+  spends neither scroll nor turn.
+- A shrine never sits on the spawn room, stairs, door/alcove, trap,
+  enemy, or item tile (nor the boss room on boss floors), is always
+  reachable without a key, heals at most once and never above max
+  HP, is never spent at full HP, and is never drawn, minimap-marked,
+  or HUD-named before it is explored. Enemies never use it.
 - Elites never include the boss, never change a seed's layout or
   spawns, and drop their potion exactly once.
 - A locked door's alcove is a dead end: the stairs and the brass
@@ -433,11 +525,17 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   sees, or blinks through a locked door.
 - Large text is always reachable (menu T, in-game action,
   `--large-text`) and free; its HUD lines fit beside the minimap.
+- Inventory/help overlays are always reachable (menu I/F1, in-game
+  actions), free, and closable with Esc; they never spend a turn
+  or waste a stunned/frozen recovery, and fit the window in both
+  text modes. A frost wraith cannot freeze-lock the hero: its
+  shots are telegraphed and anti-lock immunity blocks the refreeze.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
-  death, run summary) in words, not just color.
+  shrine heal/ready/spent, death, run summary) in words, not just
+  color.
 - Generation is deterministic per seed, so bug reports can include a seed
-  and reproduce the exact dungeon (layout, spawns, and traps).
+  and reproduce the exact dungeon (layout, spawns, traps, and shrine).
 
 ## Testing
 
