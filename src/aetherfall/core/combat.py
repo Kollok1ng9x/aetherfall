@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from aetherfall.core.status import StatusEffect, apply_status
 
 
 @dataclass
@@ -17,21 +19,57 @@ class Fighter:
     speed: int
     position: tuple[int, int] = (0, 0)
     color: tuple[int, int, int] = (255, 255, 255)
+    # Stable data-file key for enemies ("skeleton_archer"); empty for hero.
+    key: str = ""
+    # Ranged profile: range 0 means melee-only. ``ranged_attack`` falls
+    # back to the melee ``attack`` value when not set in the data file.
+    ranged_range: int = 0
+    ranged_attack: int | None = None
+    # Status template applied by this fighter's successful attacks
+    # (for example a slime's poison), plus statuses currently afflicting it.
+    inflicts_status: StatusEffect | None = None
+    statuses: list[StatusEffect] = field(default_factory=list)
+    # Ranged telegraph: an archer spends one turn aiming (visible to the
+    # player) before it may fire, so the shot can be answered.
+    aiming: bool = False
 
     @property
     def is_alive(self) -> bool:
         return self.hp > 0
 
+    @property
+    def effective_ranged_attack(self) -> int:
+        return self.attack if self.ranged_attack is None else self.ranged_attack
 
-def resolve_attack(attacker: Fighter, defender: Fighter) -> str:
+
+def resolve_attack(
+    attacker: Fighter,
+    defender: Fighter,
+    *,
+    damage_value: int | None = None,
+    status_effect: StatusEffect | None = None,
+    verb: str = "hits",
+) -> str:
     """Apply one attack from ``attacker`` to ``defender``.
 
-    Damage is attack minus defense, with a minimum of 1 so heavily armored
-    targets can always eventually be worn down. Returns a log message.
+    Damage is the attack value minus defense, with a minimum of 1 so
+    heavily armored targets can always eventually be worn down. Ranged
+    attacks pass ``damage_value`` (the bow's or archer's ranged attack);
+    melee uses ``attacker.attack``. A status effect from the weapon or
+    item takes precedence over the attacker's innate ``inflicts_status``,
+    and is only applied if the defender survives the hit. Returns a log
+    message (which may contain a second sentence for the status).
     """
-    damage = max(1, attacker.attack - defender.defense)
+    attack_value = attacker.attack if damage_value is None else damage_value
+    damage = max(1, attack_value - defender.defense)
     defender.hp = max(0, defender.hp - damage)
-    message = f"{attacker.name} hits {defender.name} for {damage} damage."
+    message = f"{attacker.name} {verb} {defender.name} for {damage} damage."
     if not defender.is_alive:
         message += f" {defender.name} is defeated!"
+        return message
+    effect = status_effect if status_effect is not None else attacker.inflicts_status
+    if effect is not None:
+        status_message = apply_status(defender, effect)
+        if status_message:
+            message += f" {status_message}"
     return message

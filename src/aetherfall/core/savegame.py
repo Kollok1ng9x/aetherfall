@@ -1,0 +1,304 @@
+"""Versioned JSON save format for a run in progress.
+
+The format is deliberately plain JSON so players and contributors can
+inspect it, and every field is validated on load: a corrupt or hand-edited
+save raises :class:`SaveError` with a readable reason instead of crashing
+the game or producing an impossible state (a hero inside a wall, negative
+arrows, HP above max, and so on).
+
+Layout (version 1)::
+
+    {
+      "format": "aetherfall-save",
+      "version": 1,
+      "game_version": "0.3.0",
+      "seed": 42, "level": 2, "turn_count": 37,
+      "grid": ["####", "#..#", "####"],   // '#' wall, '.' floor
+      "rooms": [{"x": 1, "y": 1, "width": 2, "height": 1}],
+      "stairs": [x, y],
+      "player": { ...fighter... },
+      "enemies": [ ...fighter... ],
+      "items": [ ...item... ],
+      "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
+      "explored": [[x, y], ...],
+      "log": ["..."],
+      "floor_cleared_announced": false,
+      "death_announced": false
+    }
+
+Visible tiles are not stored; they are recomputed from the hero position
+on load, which keeps the save honest if view rules ever change.
+"""
+
+from __future__ import annotations
+
+from aetherfall.core.combat import Fighter
+from aetherfall.core.items import Item
+from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
+from aetherfall.core.status import StatusEffect
+
+SAVE_FORMAT = "aetherfall-save"
+SAVE_VERSION = 1
+
+_ITEM_KINDS = ("potion", "weapon", "ammo")
+
+
+class SaveError(ValueError):
+    """Raised when save data is missing, corrupt, or from another version."""
+
+
+# -- serialization ---------------------------------------------------------
+
+
+def status_to_dict(status: StatusEffect) -> dict:
+    return {
+        "key": status.key,
+        "name": status.name,
+        "damage_per_turn": status.damage_per_turn,
+        "turns_remaining": status.turns_remaining,
+    }
+
+
+def fighter_to_dict(fighter: Fighter) -> dict:
+    return {
+        "name": fighter.name,
+        "key": fighter.key,
+        "hp": fighter.hp,
+        "max_hp": fighter.max_hp,
+        "attack": fighter.attack,
+        "defense": fighter.defense,
+        "speed": fighter.speed,
+        "position": list(fighter.position),
+        "color": list(fighter.color),
+        "ranged_range": fighter.ranged_range,
+        "ranged_attack": fighter.ranged_attack,
+        "inflicts_status": (
+            status_to_dict(fighter.inflicts_status)
+            if fighter.inflicts_status is not None
+            else None
+        ),
+        "statuses": [status_to_dict(status) for status in fighter.statuses],
+        "aiming": fighter.aiming,
+    }
+
+
+def item_to_dict(item: Item) -> dict:
+    return {
+        "key": item.key,
+        "name": item.name,
+        "kind": item.kind,
+        "heal": item.heal,
+        "damage": item.damage,
+        "range": item.range,
+        "amount": item.amount,
+        "status_on_hit": item.status_on_hit,
+        "cures_status": item.cures_status,
+        "color": list(item.color),
+        "position": list(item.position),
+    }
+
+
+def grid_to_rows(grid: Grid) -> list[str]:
+    return [
+        "".join("." if tile == FLOOR else "#" for tile in row) for row in grid
+    ]
+
+
+# -- validation helpers ----------------------------------------------------
+
+
+def _fail(message: str) -> None:
+    raise SaveError(message)
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        _fail(message)
+
+
+def _as_int(value: object, field: str, *, minimum: int | None = None) -> int:
+    _require(
+        isinstance(value, int) and not isinstance(value, bool),
+        f"Save field '{field}' must be an integer.",
+    )
+    if minimum is not None:
+        _require(value >= minimum, f"Save field '{field}' must be >= {minimum}.")
+    return value  # type: ignore[return-value]
+
+
+def _as_str(value: object, field: str) -> str:
+    _require(isinstance(value, str) and bool(value), f"Save field '{field}' must be text.")
+    return value  # type: ignore[return-value]
+
+
+def _as_bool(value: object, field: str) -> bool:
+    _require(isinstance(value, bool), f"Save field '{field}' must be true or false.")
+    return value  # type: ignore[return-value]
+
+
+def _as_position(value: object, field: str) -> tuple[int, int]:
+    _require(
+        isinstance(value, list) and len(value) == 2,
+        f"Save field '{field}' must be an [x, y] pair.",
+    )
+    return (
+        _as_int(value[0], field, minimum=0),  # type: ignore[index]
+        _as_int(value[1], field, minimum=0),  # type: ignore[index]
+    )
+
+
+def _as_color(value: object, field: str) -> tuple[int, int, int]:
+    _require(
+        isinstance(value, list) and len(value) == 3,
+        f"Save field '{field}' must be an [r, g, b] triple.",
+    )
+    channels = tuple(_as_int(channel, field, minimum=0) for channel in value)  # type: ignore[union-attr]
+    _require(all(channel <= 255 for channel in channels), f"Save field '{field}' is out of range.")
+    return channels  # type: ignore[return-value]
+
+
+def _status_from_dict(data: object, field: str) -> StatusEffect:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    return StatusEffect(
+        key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
+        damage_per_turn=_as_int(
+            data.get("damage_per_turn"), f"{field}.damage_per_turn", minimum=0  # type: ignore[union-attr]
+        ),
+        turns_remaining=_as_int(
+            data.get("turns_remaining"), f"{field}.turns_remaining", minimum=1  # type: ignore[union-attr]
+        ),
+    )
+
+
+def fighter_from_dict(data: object, field: str) -> Fighter:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    max_hp = _as_int(data.get("max_hp"), f"{field}.max_hp", minimum=1)  # type: ignore[union-attr]
+    hp = _as_int(data.get("hp"), f"{field}.hp", minimum=0)  # type: ignore[union-attr]
+    _require(hp <= max_hp, f"Save field '{field}.hp' exceeds max HP.")
+    ranged_attack = data.get("ranged_attack")  # type: ignore[union-attr]
+    if ranged_attack is not None:
+        ranged_attack = _as_int(ranged_attack, f"{field}.ranged_attack", minimum=0)
+    inflicts = data.get("inflicts_status")  # type: ignore[union-attr]
+    statuses_data = data.get("statuses", [])  # type: ignore[union-attr]
+    _require(isinstance(statuses_data, list), f"Save field '{field}.statuses' must be a list.")
+    statuses = [
+        _status_from_dict(entry, f"{field}.statuses[{index}]")
+        for index, entry in enumerate(statuses_data)
+    ]
+    _require(
+        len({status.key for status in statuses}) == len(statuses),
+        f"Save field '{field}.statuses' has duplicate statuses.",
+    )
+    key = data.get("key", "")  # type: ignore[union-attr]
+    _require(isinstance(key, str), f"Save field '{field}.key' must be text.")
+    return Fighter(
+        name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
+        hp=hp,
+        max_hp=max_hp,
+        attack=_as_int(data.get("attack"), f"{field}.attack", minimum=0),  # type: ignore[union-attr]
+        defense=_as_int(data.get("defense"), f"{field}.defense", minimum=0),  # type: ignore[union-attr]
+        speed=_as_int(data.get("speed"), f"{field}.speed", minimum=1),  # type: ignore[union-attr]
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        color=_as_color(data.get("color"), f"{field}.color"),  # type: ignore[union-attr]
+        key=key,
+        ranged_range=_as_int(
+            data.get("ranged_range", 0), f"{field}.ranged_range", minimum=0  # type: ignore[union-attr]
+        ),
+        ranged_attack=ranged_attack,
+        inflicts_status=(
+            _status_from_dict(inflicts, f"{field}.inflicts_status")
+            if inflicts is not None
+            else None
+        ),
+        statuses=statuses,
+        aiming=_as_bool(data.get("aiming", False), f"{field}.aiming"),  # type: ignore[union-attr]
+    )
+
+
+def item_from_dict(data: object, field: str) -> Item:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    kind = _as_str(data.get("kind"), f"{field}.kind")  # type: ignore[union-attr]
+    _require(kind in _ITEM_KINDS, f"Save field '{field}.kind' is not a known item kind.")
+    for optional in ("status_on_hit", "cures_status"):
+        value = data.get(optional)  # type: ignore[union-attr]
+        _require(
+            value is None or (isinstance(value, str) and bool(value)),
+            f"Save field '{field}.{optional}' must be text or null.",
+        )
+    return Item(
+        key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
+        kind=kind,
+        heal=_as_int(data.get("heal", 0), f"{field}.heal", minimum=0),  # type: ignore[union-attr]
+        color=_as_color(data.get("color"), f"{field}.color"),  # type: ignore[union-attr]
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        damage=_as_int(data.get("damage", 0), f"{field}.damage", minimum=0),  # type: ignore[union-attr]
+        range=_as_int(data.get("range", 0), f"{field}.range", minimum=0),  # type: ignore[union-attr]
+        amount=_as_int(data.get("amount", 1), f"{field}.amount", minimum=1),  # type: ignore[union-attr]
+        status_on_hit=data.get("status_on_hit"),  # type: ignore[union-attr]
+        cures_status=data.get("cures_status"),  # type: ignore[union-attr]
+    )
+
+
+def grid_from_rows(rows: object) -> Grid:
+    _require(
+        isinstance(rows, list) and bool(rows),
+        "Save field 'grid' must be a non-empty list of rows.",
+    )
+    _require(
+        all(isinstance(row, str) and row for row in rows),  # type: ignore[union-attr]
+        "Save field 'grid' rows must be non-empty text.",
+    )
+    width = len(rows[0])  # type: ignore[index]
+    _require(
+        all(len(row) == width for row in rows),  # type: ignore[union-attr]
+        "Save field 'grid' rows must all have the same width.",
+    )
+    _require(
+        all(set(row) <= {"#", "."} for row in rows),  # type: ignore[union-attr]
+        "Save field 'grid' may only contain '#' and '.'.",
+    )
+    return [[FLOOR if tile == "." else WALL for tile in row] for row in rows]  # type: ignore[union-attr]
+
+
+def rooms_from_data(data: object, grid: Grid) -> list[Room]:
+    _require(
+        isinstance(data, list) and bool(data),
+        "Save field 'rooms' must be a non-empty list.",
+    )
+    rooms = []
+    height = len(grid)
+    width = len(grid[0])
+    for index, entry in enumerate(data):  # type: ignore[union-attr]
+        field = f"rooms[{index}]"
+        _require(isinstance(entry, dict), f"Save field '{field}' must be an object.")
+        room = Room(
+            x=_as_int(entry.get("x"), f"{field}.x", minimum=0),
+            y=_as_int(entry.get("y"), f"{field}.y", minimum=0),
+            width=_as_int(entry.get("width"), f"{field}.width", minimum=1),
+            height=_as_int(entry.get("height"), f"{field}.height", minimum=1),
+        )
+        _require(
+            room.x + room.width <= width and room.y + room.height <= height,
+            f"Save field '{field}' extends outside the grid.",
+        )
+        rooms.append(room)
+    return rooms
+
+
+def require_floor(grid: Grid, position: tuple[int, int], field: str) -> None:
+    x, y = position
+    _require(
+        0 <= y < len(grid) and 0 <= x < len(grid[y]),
+        f"Save field '{field}' is outside the grid.",
+    )
+    _require(grid[y][x] == FLOOR, f"Save field '{field}' is inside a wall.")
+
+
+def require_in_bounds(grid: Grid, position: tuple[int, int], field: str) -> None:
+    x, y = position
+    _require(
+        0 <= y < len(grid) and 0 <= x < len(grid[y]),
+        f"Save field '{field}' is outside the grid.",
+    )
