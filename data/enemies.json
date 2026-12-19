@@ -67,6 +67,23 @@
       90
     ]
   },
+  "aether_warden": {
+    "name": "Aether Warden",
+    "hp": 48,
+    "attack": 8,
+    "defense": 1,
+    "speed": 7,
+    "tier": 3,
+    "color": [
+      230,
+      80,
+      220
+    ],
+    "ranged_range": 6,
+    "ranged_attack": 7,
+    "status_on_hit": "poison",
+    "boss": true
+  },
   "obsidian_golem": {
     "name": "Obsidian Golem",
     "hp": 30,

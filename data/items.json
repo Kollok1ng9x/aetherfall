@@ -32,6 +32,17 @@
       90
     ]
   },
+  "regeneration_potion": {
+    "name": "Regeneration Potion",
+    "kind": "potion",
+    "heal": 0,
+    "grants_status": "regeneration",
+    "color": [
+      90,
+      220,
+      230
+    ]
+  },
   "short_bow": {
     "name": "Short Bow",
     "kind": "weapon",
