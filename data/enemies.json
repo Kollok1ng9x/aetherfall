@@ -36,7 +36,8 @@
       90,
       220,
       190
-    ]
+    ],
+    "status_on_hit": "poison"
   },
   "skeleton_archer": {
     "name": "Skeleton Archer",
@@ -49,7 +50,9 @@
       225,
       220,
       200
-    ]
+    ],
+    "ranged_range": 6,
+    "ranged_attack": 6
   },
   "cultist": {
     "name": "Cultist",

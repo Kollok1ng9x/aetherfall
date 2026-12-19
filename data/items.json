@@ -1,32 +1,57 @@
 {
-    "elixir_of_vigor": {
-        "color": [
-            240,
-            220,
-            90
-        ],
-        "heal": 999,
-        "kind": "potion",
-        "name": "Elixir of Vigor"
-    },
-    "greater_health_potion": {
-        "color": [
-            240,
-            140,
-            60
-        ],
-        "heal": 30,
-        "kind": "potion",
-        "name": "Greater Health Potion"
-    },
-    "health_potion": {
-        "color": [
-            220,
-            80,
-            80
-        ],
-        "heal": 15,
-        "kind": "potion",
-        "name": "Health Potion"
-    }
+  "health_potion": {
+    "name": "Health Potion",
+    "kind": "potion",
+    "heal": 15,
+    "cures_status": "poison",
+    "color": [
+      220,
+      80,
+      80
+    ]
+  },
+  "greater_health_potion": {
+    "name": "Greater Health Potion",
+    "kind": "potion",
+    "heal": 30,
+    "cures_status": "poison",
+    "color": [
+      240,
+      140,
+      60
+    ]
+  },
+  "elixir_of_vigor": {
+    "name": "Elixir of Vigor",
+    "kind": "potion",
+    "heal": 999,
+    "cures_status": "poison",
+    "color": [
+      240,
+      220,
+      90
+    ]
+  },
+  "short_bow": {
+    "name": "Short Bow",
+    "kind": "weapon",
+    "damage": 5,
+    "range": 6,
+    "status_on_hit": "poison",
+    "color": [
+      190,
+      140,
+      80
+    ]
+  },
+  "arrows": {
+    "name": "Arrows",
+    "kind": "ammo",
+    "amount": 6,
+    "color": [
+      230,
+      210,
+      160
+    ]
+  }
 }
