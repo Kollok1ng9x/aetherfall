@@ -40,7 +40,7 @@ from aetherfall.core.status import StatusEffect
 SAVE_FORMAT = "aetherfall-save"
 SAVE_VERSION = 1
 
-_ITEM_KINDS = ("potion", "weapon", "ammo", "armor", "bomb")
+_ITEM_KINDS = ("potion", "weapon", "ammo", "armor", "bomb", "melee_weapon")
 
 
 class SaveError(ValueError):
@@ -86,6 +86,9 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         "armor_bonus": fighter.armor_bonus,
         "armor_key": fighter.armor_key,
         "armor_name": fighter.armor_name,
+        "weapon_bonus": fighter.weapon_bonus,
+        "weapon_key": fighter.weapon_key,
+        "weapon_name": fighter.weapon_name,
     }
 
 
@@ -102,6 +105,7 @@ def item_to_dict(item: Item) -> dict:
         "cures_status": item.cures_status,
         "grants_status": item.grants_status,
         "defense_bonus": item.defense_bonus,
+        "attack_bonus": item.attack_bonus,
         "color": list(item.color),
         "position": list(item.position),
     }
@@ -211,6 +215,12 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
     _require(
         isinstance(armor_name, str), f"Save field '{field}.armor_name' must be text."
     )
+    weapon_key = data.get("weapon_key", "")  # type: ignore[union-attr]
+    weapon_name = data.get("weapon_name", "")  # type: ignore[union-attr]
+    _require(isinstance(weapon_key, str), f"Save field '{field}.weapon_key' must be text.")
+    _require(
+        isinstance(weapon_name, str), f"Save field '{field}.weapon_name' must be text."
+    )
     return Fighter(
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
         hp=hp,
@@ -241,6 +251,11 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         ),
         armor_key=armor_key,
         armor_name=armor_name,
+        weapon_bonus=_as_int(
+            data.get("weapon_bonus", 0), f"{field}.weapon_bonus", minimum=0  # type: ignore[union-attr]
+        ),
+        weapon_key=weapon_key,
+        weapon_name=weapon_name,
     )
 
 
@@ -269,6 +284,9 @@ def item_from_dict(data: object, field: str) -> Item:
         grants_status=data.get("grants_status"),  # type: ignore[union-attr]
         defense_bonus=_as_int(
             data.get("defense_bonus", 0), f"{field}.defense_bonus", minimum=0  # type: ignore[union-attr]
+        ),
+        attack_bonus=_as_int(
+            data.get("attack_bonus", 0), f"{field}.attack_bonus", minimum=0  # type: ignore[union-attr]
         ),
     )
 

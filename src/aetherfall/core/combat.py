@@ -42,11 +42,22 @@ class Fighter:
     armor_bonus: int = 0
     armor_key: str = ""
     armor_name: str = ""
+    # Equipped melee weapon (one slot): bonus added to base attack for
+    # melee only; ranged damage values are passed explicitly and never
+    # include it.
+    weapon_bonus: int = 0
+    weapon_key: str = ""
+    weapon_name: str = ""
 
     @property
     def effective_defense(self) -> int:
         """Base defense plus equipped armor bonus."""
         return self.defense + self.armor_bonus
+
+    @property
+    def effective_attack(self) -> int:
+        """Base attack plus equipped melee weapon bonus."""
+        return self.attack + self.weapon_bonus
 
     @property
     def is_alive(self) -> bool:
@@ -70,13 +81,16 @@ def resolve_attack(
     Damage is the attack value minus effective defense (base + armor),
     with a minimum of 1 so
     heavily armored targets can always eventually be worn down. Ranged
-    attacks pass ``damage_value`` (the bow's or archer's ranged attack);
-    melee uses ``attacker.attack``. A status effect from the weapon or
+    attacks pass ``damage_value`` (the bow's or archer's ranged attack)
+    and never add the melee weapon bonus; melee uses
+    ``attacker.effective_attack`` (base + equipped weapon). A status effect from the weapon or
     item takes precedence over the attacker's innate ``inflicts_status``,
     and is only applied if the defender survives the hit. Returns a log
     message (which may contain a second sentence for the status).
     """
-    attack_value = attacker.attack if damage_value is None else damage_value
+    attack_value = (
+        attacker.effective_attack if damage_value is None else damage_value
+    )
     damage = max(1, attack_value - defender.effective_defense)
     defender.hp = max(0, defender.hp - damage)
     message = f"{attacker.name} {verb} {defender.name} for {damage} damage."

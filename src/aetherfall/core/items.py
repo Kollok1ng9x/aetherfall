@@ -16,6 +16,10 @@ Item kinds:
   adds to the inventory.
 * ``armor`` — equippable in the single armor slot; ``defense_bonus`` is
   added to the wearer's base defense (see :func:`equip_armor`).
+* ``melee_weapon`` — equippable in the single weapon slot;
+  ``attack_bonus`` is added to melee attack only, never to bow shots
+  (see :func:`equip_weapon`). Distinct from ``weapon`` (the bow) so
+  ranged-weapon lookup can never mistake a sword for a bow.
 * ``bomb`` — throwable; ``range`` is its throw range and
   ``status_on_hit`` names the status it inflicts (stun bombs).
 """
@@ -45,6 +49,7 @@ class Item:
     cures_status: str | None = None
     grants_status: str | None = None
     defense_bonus: int = 0
+    attack_bonus: int = 0
 
 
 def item_from_template(key: str, template: dict, position: tuple[int, int]) -> Item:
@@ -63,6 +68,7 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         cures_status=template.get("cures_status"),
         grants_status=template.get("grants_status"),
         defense_bonus=template.get("defense_bonus", 0),
+        attack_bonus=template.get("attack_bonus", 0),
     )
 
 
@@ -134,6 +140,42 @@ def equip_armor(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     message = (
         f"You equip the {item.name} (+{item.defense_bonus} defense; "
         f"total defense {fighter.effective_defense})."
+    )
+    if replaced_name:
+        message += f" You drop the {replaced_name}."
+    return True, message, replaced_key
+
+
+def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
+    """Try to equip ``item`` in ``fighter``'s single melee weapon slot.
+
+    Mirrors :func:`equip_armor`: only a strictly better weapon replaces
+    the current one, so a weaker or equal find is never silently swapped
+    in and the better weapon is never destroyed. Returns
+    ``(equipped, message, replaced_key)``; ``replaced_key`` names the
+    weapon taken off ("" if none), which the game layer drops back on
+    the floor. The bonus applies to melee attack only.
+    """
+    if item.kind != "melee_weapon" or item.attack_bonus <= 0:
+        return False, f"The {item.name} cannot be wielded as a melee weapon.", ""
+    if item.attack_bonus <= fighter.weapon_bonus:
+        wielded = fighter.weapon_name or "current weapon"
+        return (
+            False,
+            (
+                f"You leave the {item.name} (+{item.attack_bonus} attack); "
+                f"your {wielded} (+{fighter.weapon_bonus}) is as good or better."
+            ),
+            "",
+        )
+    replaced_key = fighter.weapon_key
+    replaced_name = fighter.weapon_name
+    fighter.weapon_bonus = item.attack_bonus
+    fighter.weapon_key = item.key
+    fighter.weapon_name = item.name
+    message = (
+        f"You equip the {item.name} (+{item.attack_bonus} attack; "
+        f"total attack {fighter.effective_attack})."
     )
     if replaced_name:
         message += f" You drop the {replaced_name}."
