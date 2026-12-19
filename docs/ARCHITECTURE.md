@@ -98,15 +98,28 @@ from hidden randomness in a fight.
   `boss: true` for the fifth-level boss (excluded from normal spawns).
 - **Item:** add an entry to `data/items.json`. Kinds are `potion`
   (`heal`, optional `cures_status`/`grants_status`), `weapon` (`damage`,
-  `range`, optional `status_on_hit`), `ammo` (`amount` per pickup),
-  `armor` (`defense_bonus`), and `bomb` (`range` + `status_on_hit`).
-  Guaranteed spawns (regeneration, stun bomb, armor, arrows) are
-  planned in `Game._spawn_items`; add new guaranteed content there.
+  `range`, optional `status_on_hit` — the bow), `ammo` (`amount` per
+  pickup), `armor` (`defense_bonus`), `melee_weapon` (`attack_bonus`),
+  and `bomb` (`range` + `status_on_hit`). Guaranteed spawns
+  (regeneration, stun bomb, armor, melee weapon, arrows) are planned
+  in `Game._spawn_items`; add new guaranteed content there.
 - **Armor:** one slot on the fighter (`armor_bonus`/`armor_key`/
   `armor_name`). `core/items.py: equip_armor` only equips strictly
   better armor; equal/worse stays on the floor and replaced armor
   drops in place, so a better piece is never silently destroyed.
   `Fighter.effective_defense` (base + armor) is what combat uses.
+- **Melee weapon:** one slot (`weapon_bonus`/`weapon_key`/
+  `weapon_name`), mirroring armor: `equip_weapon` only equips strictly
+  better weapons, replaced weapons drop in place, and
+  `Fighter.effective_attack` (base + weapon) is melee-only — ranged
+  `damage_value` never includes it. The kind is `melee_weapon`, not
+  `weapon`, so bow lookup can never mistake a sword for a bow.
+- **Run summary:** `Game.enemies_defeated` counts each enemy exactly
+  once via `_record_kills` (counted-id set reset per floor, seeded
+  from dead enemies on load), whatever killed it — melee, bow,
+  poison, or boss. On death `_announce_death` appends the summary
+  (difficulty/depth/turns/kills/seed) as its own final log line and
+  the HUD effects line shows it, so it is never overwritten.
 - **Status:** add an entry to `data/status_effects.json`, then reference
   its key from an enemy or item. Damage/healing/stun statuses are
   data-driven; new *kinds* of effect need core code plus tests.
@@ -188,7 +201,8 @@ saved; targeting mode is transient and is not saved.
 stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
 aiming, statuses, stun immunity, equipped armor, and boss identity),
 floor items, inventory, explored
-tiles, log, seed, level, turn count, difficulty, and boss-reward state.
+tiles, log, seed, level, turn count, difficulty, enemies defeated,
+equipped weapon, and boss-reward state.
 Visible tiles
 are recomputed on load. Every field is validated; corrupt saves raise
 `SaveError` with a readable reason and never half-replace the current
@@ -212,11 +226,13 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
 - A living boss seals the stairs; defeating it grants its reward once.
 - Stun costs exactly one action, cancels held aim, and recovering
   grants one turn of stun immunity — no stun-locks.
-- Only strictly better armor equips; replaced armor drops, never
-  vanishes.
+- Only strictly better armor/weapons equip; replaced equipment
+  drops, never vanishes. Weapon bonus is melee-only.
+- Every defeated enemy is counted exactly once in the run summary,
+  across floors and save/load.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
-  death) in words, not just color.
+  death, run summary) in words, not just color.
 - Generation is deterministic per seed, so bug reports can include a seed
   and reproduce the exact dungeon.
 
