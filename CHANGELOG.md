@@ -6,6 +6,49 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-19
+
+### Added
+
+- Contributor front door: this release is about making the project
+  inviting and easy to join, with no gameplay, balance, or save
+  changes. The README now opens with a real screenshot
+  (`docs/images/aetherfall.png` — seed 35 on Normal, the hero walked
+  23 moves toward the stairs through the normal move rules, so field
+  of view and explored memory are honest in-play state) and a "New
+  here? Start contributing" section pointing at the good first
+  issues, the comment-to-claim policy (reserved for the claimer for
+  7 days), and data-only first pull requests.
+- `tools/render_screenshot.py`: headless, deterministic screenshot
+  renderer (dummy SDL drivers set before pygame import, fixed
+  animation clock, `--seed`/`--steps`/`--now-ms`/`--output`) that
+  walks the hero toward the stairs through the real `player_move`
+  rules and renders one native-size frame via `main.draw`, so the
+  README image can be regenerated whenever the look changes.
+- `CODE_OF_CONDUCT.md` (original text in the spirit of the
+  Contributor Covenant; enforcement through GitHub), a pull request
+  template (what/why, linked issue, tests run, screenshots for visual
+  changes, headless-core and data-file checklist, claim-reservation
+  note), an issue-template config linking the contributing guide and
+  good first issues, and claim guidance in the bug/feature templates.
+- `CONTRIBUTING.md` now walks through a first pull request end to end
+  (pick and claim an issue, fork, branch, run the game/tests/ruff and
+  the headless smoke, open the PR, and what review and credit to
+  expect), documents screenshot regeneration, and links the code of
+  conduct. `tests/test_community_docs.py` guards the front-door
+  files, their cross-links, the screenshot PNG, and version
+  agreement across `pyproject.toml`, the package, the README, and
+  this changelog.
+
+### Changed
+
+- Documentation and tooling only: gameplay, field of view, explored
+  memory, balance, seed generation, and the save format are
+  unchanged from 0.16.0, so 0.16.0 saves load exactly as before and
+  every seed generates the identical dungeon. No outside contributor
+  work was merged in this release; the claimable good first issues
+  remain open for newcomers.
+
 ## [0.16.0] - 2026-12-19
 
 ### Added

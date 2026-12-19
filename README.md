@@ -9,8 +9,35 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.16.0). Descend floor by floor, fight what
+> Status: early development (v0.17.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
+
+![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
+
+*A real in-play frame, not a mockup: seed 35 on Normal, after the hero
+walked 23 moves toward the stairs through the normal move rules.
+Bright tiles are in view (torch-lit, pseudo-3D walls), dimmed tiles are
+explored memory, and black tiles are still unseen. Regenerate it with
+`python tools/render_screenshot.py --seed 35 --steps 23` — the tool
+renders headlessly with a fixed animation clock, so the frame is
+deterministic.*
+
+## New here? Start contributing
+
+New contributors are very welcome, and first pull requests are
+actively looked after:
+
+- Pick a [good first issue](https://github.com/Kollok1ng9x/aetherfall/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+  — small, self-contained tasks with acceptance criteria and file
+  pointers. Many are data-only: a new enemy in `data/enemies.json` or
+  an item in `data/items.json` needs no engine code.
+- **Claim it by commenting on the issue.** The issue is then reserved
+  for you for 7 days (longer if you're making progress), and nobody
+  else — including automated development cycles — will implement or
+  duplicate it meanwhile.
+- [CONTRIBUTING.md](CONTRIBUTING.md) walks through setup, running the
+  game and tests, and opening the pull request. Everyone here follows
+  the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Features
 
@@ -159,7 +186,7 @@ engine code.
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
   shown in the log and HUD, plus one copy-friendly line —
-  `Aetherfall 0.16.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  `Aetherfall 0.17.0 | Normal | seed 1234 | depth 4 | 9 kills |
   37 turns | fallen` — as the last log line, the HUD effects line,
   and the middle of a centered death banner, matching the
   past-runs history entry field for field
@@ -385,6 +412,9 @@ docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
 tools/balance_sim.py       Deterministic difficulty-balance simulation
+tools/render_screenshot.py Headless deterministic README screenshot
+docs/images/aetherfall.png README screenshot (real frame, seed 35)
+CODE_OF_CONDUCT.md         Community expectations and enforcement
 src/aetherfall/main.py     pygame front end: game loop, input, HUD
 src/aetherfall/keybindings.py  Remappable controls + JSON config
 src/aetherfall/sprites.py  Code-drawn sprite tiles, minimap, shapes fallback
@@ -462,12 +492,16 @@ ruff check src tests tools
 - [x] Particle bursts on death, shrine use, and descending (0.16.0)
 - [x] Deterministic torch flicker + warm tint near the hero (0.16.0)
 - [x] Decorative wall torches with local light pools (0.16.0)
+- [x] Contributor front door: real screenshot + headless render tool,
+  code of conduct, PR/issue templates, first-PR walkthrough (0.17.0)
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), the
+[Code of Conduct](CODE_OF_CONDUCT.md), and the
 [good first issues](https://github.com/Kollok1ng9x/aetherfall/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
-Adding a new enemy or item is a great first contribution: it only takes a
+Comment on an issue to claim it (reserved for you for 7 days). Adding a
+new enemy or item is a great first contribution: it only takes a
 new entry in `data/enemies.json` or `data/items.json`.
 
 ## License
