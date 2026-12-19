@@ -19,6 +19,7 @@ from aetherfall.core.difficulty import (
     DIFFICULTY_ORDER,
     difficulty_settings,
 )
+from aetherfall.core.doors import LockedDoor, door_at, place_locked_door, unlock_door
 from aetherfall.core.elites import (
     EliteSettings,
     apply_elite,
@@ -33,15 +34,17 @@ from aetherfall.core.items import (
     item_from_template,
     use_item,
 )
-from aetherfall.core.map_gen import FLOOR, generate_dungeon, is_walkable
+from aetherfall.core.map_gen import FLOOR, WALL, generate_dungeon, is_walkable
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTES,
     default_settings_path,
+    load_large_text_preference,
     load_palette_preference,
     next_palette,
     normalize_palette,
     palette_label,
+    save_large_text_preference,
     save_palette_preference,
     semantic_color,
 )
@@ -59,6 +62,8 @@ from aetherfall.core.savegame import (
     SAVE_FORMAT,
     SAVE_VERSION,
     SaveError,
+    door_from_dict,
+    door_to_dict,
     fighter_from_dict,
     fighter_to_dict,
     grid_from_rows,
@@ -75,9 +80,9 @@ from aetherfall.core.seeds import random_seed, resolve_seed
 from aetherfall.core.status import (
     StatusEffect,
     apply_status,
+    break_on_damage,
     consume_stun,
     get_status,
-    is_stunned,
     status_from_template,
     tick_statuses,
 )
@@ -93,6 +98,7 @@ from aetherfall.keybindings import (
 )
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
+    draw_door,
     draw_fighter,
     draw_item,
     draw_minimap,
@@ -282,6 +288,18 @@ def load_item_templates() -> dict:
             "effect": "blink",
             "color": [170, 120, 255],
         },
+        "frost_bomb": {
+            "name": "Frost Bomb",
+            "kind": "bomb",
+            "range": 6,
+            "status_on_hit": "frozen",
+            "color": [150, 220, 255],
+        },
+        "brass_key": {
+            "name": "Brass Key",
+            "kind": "key",
+            "color": [240, 200, 80],
+        },
     }
 
 
@@ -298,6 +316,12 @@ def load_status_templates() -> dict:
             "duration": 5,
         },
         "stun": {"name": "Stun", "duration": 1, "skips_turn": True},
+        "frozen": {
+            "name": "Frozen",
+            "duration": 2,
+            "skips_turn": True,
+            "breaks_on_damage": True,
+        },
     }
 
 
@@ -340,6 +364,12 @@ def status_template(key: str | None) -> StatusEffect | None:
     return status_from_template(key, template)
 
 
+def bomb_name(key: str) -> str:
+    """Lowercase display name for a bomb item key, for log text."""
+    template = load_item_templates().get(key, {})
+    return str(template.get("name", key)).lower()
+
+
 class Game:
     """One run: descend level by level until the hero falls."""
 
@@ -354,6 +384,7 @@ class Game:
         records_path: Path | None = None,
         palette: str = PALETTE_DEFAULT,
         palette_path: Path | None = None,
+        large_text: bool = False,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -379,6 +410,9 @@ class Game:
         # (tests, tools) toggles in memory only.
         self.palette = normalize_palette(palette)
         self.palette_path = palette_path
+        # Large-text HUD preference; shares the settings file (and
+        # palette_path) with the palette, likewise never saved.
+        self.large_text = bool(large_text)
         self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
@@ -409,6 +443,7 @@ class Game:
         self.enemies: list[Fighter] = []
         self.items: list[Item] = []
         self.traps: list[Trap] = []
+        self.doors: list[LockedDoor] = []
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
         self.explored: set[tuple[int, int]] = set()
@@ -417,6 +452,10 @@ class Game:
         self.targeting_mode = False
         self.selected_target: Fighter | None = None
         self._boss_reward_claimed = False
+        # Set when a poison tick shatters the hero's frozen status at
+        # the start of an attempted action: statuses already ticked
+        # for this turn, so _finish_player_turn must not tick again.
+        self._pre_ticked_turn = False
         self.sounds: SoundBank | None = None
         self._generate_level()
 
@@ -446,6 +485,24 @@ class Game:
         self.log.append(message)
         return self.palette
 
+    def toggle_large_text(self) -> bool:
+        """Flip the large-text HUD; a free action, persisted like palette.
+
+        Reachable from the difficulty menu (T) and in game (the
+        remappable ``large_text`` action, default T), or at launch
+        with ``--large-text``. Never spends a turn.
+        """
+        self.large_text = not self.large_text
+        message = (
+            "Large text: on." if self.large_text else "Large text: off."
+        )
+        if self.palette_path is not None and not save_large_text_preference(
+            self.large_text, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.large_text
+
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
 
@@ -465,7 +522,8 @@ class Game:
                     f"{self._key_text('shoot')} shoots; {self._key_text('target')} "
                     f"targets; {self._key_text('stun')} stuns; "
                     f"{self._key_text('heal')} heals; {self._key_text('regen')} "
-                    f"regenerates; {self._key_text('blink')} reads a blink scroll."
+                    f"regenerates; {self._key_text('blink')} reads a blink scroll; "
+                    f"{self._key_text('frost')} throws a frost bomb."
                 ),
                 "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
                 "Archers aim for a turn before firing — break their line of sight!",
@@ -480,7 +538,14 @@ class Game:
                 (
                     f"Palette: {self.palette_label}. Press "
                     f"{self._key_text('palette')} to switch palettes "
-                    "(colorblind-friendly included)."
+                    "(colorblind-friendly included); "
+                    f"{self._key_text('large_text')} toggles large text."
+                ),
+                (
+                    "From level 2, a locked door guards loot: find the "
+                    "brass key on the floor and walk into the door to "
+                    "unlock it. Frost bombs freeze enemies, but any "
+                    "damage shatters the ice."
                 ),
             ]
         )
@@ -559,6 +624,11 @@ class Game:
             f"Palette: {self.palette_label} "
             "(C toggles; --palette colorblind also works)"
         )
+        lines.append(
+            "Large text: "
+            + ("on" if self.large_text else "off")
+            + " (T toggles; --large-text also works)"
+        )
         if self.entering_seed:
             lines.append(
                 f"Enter seed: {self.seed_entry}_ "
@@ -567,7 +637,7 @@ class Game:
         else:
             lines.append(
                 "Press 1, 2, or 3. Enter/Esc starts on Normal. "
-                "S enters a seed. C toggles palette."
+                "S enters a seed. C toggles palette. T toggles large text."
             )
         return lines
 
@@ -599,6 +669,7 @@ class Game:
             "enemies": [fighter_to_dict(enemy) for enemy in self.enemies],
             "items": [item_to_dict(item) for item in self.items],
             "traps": [trap_to_dict(trap) for trap in self.traps],
+            "doors": [door_to_dict(door) for door in self.doors],
             "inventory": dict(self.inventory),
             "explored": sorted(list(position) for position in self.explored),
             "log": list(self.log[-50:]),
@@ -657,6 +728,7 @@ class Game:
         # handle_key reattaches the current palette after a load.
         game.palette = PALETTE_DEFAULT
         game.palette_path = None
+        game.large_text = False
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
             raise SaveError("Save field 'new_record_note' must be text.")
@@ -734,6 +806,28 @@ class Game:
             if trap.position in trap_positions:
                 raise SaveError("Save has two traps on one tile.")
             trap_positions.add(trap.position)
+        # Doors are an additive field: older saves load with none. A
+        # locked door's tile is wall in the grid, an opened one's is
+        # floor; anything else is an impossible state.
+        doors_data = data.get("doors", [])
+        if not isinstance(doors_data, list):
+            raise SaveError("Save field 'doors' must be a list.")
+        game.doors = [
+            door_from_dict(entry, f"doors[{index}]")
+            for index, entry in enumerate(doors_data)
+        ]
+        door_positions = set()
+        for index, door in enumerate(game.doors):
+            require_in_bounds(game.grid, door.position, f"doors[{index}].position")
+            require_floor(game.grid, door.alcove, f"doors[{index}].alcove")
+            expected = WALL if door.locked else FLOOR
+            if game.grid[door.position[1]][door.position[0]] != expected:
+                raise SaveError(
+                    f"Save field 'doors[{index}]' disagrees with the grid."
+                )
+            if door.position in door_positions or door.position == game.stairs:
+                raise SaveError("Save has a door on an impossible tile.")
+            door_positions.add(door.position)
         inventory = data.get("inventory")
         if not isinstance(inventory, dict) or not all(
             isinstance(key, str)
@@ -780,6 +874,7 @@ class Game:
         # Targeting is transient UI state, never part of a save.
         game.targeting_mode = False
         game.selected_target = None
+        game._pre_ticked_turn = False
         game.sounds = None
         game.visible = set()
         game._update_fov()  # also folds visible tiles into explored
@@ -830,8 +925,28 @@ class Game:
         # not share a tile with the enemy spawned there.
         last = self.rooms[-1]
         self.stairs = (last.x + 1, last.y + 1)
+        # Locked door + loot alcove (level 2+): carved before spawns
+        # with its own RNG stream (level seed + 5). The alcove is a
+        # dead end off a room, so the stairs never need the key; the
+        # key itself joins the guaranteed item plan below.
+        door = place_locked_door(
+            self.grid,
+            self.rooms,
+            seed=self._level_seed() + 5,
+            level=self.level,
+        )
+        self.doors = [door] if door is not None else []
         self.enemies = self._spawn_enemies()
         self.items = self._spawn_items()
+        if door is not None:
+            loot_key = (
+                "elixir_of_vigor" if self.level >= 6 else "greater_health_potion"
+            )
+            templates = load_item_templates()
+            if loot_key in templates:
+                self.items.append(
+                    item_from_template(loot_key, templates[loot_key], door.alcove)
+                )
         self.traps = self._spawn_traps()
         self.explored = set()
         self._floor_cleared_announced = False
@@ -861,8 +976,11 @@ class Game:
             return
         # Descending takes a turn, so poison ticks before the hero leaves
         # this floor. Enemies on the new floor do not get a free turn.
-        self.turn_count += 1
-        self.log.extend(tick_statuses(self.player))
+        if self._pre_ticked_turn:
+            self._pre_ticked_turn = False
+        else:
+            self.turn_count += 1
+            self.log.extend(tick_statuses(self.player))
         if not self.player.is_alive:
             self._announce_death()
             return
@@ -1076,10 +1194,11 @@ class Game:
             self.inventory.get("regeneration_potion", 0) + 1
         )
         self.inventory["stun_bomb"] = self.inventory.get("stun_bomb", 0) + 1
+        self.inventory["frost_bomb"] = self.inventory.get("frost_bomb", 0) + 1
         self.log.append(
             f"{boss.name} falls! The stair ward breaks. "
             "You claim a Greater Health Potion, a Regeneration Potion, "
-            "a Stun Bomb, and 6 arrows."
+            "a Stun Bomb, a Frost Bomb, and 6 arrows."
         )
         self._play("pickup")
 
@@ -1131,6 +1250,14 @@ class Game:
         # every earlier guaranteed item keeps its tile for a seed.
         if self.level >= 2 and "blink_scroll" in templates:
             plan.append("blink_scroll")
+        # Frost bombs from level 3 and the brass key whenever this
+        # floor has a locked door; appended after blink so earlier
+        # guaranteed items keep their tiles for a seed. The key
+        # spawns in a normal room, always reachable without the door.
+        if self.level >= 3 and "frost_bomb" in templates:
+            plan.append("frost_bomb")
+        if self.doors and "brass_key" in templates:
+            plan.append("brass_key")
         rooms = list(self.rooms[1:])  # copy: never shuffle the real rooms
         if not rooms:
             return items
@@ -1164,6 +1291,8 @@ class Game:
         occupied = {self.player.position, self.stairs}
         occupied.update(enemy.position for enemy in self.enemies)
         occupied.update(item.position for item in self.items)
+        occupied.update(door.position for door in self.doors)
+        occupied.update(door.alcove for door in self.doors)
         return place_traps(
             self.grid,
             self.rooms,
@@ -1196,6 +1325,8 @@ class Game:
                 f"You step on a {trap.name}! "
                 f"It deals {trap.damage} damage."
             )
+            if self.player.is_alive:
+                self.log.extend(break_on_damage(self.player))
             self._play("player_hurt")
         if trap.status_key and self.player.is_alive:
             message = apply_status(
@@ -1243,6 +1374,20 @@ class Game:
             return None
         return item_from_template("stun_bomb", template, self.player.position)
 
+    def frost_bomb_count(self) -> int:
+        return self.inventory.get("frost_bomb", 0)
+
+    def frost_bomb(self) -> Item | None:
+        if self.frost_bomb_count() <= 0:
+            return None
+        template = load_item_templates().get("frost_bomb")
+        if template is None:
+            return None
+        return item_from_template("frost_bomb", template, self.player.position)
+
+    def key_count(self) -> int:
+        return self.inventory.get("brass_key", 0)
+
     def blink_scroll_count(self) -> int:
         return self.inventory.get("blink_scroll", 0)
 
@@ -1279,7 +1424,13 @@ class Game:
                 enemy.position for enemy in self.enemies if enemy.is_alive
             ],
             trap_positions=[trap.position for trap in self.traps],
-            item_positions=[item.position for item in self.items],
+            item_positions=[item.position for item in self.items]
+            + [
+                tile
+                for door in self.doors
+                if door.locked
+                for tile in (door.position, door.alcove)
+            ],
             rng=rng
             if rng is not None
             else random.Random(
@@ -1325,16 +1476,28 @@ class Game:
             )
         return f"Weapon: none, attack {player.effective_attack}"
 
-    def _resolve_stunned_turn(self) -> bool:
-        """If the hero is stunned, spend this action recovering.
+    def _skip_status(self, fighter: Fighter) -> StatusEffect | None:
+        """The fighter's active turn-skipping status (stun/frozen)."""
+        return next(
+            (status for status in fighter.statuses if status.skips_turn),
+            None,
+        )
 
-        Any turn-spending action attempt while stunned is the lost
-        action: regeneration/poison tick first, the stun is consumed,
-        then enemies act. Free actions (targeting cancel, save/load,
-        restart) never call this, so they cannot waste the recovery.
-        Returns True when the stunned turn was resolved.
+    def _resolve_stunned_turn(self) -> bool:
+        """If the hero must skip this action, spend it recovering.
+
+        Any turn-spending action attempt while stunned/frozen is the
+        lost action: regeneration/poison tick first, the skip is
+        consumed, then enemies act. If the poison tick shatters a
+        frozen hero, the ice breaking frees them to act this turn
+        instead (statuses already ticked, so the turn finish does
+        not tick again). Free actions (targeting cancel, save/load,
+        restart, palette/large-text toggles) never call this, so
+        they cannot waste the recovery. Returns True when the lost
+        action was resolved.
         """
-        if not self.player.is_alive or not is_stunned(self.player):
+        skip = self._skip_status(self.player)
+        if not self.player.is_alive or skip is None:
             return False
         self.cancel_targeting(log=False)
         self.turn_count += 1
@@ -1342,10 +1505,17 @@ class Game:
         if not self.player.is_alive:
             self._announce_death()
             return True
+        if self._skip_status(self.player) is None:
+            # Poison shattered the ice before the skip was consumed.
+            self._pre_ticked_turn = True
+            self.log.append("The ice breaks — you can act!")
+            return False
         consume_stun(self.player)
+        adjective = "stunned" if skip.key == "stun" else skip.name.lower()
         self.log.append(
-            "You are stunned and lose your turn! "
-            "You steady yourself; the next stun will not take hold."
+            f"You are {adjective} and lose your turn! "
+            "You steady yourself; the next stun or freeze will not "
+            "take hold."
         )
         self._play("stun")
         self._enemy_turns()
@@ -1458,6 +1628,10 @@ class Game:
         bomb = self.stun_bomb()
         return self._legal_targets(bomb.range if bomb is not None else 0)
 
+    def frost_bomb_targets(self) -> list[Fighter]:
+        bomb = self.frost_bomb()
+        return self._legal_targets(bomb.range if bomb is not None else 0)
+
     def cancel_targeting(self, *, log: bool = True) -> bool:
         """Leave targeting mode without spending a turn or arrow."""
         if not self.targeting_mode and self.selected_target is None:
@@ -1478,25 +1652,29 @@ class Game:
         """
         if not self.player.is_alive:
             return None
-        if is_stunned(self.player):
+        skip = self._skip_status(self.player)
+        if skip is not None:
+            adjective = "stunned" if skip.key == "stun" else skip.name.lower()
             self.log.append(
-                "You are stunned! Your next action will be lost; "
+                f"You are {adjective}! Your next action will be lost; "
                 f"press {self._key_text('wait')} to recover."
             )
             return None
         bow = self.bow()
         bomb = self.stun_bomb()
+        frost = self.frost_bomb()
         can_shoot = bow is not None and self.arrow_count() > 0
-        if not can_shoot and bomb is None:
+        if not can_shoot and bomb is None and frost is None:
             self.cancel_targeting(log=False)
             if bow is None:
-                self.log.append("You have no bow and no stun bombs.")
+                self.log.append("You have no bow and no bombs.")
             else:
-                self.log.append("You are out of arrows and stun bombs!")
+                self.log.append("You are out of arrows and bombs!")
             return None
         attack_range = max(
             bow.range if can_shoot and bow is not None else 0,
             bomb.range if bomb is not None else 0,
+            frost.range if frost is not None else 0,
         )
         targets = self._legal_targets(attack_range)
         if not targets:
@@ -1516,7 +1694,8 @@ class Game:
             f"HP {selected.hp}/{selected.max_hp}). "
             f"{self._key_text('target')} cycles, "
             f"{self._key_text('shoot')} shoots, {self._key_text('stun')} "
-            f"stuns, {self._key_text('cancel')} cancels."
+            f"stuns, {self._key_text('frost')} freezes, "
+            f"{self._key_text('cancel')} cancels."
         )
         self._play("target")
         return selected
@@ -1572,44 +1751,62 @@ class Game:
         self._finish_player_turn()
 
     def throw_stun_bomb(self) -> None:
-        """Throw a stun bomb (G); costs a bomb and a turn on a legal throw.
+        """Throw a stun bomb (G); see :meth:`_throw_bomb`."""
+        self._throw_bomb("stun_bomb")
 
-        Plain G throws at the first suggested target; in targeting mode
-        G throws at the selected target. A stunned enemy loses its next
-        action and any aim it was holding is cancelled. Failed throws
+    def throw_frost_bomb(self) -> None:
+        """Throw a frost bomb (X); see :meth:`_throw_bomb`.
+
+        A frozen enemy loses its next two actions (duration 2) and
+        any aim it was holding, unless damage shatters the ice first.
+        """
+        self._throw_bomb("frost_bomb")
+
+    def _throw_bomb(self, key: str) -> None:
+        """Throw a status bomb; costs a bomb and a turn on a legal throw.
+
+        Plain throw aims at the first suggested target; in targeting
+        mode it throws at the selected target. The victim loses its
+        next action(s) and any held aim is cancelled. Failed throws
         (no bombs, no legal target, invalid selection) spend nothing.
-        A target still steadied from a recent stun shakes the bomb off,
-        but the bomb and turn are spent — the log says so plainly.
+        A target still steadied from a recent skip shakes the bomb
+        off, but the bomb and turn are spent — the log says so.
         """
         if not self.player.is_alive or self._resolve_stunned_turn():
             return
-        bomb = self.stun_bomb()
+        bomb = self.stun_bomb() if key == "stun_bomb" else self.frost_bomb()
         if bomb is None:
             self.cancel_targeting(log=False)
-            self.log.append("You have no stun bombs left.")
+            self.log.append(f"You have no {bomb_name(key)}s left.")
             return
-        targets = self.stun_bomb_targets()
+        targets = (
+            self.stun_bomb_targets()
+            if key == "stun_bomb"
+            else self.frost_bomb_targets()
+        )
         if self.targeting_mode:
             target = self.selected_target
             if target is None or target not in targets:
                 self.cancel_targeting(log=False)
                 self.log.append(
-                    "Your selected target is not a legal stun-bomb throw. "
-                    f"Press {self._key_text('target')} to target again."
+                    f"Your selected target is not a legal {bomb_name(key)} "
+                    f"throw. Press {self._key_text('target')} to target again."
                 )
                 return
         elif targets:
             target = targets[0]
         else:
-            self.log.append("No enemy in stun-bomb range with a clear throw.")
+            self.log.append(
+                f"No enemy in {bomb_name(key)} range with a clear throw."
+            )
             return
         self.cancel_targeting(log=False)
-        self.inventory["stun_bomb"] -= 1
+        self.inventory[key] -= 1
         message = apply_status(target, status_template(bomb.status_on_hit))
         if message and "shakes off" not in message:
             target.aiming = False
         self.log.append(
-            f"You throw a Stun Bomb at {target.name}. {message or ''}".strip()
+            f"You throw a {bomb.name} at {target.name}. {message or ''}".strip()
         )
         self._play("stun")
         self._finish_player_turn()
@@ -1633,6 +1830,28 @@ class Game:
         if not self.player.is_alive or self._resolve_stunned_turn():
             return
         target = (self.player.position[0] + dx, self.player.position[1] + dy)
+        door = door_at(self.doors, target)
+        if door is not None and door.locked:
+            if self.key_count() <= 0:
+                # Like a wall bump: no turn spent, but the log says why.
+                self.log.append(
+                    "A locked door bars the way. Find a brass key on "
+                    "this floor, then walk into the door to unlock it."
+                )
+                return
+            self.inventory["brass_key"] -= 1
+            unlock_door(self.grid, door)
+            self.cancel_targeting(log=False)
+            self.player.position = target
+            self.log.append(
+                "You unlock the door with a brass key and step through."
+            )
+            self._play("pickup")
+            self._pick_up_items()
+            self._update_fov()
+            self._spot_traps()
+            self._finish_player_turn()
+            return
         enemy = self.enemy_at(target)
         if enemy is not None:
             self.cancel_targeting(log=False)
@@ -1781,6 +2000,10 @@ class Game:
 
     def _finish_player_turn(self) -> None:
         """End the hero's turn: poison ticks, then enemies act."""
+        if self._pre_ticked_turn:
+            self._pre_ticked_turn = False
+            self._enemy_turns()
+            return
         self.turn_count += 1
         self.log.extend(tick_statuses(self.player))
         if not self.player.is_alive:
@@ -1806,12 +2029,18 @@ class Game:
                     enemy.aiming = False
                     self._play("enemy_death")
                     continue
+            skip = self._skip_status(enemy)
             if consume_stun(enemy):
-                # Stun cancels any held aim: the archer/boss must spend
-                # a fresh turn aiming after it recovers.
+                # The skip cancels any held aim: the archer/boss must
+                # spend a fresh turn aiming after it recovers.
                 enemy.aiming = False
+                adjective = (
+                    "stunned"
+                    if skip is None or skip.key == "stun"
+                    else skip.name.lower()
+                )
                 self.log.append(
-                    f"{enemy.name} is stunned and loses its turn!"
+                    f"{enemy.name} is {adjective} and loses its turn!"
                 )
                 self._play("stun")
                 continue
@@ -1875,8 +2104,9 @@ class Game:
         on a boss floor whose stairs are explored, it marks the stairs
         (the boss room) rather than tracking the boss through walls.
         Revealed traps are marked once their tile is explored (live
-        and spent traps are distinguished); hidden traps, enemies,
-        and items are never marked.
+        and spent traps are distinguished), as are explored doors
+        (locked vs opened); hidden traps, enemies, and items are
+        never marked.
         """
         boss = self.living_boss()
         boss_marker = None
@@ -1895,22 +2125,35 @@ class Game:
                 for trap in self.traps
                 if trap.revealed and trap.position in self.explored
             ),
+            "doors": sorted(
+                (door.position, door.locked)
+                for door in self.doors
+                if door.position in self.explored
+            ),
         }
 
     def hud_lines(self) -> list[str]:
         """HUD text lines (status, inventory/armor, effects, controls).
 
         Kept as data so tests can assert armor/stun wording headlessly
-        and ``draw`` only has to blit lines.
+        and ``draw`` only has to blit lines. With large text on, the
+        same information is split into shorter lines that fit beside
+        the minimap at the larger font (see ``draw``).
         """
         poison = get_status(self.player, "poison")
         regeneration = get_status(self.player, "regeneration")
         stun = get_status(self.player, "stun")
+        frozen = get_status(self.player, "frozen")
         effects = []
         if stun is not None:
             effects.append(
                 f"STUNNED ({stun.turns_remaining} turn) — next action lost, "
                 f"{self._key_text('wait')} recovers"
+            )
+        if frozen is not None:
+            effects.append(
+                f"FROZEN ({frozen.turns_remaining} turns) — damage "
+                f"shatters the ice, {self._key_text('wait')} recovers"
             )
         if poison is not None:
             effects.append(f"POISONED ({poison.turns_remaining} turns, Q cures)")
@@ -1919,8 +2162,57 @@ class Game:
                 f"REGENERATING (+{regeneration.healing_per_turn} HP/turn, "
                 f"{regeneration.turns_remaining} turns)"
             )
-        if self.player.stun_immunity > 0 and stun is None:
-            effects.append("STEADIED (next stun will not take hold)")
+        if self.player.stun_immunity > 0 and stun is None and frozen is None:
+            effects.append("STEADIED (next stun/freeze will not take hold)")
+        effects_text = (
+            self.run_summary()
+            if not self.player.is_alive
+            else "   ".join(effects)
+            if effects
+            else "No status effects"
+        )
+        if self.large_text:
+            return [
+                (
+                    f"Level {self.level}  {self.difficulty_label}  "
+                    f"Seed {self.seed}  "
+                    f"HP {self.player.hp}/{self.player.max_hp}  "
+                    f"Enemies: {sum(e.is_alive for e in self.enemies)}"
+                ),
+                f"{self.armor_text()}   {self.weapon_text()}",
+                (
+                    f"Heal: {self.potion_count()}  "
+                    f"Regen: {self.regeneration_potion_count()}  "
+                    f"Stun: {self.stun_bomb_count()}  "
+                    f"Frost: {self.frost_bomb_count()}  "
+                    f"Blink: {self.blink_scroll_count()}  "
+                    f"Arrows: {self.arrow_count()}  "
+                    f"Keys: {self.key_count()}"
+                ),
+                (
+                    f"{effects_text}  Palette: {self.palette_label} "
+                    f"({self._key_text('palette')})  "
+                    f"Large text ({self._key_text('large_text')})"
+                ),
+                (
+                    f"{move_keys_text(self.keybindings)} move  "
+                    f"{self._key_text('target')} target  "
+                    f"{self._key_text('shoot')} shoot  "
+                    f"{self._key_text('stun')} stun  "
+                    f"{self._key_text('frost')} frost  "
+                    f"{self._key_text('heal')} heal  "
+                    f"{self._key_text('regen')} regen  "
+                    f"{self._key_text('blink')} blink"
+                ),
+                (
+                    f"{self._key_text('wait')} wait  "
+                    f"{self._key_text('descend', limit=1)} descend  "
+                    f"{self._key_text('save')} save  "
+                    f"{self._key_text('load')} load  "
+                    f"{self._key_text('restart')} restart  "
+                    f"{self._key_text('cancel')} cancel"
+                ),
+            ]
         return [
             (
                 f"Level {self.level}   {self.difficulty_label}   "
@@ -1933,18 +2225,14 @@ class Game:
                 f"Healing potions: {self.potion_count()}   "
                 f"Regen potions: {self.regeneration_potion_count()}   "
                 f"Stun bombs: {self.stun_bomb_count()}   "
+                f"Frost bombs: {self.frost_bomb_count()}   "
                 f"Blink scrolls: {self.blink_scroll_count()}   "
                 f"Arrows: {self.arrow_count()}   "
+                f"Keys: {self.key_count()}   "
                 f"{self.weapon_text()}"
             ),
             (
-                (
-                    self.run_summary()
-                    if not self.player.is_alive
-                    else "   ".join(effects)
-                    if effects
-                    else "No status effects"
-                )
+                effects_text
                 + f"   Palette: {self.palette_label} "
                 f"({self._key_text('palette')})"
             ),
@@ -2006,6 +2294,12 @@ def draw(
                 mode=mode,
                 dimmed=trap.position not in game.visible,
                 palette=palette,
+            )
+    for door in game.doors:
+        if door.position in game.explored:
+            draw_door(
+                screen, door, font, tile=TILE_SIZE, mode=mode,
+                dimmed=door.position not in game.visible, palette=palette,
             )
     for item in game.items:
         if item.position in game.visible:
@@ -2082,8 +2376,16 @@ def draw(
         )
 
     hud_top = GRID_HEIGHT * TILE_SIZE
+    # Large text: bigger bold font on a black panel (high contrast),
+    # with the compact hud_lines layout; normal text is unchanged.
+    hud_font = (
+        pygame.font.SysFont(None, 24, bold=True) if game.large_text else font
+    )
+    hud_color = (255, 255, 255) if game.large_text else COLOR_TEXT
     pygame.draw.rect(
-        screen, COLOR_HUD, (0, hud_top, GRID_WIDTH * TILE_SIZE, HUD_HEIGHT)
+        screen,
+        (0, 0, 0) if game.large_text else COLOR_HUD,
+        (0, hud_top, GRID_WIDTH * TILE_SIZE, HUD_HEIGHT),
     )
     lines = game.hud_lines()
     target = game.selected_target
@@ -2095,6 +2397,7 @@ def draw(
             f"{game._key_text('target')} cycle   "
             f"{game._key_text('shoot')} shoot   "
             f"{game._key_text('stun')} stun   "
+            f"{game._key_text('frost')} frost   "
             f"{game._key_text('cancel')} cancel"
         )
     elif boss is not None:
@@ -2106,15 +2409,33 @@ def draw(
         target_text = (
             f"{game._key_text('target')}: choose a target   "
             f"{game._key_text('shoot')}: quick shot   "
-            f"{game._key_text('stun')}: stun bomb"
+            f"{game._key_text('stun')}: stun bomb   "
+            f"{game._key_text('frost')}: frost bomb"
         )
-    for index, line in enumerate(lines):
-        screen.blit(font.render(line, True, COLOR_TEXT), (8, hud_top + 6 + index * 20))
-    screen.blit(font.render(target_text, True, color_target), (8, hud_top + 92))
-    for index, message in enumerate(game.log[-2:]):
+    if game.large_text:
+        # 6 compact HUD lines + target + latest log line at 21px
+        # spacing fits the 176px HUD beside the minimap.
+        hud_rows = lines + [target_text] + game.log[-1:]
+        for index, line in enumerate(hud_rows):
+            color = color_target if index == len(lines) else hud_color
+            screen.blit(
+                hud_font.render(line, True, color),
+                (8, hud_top + 4 + index * 21),
+            )
+    else:
+        for index, line in enumerate(lines):
+            screen.blit(
+                font.render(line, True, COLOR_TEXT),
+                (8, hud_top + 6 + index * 20),
+            )
         screen.blit(
-            font.render(message, True, COLOR_TEXT), (8, hud_top + 118 + index * 20)
+            font.render(target_text, True, color_target), (8, hud_top + 92)
         )
+        for index, message in enumerate(game.log[-2:]):
+            screen.blit(
+                font.render(message, True, COLOR_TEXT),
+                (8, hud_top + 118 + index * 20),
+            )
     draw_minimap(
         screen,
         game.grid,
@@ -2137,7 +2458,9 @@ def _draw_difficulty_menu(
 ) -> None:
     """Run-start overlay: difficulty (1/2/3), best records, seed entry."""
     lines = game.difficulty_menu_lines()
-    width = 800
+    if game.large_text:
+        font = pygame.font.SysFont(None, 24, bold=True)
+    width = 980 if game.large_text else 800
     height = 64 + len(lines) * 30
     left = (GRID_WIDTH * TILE_SIZE - width) // 2
     top = (GRID_HEIGHT * TILE_SIZE - height) // 2
@@ -2164,7 +2487,8 @@ def handle_key(
     loaded game on load, otherwise the same object). While the
     difficulty menu is open, 1/2/3 choose, Enter/Esc start on
     Normal, S opens seed entry (digits, Backspace, Enter to
-    confirm, Esc to cancel), and C toggles the palette; menu keys
+    confirm, Esc to cancel), C toggles the palette, and T toggles
+    large text; menu keys
     take precedence over bindings so a remapped action can never
     soft-lock run start.
     """
@@ -2197,6 +2521,8 @@ def handle_key(
             game.seed_entry = ""
         elif key == pygame.K_c:
             game.toggle_palette()
+        elif key == pygame.K_t:
+            game.toggle_large_text()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -2218,6 +2544,10 @@ def handle_key(
         game.use_blink_scroll()
     elif action == "palette":
         game.toggle_palette()
+    elif action == "large_text":
+        game.toggle_large_text()
+    elif action == "frost":
+        game.throw_frost_bomb()
     elif action == "shoot":
         game.shoot()
     elif action == "stun":
@@ -2238,6 +2568,7 @@ def handle_key(
             loaded.keybindings = dict(game.keybindings)
             loaded.palette = game.palette
             loaded.palette_path = game.palette_path
+            loaded.large_text = game.large_text
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
             loaded.sounds = sounds
@@ -2254,6 +2585,7 @@ def handle_key(
             records_path=game.records_path,
             palette=game.palette,
             palette_path=game.palette_path,
+            large_text=game.large_text,
         )
         fresh.sounds = sounds
         return fresh
@@ -2289,6 +2621,17 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--large-text",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "large-text high-contrast HUD/log. Overrides the saved "
+            "preference and is saved for future launches; "
+            "--no-large-text turns it off. Pressing T in game "
+            "toggles too."
+        ),
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
@@ -2313,6 +2656,13 @@ def main(argv: list[str] | None = None) -> None:
     palette = args.palette or load_palette_preference(settings_path)
     if args.palette is not None:
         save_palette_preference(palette, settings_path)
+    large_text = (
+        args.large_text
+        if args.large_text is not None
+        else load_large_text_preference(settings_path)
+    )
+    if args.large_text is not None:
+        save_large_text_preference(large_text, settings_path)
     game = Game(
         seed=seed,
         keybindings=keybindings,
@@ -2321,6 +2671,7 @@ def main(argv: list[str] | None = None) -> None:
         records_path=default_records_path(),
         palette=palette,
         palette_path=settings_path,
+        large_text=large_text,
     )
     game.sounds = sounds
     for error in binding_errors:

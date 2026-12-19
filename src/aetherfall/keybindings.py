@@ -35,10 +35,12 @@ ACTIONS = (
     "target",
     "shoot",
     "stun",
+    "frost",
     "heal",
     "regen",
     "blink",
     "palette",
+    "large_text",
     "wait",
     "descend",
     "cancel",
@@ -55,10 +57,12 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "target": (pygame.K_TAB,),
     "shoot": (pygame.K_f,),
     "stun": (pygame.K_g,),
+    "frost": (pygame.K_x,),
     "heal": (pygame.K_q, pygame.K_h),
     "regen": (pygame.K_e,),
     "blink": (pygame.K_b,),
     "palette": (pygame.K_c,),
+    "large_text": (pygame.K_t,),
     "wait": (pygame.K_SPACE,),
     "descend": (pygame.K_GREATER, pygame.K_PERIOD, pygame.K_RETURN, pygame.K_KP_ENTER),
     "cancel": (pygame.K_ESCAPE,),
@@ -166,6 +170,7 @@ def controls_text(bindings: dict[str, tuple[int, ...]]) -> str:
         f"{action_keys_text(bindings, 'target')} target "
         f"{action_keys_text(bindings, 'shoot')} shoot "
         f"{action_keys_text(bindings, 'stun')} stun "
+        f"{action_keys_text(bindings, 'frost')} frost "
         f"{action_keys_text(bindings, 'cancel')} cancel "
         f"{action_keys_text(bindings, 'heal')} heal "
         f"{action_keys_text(bindings, 'regen')} regen "

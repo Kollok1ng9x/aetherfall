@@ -13,7 +13,10 @@ item/trap/status/boss/target/minimap colors to a hue+brightness set
 that stays distinguishable under common color-vision deficiencies,
 on top of the silhouettes/glyphs/labels that never rely on color.
 Elite enemies additionally get a star marker + ring in both modes
-and both palettes, and blink scrolls have their own sprite/glyph.
+and both palettes, blink scrolls have their own sprite/glyph, locked
+doors draw as a barred door with a keyhole (``+`` glyph in shapes),
+brass keys have their own sprite/glyph, and frozen fighters get a
+snowflake marker.
 
 Renderer modes:
 
@@ -40,6 +43,7 @@ import os
 import pygame
 
 from aetherfall.core.combat import Fighter
+from aetherfall.core.doors import LockedDoor
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR
 from aetherfall.core.palette import (
@@ -63,6 +67,7 @@ COLOR_STAIRS = (255, 255, 255)
 COLOR_POISON = (110, 230, 110)
 COLOR_REGENERATION = (90, 220, 230)
 COLOR_STUN = (250, 230, 90)
+COLOR_FROZEN = (150, 220, 255)
 COLOR_ELITE = (255, 210, 60)
 COLOR_OUTLINE = (15, 15, 22)
 COLOR_SKIN = (240, 205, 160)
@@ -221,6 +226,63 @@ def draw_trap(
     )
 
 
+def draw_door(
+    screen: pygame.Surface,
+    door: LockedDoor,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """A locked (or opened) door: barred slab plus keyhole, both modes.
+
+    Locked doors keep a ``+`` glyph and a filled keyhole; opened
+    doors draw as an open frame with the glyph gone, so state never
+    depends on color alone.
+    """
+    left, top = door.position[0] * tile, door.position[1] * tile
+    center = _center(door.position, tile)
+    base = semantic_color(palette, "door")
+    color = dim(base, 2) if dimmed else base
+    if mode == RENDERER_SPRITES:
+        try:
+            pygame.draw.rect(
+                screen, dim(color, 2), (left + 3, top + 2, tile - 6, tile - 4)
+            )
+            pygame.draw.rect(
+                screen, color, (left + 3, top + 2, tile - 6, tile - 4), 2
+            )
+            if door.locked:
+                for offset in (8, 12, 16):  # bars
+                    pygame.draw.line(
+                        screen, color,
+                        (left + offset, top + 3), (left + offset, top + tile - 3), 2,
+                    )
+                pygame.draw.circle(screen, COLOR_OUTLINE, center, 3)
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE, center, (center[0], center[1] + 5), 2
+                )
+            else:
+                pygame.draw.line(
+                    screen, color,
+                    (left + 5, top + tile - 3), (left + tile - 5, top + 3), 2,
+                )
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.rect(screen, dim(color, 2), (left + 2, top + 2, tile - 4, tile - 4))
+    pygame.draw.rect(screen, color, (left + 2, top + 2, tile - 4, tile - 4), 2)
+    if door.locked:
+        glyph = font.render("+", True, color)
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
 # -- items ---------------------------------------------------------------
 
 
@@ -300,12 +362,23 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
         pygame.draw.circle(screen, (45, 45, 60), (x, y + 2), 7)
         pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 2), 7, 1)
         pygame.draw.rect(screen, COLOR_WOOD, (x - 2, y - 8, 4, 3))
-        # Fuse spark + starburst: a stun bomb, readable by shape.
-        stun = status_color(palette, "stun", COLOR_STUN)
-        for dx, dy in ((0, -12), (-5, -10), (5, -10)):
-            pygame.draw.line(screen, stun, (x, y - 8), (x + dx, y + dy), 2)
-        pygame.draw.line(screen, stun, (x - 3, y + 2), (x + 3, y + 2), 2)
-        pygame.draw.line(screen, stun, (x, y - 1), (x, y + 5), 2)
+        if item.status_on_hit == "frozen":
+            # Snowflake burst: a frost bomb, distinct from stun's star.
+            frost = status_color(palette, "frozen", COLOR_FROZEN)
+            for dx, dy in ((0, -12), (-5, -10), (5, -10)):
+                pygame.draw.line(screen, frost, (x, y - 8), (x + dx, y + dy), 2)
+            for dx, dy in ((0, 5), (0, -5), (5, 0), (-5, 0),
+                           (4, 4), (-4, -4), (4, -4), (-4, 4)):
+                pygame.draw.line(
+                    screen, frost, (x, y + 2), (x + dx, y + 2 + dy), 1
+                )
+        else:
+            # Fuse spark + starburst: a stun bomb, readable by shape.
+            stun = status_color(palette, "stun", COLOR_STUN)
+            for dx, dy in ((0, -12), (-5, -10), (5, -10)):
+                pygame.draw.line(screen, stun, (x, y - 8), (x + dx, y + dy), 2)
+            pygame.draw.line(screen, stun, (x - 3, y + 2), (x + 3, y + 2), 2)
+            pygame.draw.line(screen, stun, (x, y - 1), (x, y + 5), 2)
     elif item.kind == "melee_weapon":
         if item.attack_bonus >= 3:  # axe: haft plus broad head
             pygame.draw.line(screen, COLOR_WOOD, (x - 5, y + 9), (x + 4, y - 8), 3)
@@ -344,6 +417,12 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             pygame.draw.line(
                 screen, color, (x + 8, y - 8), (x + 8 + dx // 2, y - 8 + dy // 2), 2
             )
+    elif item.kind == "key":
+        # Ring bow, shaft, and two teeth: a key by silhouette.
+        pygame.draw.circle(screen, color, (x - 5, y - 5), 5, 3)
+        pygame.draw.line(screen, color, (x - 2, y - 2), (x + 8, y + 8), 3)
+        pygame.draw.line(screen, color, (x + 4, y + 4), (x + 8, y + 1), 2)
+        pygame.draw.line(screen, color, (x + 7, y + 7), (x + 11, y + 4), 2)
     elif item.kind == "weapon":
         pygame.draw.arc(
             screen, COLOR_WOOD, (x - 8, y - 10, 14, 20), -1.2, 1.2, 3
@@ -373,6 +452,7 @@ _ITEM_GLYPHS = {
     "weapon": "B",
     "melee_weapon": "W",
     "scroll": "%",
+    "key": "K",
 }
 
 
@@ -595,7 +675,7 @@ _FIGHTER_SPRITES = {
 def draw_status_markers(
     screen: pygame.Surface, fighter: Fighter, center, palette: str = PALETTE_DEFAULT
 ) -> None:
-    """Poison/regen/stun markers: rings plus shape glyphs, both modes."""
+    """Poison/regen/frozen/stun markers: rings plus glyphs, both modes."""
     x, y = center
     if get_status(fighter, "poison") is not None:
         color = status_color(palette, "poison", COLOR_POISON)
@@ -608,6 +688,14 @@ def draw_status_markers(
         pygame.draw.circle(screen, color, center, 8, 2)
         pygame.draw.line(screen, color, (x + 6, y - 12), (x + 12, y - 12), 2)
         pygame.draw.line(screen, color, (x + 9, y - 15), (x + 9, y - 9), 2)
+    if get_status(fighter, "frozen") is not None:
+        color = status_color(palette, "frozen", COLOR_FROZEN)
+        pygame.draw.circle(screen, color, center, 11, 2)
+        # Snowflake overhead: crossed spokes, distinct from stun's zigzag.
+        cx, cy = x, y - 15
+        for dx, dy in ((0, 5), (0, -5), (5, 0), (-5, 0),
+                       (4, 4), (-4, -4), (4, -4), (-4, 4)):
+            pygame.draw.line(screen, color, (cx, cy), (cx + dx, cy + dy), 2)
     if get_status(fighter, "stun") is not None:
         color = status_color(palette, "stun", COLOR_STUN)
         pygame.draw.circle(screen, color, center, 11, 2)
@@ -786,6 +874,13 @@ def draw_minimap(
             pygame.draw.line(
                 screen, trap_marker, (cx - 2, cy + 2), (cx + 2, cy - 2), 2
             )
+    for position, locked in markers.get("doors", []):
+        cx, cy = marker_center(position)
+        door_marker = semantic_color(palette, "minimap_door")
+        # Square outline: a door; filled center while still locked.
+        pygame.draw.rect(screen, door_marker, (cx - 3, cy - 3, 6, 6), 1)
+        if locked:
+            pygame.draw.circle(screen, door_marker, (cx, cy), 1)
     stairs = markers.get("stairs")
     if stairs is not None:
         cx, cy = marker_center(stairs)
