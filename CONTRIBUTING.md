@@ -26,11 +26,11 @@ pip install -e ".[dev]"
   which also covers items (including armor, melee weapons, stun/frost
   bombs, blink scrolls, and brass keys), status effects (including
   stun and frozen), traps, locked doors, elite enemies, healing
-  shrines, the colorblind-friendly palette, large text,
-  inventory/help overlays, targeting, boss floors,
+  shrines, the colorblind-friendly palette, large text, mute,
+  inventory/help/inspect/records overlays, targeting, boss floors,
   sprite tiles, remappable controls, difficulty scaling, best-run
-  records, seeded run entry, the minimap, turn flow, and the save
-  format.
+  records and past-runs history, seeded run entry, the minimap,
+  turn flow, and the save format.
 - **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
   before opening a pull request, and add tests for new core behavior.
 - **Small, focused pull requests** are easier to review than large ones.

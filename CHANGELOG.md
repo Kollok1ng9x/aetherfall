@@ -6,6 +6,66 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
+### Added
+
+- Mute toggle (#28): press **M** on the difficulty menu (fixed) or
+  in game (remappable `mute` action), or launch with `--mute` /
+  `--no-mute`, to silence the procedural sound effects. It is a
+  free action that never spends a turn or wastes a stunned/frozen
+  recovery, the menu and HUD always name the sound state, and the
+  choice persists as `muted` in `~/.aetherfall/settings.json`
+  alongside the palette and large-text settings — each setting
+  preserves the others, and a missing/corrupt settings file means
+  sound on. Playback is gated both in `SoundBank` and in
+  `Game._play`, so a bank attached after toggling (load/restart)
+  cannot leak sound while muted.
+- Enemy inspection / look mode (#29): press **L** (remappable
+  `inspect` action; fixed L on the difficulty menu, including
+  during seed entry) for a free-action overlay, in the
+  inventory/help panel style, naming one visible enemy — HP,
+  attack/defense, speed, distance, tier, ranged profile,
+  status-on-hit, elite/boss state, aiming, and active statuses
+  (including steadied immunity). Live stats include
+  difficulty/elite scaling; tier and status details come from
+  `data/enemies.json`/`data/status_effects.json`
+  (`Game.inspect_lines`, testable data like `inventory_lines`).
+  Pressing L again cycles through visible enemies (aiming first,
+  then nearest, deterministic tie-breakers) instead of closing;
+  Esc or the cancel key closes, other overlay keys switch, and
+  every other key waits. Only living enemies inside the field of
+  view are ever named — explored-but-unseen and unexplored
+  enemies are never revealed — and a ring plus `INSPECT` label
+  marks the shown enemy. It fits the window in large-text mode
+  (high-contrast panel, font-metric tested) and never spends a
+  turn or wastes a stunned/frozen recovery.
+- Past-runs history (#30): every finished run (difficulty, depth,
+  kills, turns, seed, ISO date, outcome) is appended exactly once
+  on death to `~/.aetherfall/history.json` (or
+  `$AETHERFALL_HISTORY`), beside the best-run records, capped at
+  the last 20 runs, newest first, and written atomically (temp
+  file, then replace) so a crash cannot corrupt it
+  (`core/records.py`, headless like best-run records; loading
+  never raises and invalid entries are skipped). Press **P**
+  (remappable `records` action; fixed P on the menu) for a
+  free-action records overlay showing the best run per difficulty
+  and the ten newest history entries. A corrupt/missing history
+  never breaks the menu or run start, and best-run records are
+  unchanged.
+
+### Changed
+
+- New default keys **M** (mute), **L** (inspect), and **P**
+  (records); existing keybinding configs that used M, L, or P for
+  another action will now report that duplicate and keep the
+  default for that action, as with any duplicate.
+- Save format remains version 1 with no new fields: mute is a
+  front-end preference (kept across load/restart, not saved),
+  overlays and the inspected enemy are transient UI, and the
+  past-runs history lives in its own file, so 0.11.0 saves load
+  unchanged and a loaded dead run never re-records its history.
+
 ## [0.11.0] - 2026-12-19
 
 ### Added

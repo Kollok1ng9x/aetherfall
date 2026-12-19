@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.11.0). Descend floor by floor, fight what
+> Status: early development (v0.12.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -74,6 +74,23 @@ engine code.
   HUD/log with a compact layout that still fits beside the minimap.
   The choice persists in `~/.aetherfall/settings.json` alongside the
   palette
+- **Mute toggle:** press **M** on the difficulty menu or in game
+  (remappable `mute` action), or launch with `--mute`
+  (`--no-mute` turns sound back on), to silence the procedural
+  sound effects. It is a free action, the menu and HUD always name
+  the sound state, and the choice persists in
+  `~/.aetherfall/settings.json` alongside the palette and
+  large-text settings (each preserves the others; a corrupt
+  settings file means sound on)
+- **Enemy inspection (look mode):** press **L** (remappable
+  `inspect` action) for a free-action overlay naming one visible
+  enemy — HP, attack/defense, speed, distance, ranged profile,
+  status-on-hit, elite/boss state, aiming, and active statuses,
+  built from `data/enemies.json`/`data/status_effects.json`.
+  Press **L** again to cycle through the enemies you can see
+  (aiming first, then nearest); Esc closes. Enemies outside your
+  field of view are never revealed, and inspecting never spends
+  a turn
 - Health potions and stronger brews defined in `data/items.json`;
   pick them up by walking over them, drink healing potions with **Q**
   and regeneration potions with **E**
@@ -98,6 +115,15 @@ engine code.
   shown on the difficulty menu, and noted in the death summary
   ("New best depth on Hard!"). A corrupt records file never crashes
   the game
+- **Past-runs history:** every finished run (difficulty, depth,
+  kills, turns, seed, date, outcome) is appended to
+  `~/.aetherfall/history.json` (or `$AETHERFALL_HISTORY`), beside
+  the best-run records, capped at the last 20 runs, newest first,
+  written atomically so a crash cannot corrupt it. Press **P**
+  (remappable `records` action) on the menu or in game for a
+  free-action records overlay with the best runs and recent
+  history; a corrupt or missing history never breaks the menu or
+  a run
 - **Trap tiles:** hidden spike traps (flat damage) and snare traps
   (stun) from `data/traps.json`, placed deterministically each floor
   away from the entrance, stairs, and spawns. Step next to one to
@@ -190,6 +216,7 @@ aetherfall            # random seed, shown at run start
 aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
 aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 aetherfall --large-text          # large-text high-contrast HUD (saved)
+aetherfall --mute                # silence sound effects (saved)
 ```
 
 ## Controls
@@ -207,7 +234,10 @@ aetherfall --large-text          # large-text high-contrast HUD (saved)
 | B | Read a blink scroll: teleport to a random visible tile (turn + scroll) |
 | C | Toggle default / colorblind-friendly palette (free) |
 | T | Toggle large-text high-contrast HUD (free) |
+| M | Toggle sound on/off (free) |
 | I | Inventory overlay: items, equipment, statuses (free) |
+| L | Inspect a visible enemy; press again to cycle (free, Esc closes) |
+| P | Records overlay: best runs and past-runs history (free) |
 | F1 | Help overlay: controls and core rules (free) |
 | Space | Wait one turn |
 | > or Enter | Descend the stairs (stand on `>` first) |
@@ -217,20 +247,25 @@ aetherfall --large-text          # large-text high-contrast HUD (saved)
 | S (at run start) | Enter a seed: digits, Enter confirms, Esc cancels |
 | C (at run start) | Toggle the color palette |
 | T (at run start) | Toggle large text |
+| M (at run start) | Toggle sound on/off |
 | I (at run start) | Inventory overlay (free) |
+| L (at run start) | Inspect overlay (free) |
+| P (at run start) | Records overlay (free) |
 | F1 (at run start) | Help overlay (free) |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
 (actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
-`frost`, `heal`, `regen`, `blink`, `palette`, `large_text`,
-`inventory`, `help`, `wait`,
+`frost`, `heal`, `regen`, `blink`, `palette`, `large_text`, `mute`,
+`inventory`, `help`, `inspect`, `records`, `wait`,
 `descend`, `cancel`, `save`, `load`, `restart`; values are key names
 like `"j"`, `"tab"`, `"space"`, `"f5"`, or a list of them). The
 difficulty menu keys (1/2/3, Enter/Esc for Normal, S for seed entry,
-C for palette, T for large text, I for inventory, F1 for help) are
+C for palette, T for large text, M for sound, I for inventory,
+L for inspect, P for past runs, F1 for help) are
 fixed so a remap can never lock run start. While an overlay is open,
-other keys wait until it is closed (Esc or the same key).
+other keys wait until it is closed (Esc or the same key; the inspect
+key cycles visible enemies instead of closing).
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions, armor, and weapons start appearing too.
@@ -264,10 +299,10 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   items.py                 Item effects
   savegame.py              Versioned JSON save format and validation
   difficulty.py            Story/Normal/Hard scaling table
-  records.py               Best-run records per difficulty (JSON)
+  records.py               Best-run records + past-runs history (JSON)
   seeds.py                 Run-seed parsing and validation
   traps.py                 Trap placement and reveal rules
-  palette.py               Palettes + saved settings (palette, large text)
+  palette.py               Palettes + saved settings (palette, large text, mute)
   doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
   elites.py                Elite enemy modifiers and scaling
@@ -308,6 +343,9 @@ ruff check src tests tools
 - [x] Inventory/item inspection overlay (0.11.0)
 - [x] Controls/help overlay (0.11.0)
 - [x] Healing shrine interactable (0.11.0)
+- [x] Mute/volume toggle for sound effects (0.12.0)
+- [x] Enemy inspection / look mode (0.12.0)
+- [x] Past-runs history with records overlay (0.12.0)
 
 ## Contributing
 
