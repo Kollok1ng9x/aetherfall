@@ -20,6 +20,7 @@ snowflake marker, the venom viper coils with a forked tongue and
 venom drop, and healing shrines draw as a stone altar with a
 glowing orb (``&`` glyph in shapes) and ward shrines as a shield
 (``§`` glyph); spent shrines are dimmed and cracked, orb/shield gone.
+Smoke bombs draw as a canister under a cloud of puffs (``~`` glyph).
 
 Renderer modes:
 
@@ -554,6 +555,17 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             pygame.draw.line(
                 screen, color, (x + 8, y - 8), (x + 8 + dx // 2, y - 8 + dy // 2), 2
             )
+    elif item.kind == "smoke":
+        # Canister under a billowing cloud: puffs, not a fuse/star,
+        # so it never reads as a stun/frost bomb by silhouette.
+        for dx, dy, radius in ((-6, -6, 5), (0, -9, 6), (6, -6, 5), (0, -4, 6)):
+            pygame.draw.circle(screen, color, (x + dx, y + dy), radius)
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (x + dx, y + dy), radius, 1
+            )
+        pygame.draw.rect(screen, (45, 45, 60), (x - 4, y + 2, 8, 7))
+        pygame.draw.rect(screen, COLOR_OUTLINE, (x - 4, y + 2, 8, 7), 1)
+        pygame.draw.line(screen, color, (x - 4, y + 5), (x + 4, y + 5), 2)
     elif item.kind == "key":
         # Ring bow, shaft, and two teeth: a key by silhouette.
         pygame.draw.circle(screen, color, (x - 5, y - 5), 5, 3)
@@ -590,6 +602,7 @@ _ITEM_GLYPHS = {
     "melee_weapon": "W",
     "scroll": "%",
     "key": "K",
+    "smoke": "~",
 }
 
 

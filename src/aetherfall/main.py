@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import random
+from datetime import date
 from pathlib import Path
 
 import pygame
@@ -39,12 +40,14 @@ from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTES,
     default_settings_path,
+    load_fullscreen_preference,
     load_large_text_preference,
     load_muted_preference,
     load_palette_preference,
     next_palette,
     normalize_palette,
     palette_label,
+    save_fullscreen_preference,
     save_large_text_preference,
     save_muted_preference,
     save_palette_preference,
@@ -85,7 +88,7 @@ from aetherfall.core.savegame import (
     trap_from_dict,
     trap_to_dict,
 )
-from aetherfall.core.seeds import random_seed, resolve_seed
+from aetherfall.core.seeds import daily_seed, random_seed, resolve_seed
 from aetherfall.core.shrines import (
     Shrine,
     ShrineSettings,
@@ -95,6 +98,7 @@ from aetherfall.core.shrines import (
     use_shrine,
     use_ward_shrine,
 )
+from aetherfall.core.smoke import aim_suppressed, clear_aims
 from aetherfall.core.status import (
     StatusEffect,
     apply_status,
@@ -341,6 +345,12 @@ def load_item_templates() -> dict:
             "kind": "key",
             "color": [240, 200, 80],
         },
+        "smoke_bomb": {
+            "name": "Smoke Bomb",
+            "kind": "smoke",
+            "smoke_turns": 3,
+            "color": [170, 175, 185],
+        },
     }
 
 
@@ -461,11 +471,19 @@ class Game:
         large_text: bool = False,
         muted: bool = False,
         history_path: Path | None = None,
+        daily: bool = False,
+        fullscreen: bool = False,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
         # one rolled instead; shown in the menu and opening log.
         self.seed_message = seed_message
+        # Daily run: the seed came from the calendar date (see
+        # core/seeds.daily_seed). The flag only names the seed as
+        # daily in the menu/HUD/log; generation is identical, and
+        # the flag is saved so a loaded daily run still names it.
+        # Entering a seed manually (or a random restart) clears it.
+        self.daily = bool(daily)
         self.difficulty = (
             difficulty if difficulty in DIFFICULTIES else DEFAULT_DIFFICULTY
         )
@@ -503,6 +521,12 @@ class Game:
         # Mute preference; shares the settings file too. _play checks
         # it directly, so sounds attached later are silenced as well.
         self.muted = bool(muted)
+        # Fullscreen preference; shares the settings file too. The
+        # main loop owns the actual display mode and applies this
+        # state (SCALED, so the logical size never changes); the
+        # game only records/toggles/persists it, which keeps the
+        # toggle testable headlessly.
+        self.fullscreen = bool(fullscreen)
         self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
@@ -549,6 +573,10 @@ class Game:
         self._death_announced = False
         self.targeting_mode = False
         self.selected_target: Fighter | None = None
+        # Active smoke: enemy phases of ranged-aim suppression left
+        # (see core/smoke.py for the counting contract). Run state,
+        # saved additively; a fresh run starts clear.
+        self.smoke_turns = 0
         self._boss_reward_claimed = False
         # Set when a poison tick shatters the hero's frozen status at
         # the start of an attempted action: statuses already ticked
@@ -560,6 +588,13 @@ class Game:
     @property
     def difficulty_label(self) -> str:
         return difficulty_settings(self.difficulty).label
+
+    @property
+    def seed_label(self) -> str:
+        """Menu/log seed wording, naming a daily seed as daily."""
+        if self.daily:
+            return f"Daily seed: {self.seed}"
+        return f"Seed: {self.seed}"
 
     @property
     def palette_label(self) -> str:
@@ -623,6 +658,36 @@ class Game:
             message += " (Could not save the preference.)"
         self.log.append(message)
         return self.muted
+
+    @property
+    def fullscreen_label(self) -> str:
+        return "on" if self.fullscreen else "off"
+
+    def toggle_fullscreen(self) -> bool:
+        """Flip fullscreen/windowed; a free action, persisted.
+
+        **F11** is a fixed key (like the menu keys), reachable on
+        the difficulty menu, in game, while an overlay is open, and
+        during seed entry; ``--fullscreen`` / ``--windowed`` set it
+        at launch. It never spends a turn or wastes a
+        stunned/frozen recovery, and never restarts the run: the
+        main loop notices the state change and re-applies the
+        display mode with ``pygame.SCALED``, so the logical size —
+        and every HUD/overlay/minimap layout — is identical in
+        both modes.
+        """
+        self.fullscreen = not self.fullscreen
+        message = (
+            "Fullscreen: on (F11 toggles)."
+            if self.fullscreen
+            else "Fullscreen: off, windowed (F11 toggles)."
+        )
+        if self.palette_path is not None and not save_fullscreen_preference(
+            self.fullscreen, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.fullscreen
 
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
@@ -771,6 +836,12 @@ class Game:
                 f"{self._key_text('blink')} read: teleport to a random "
                 "visible safe tile (costs a turn)."
             )
+        if kind == "smoke":
+            return (
+                f"{self._key_text('smoke')} use: clear enemy aim; "
+                "ranged enemies cannot aim for "
+                f"{template.get('smoke_turns', 3)} turns (costs a turn)."
+            )
         if kind == "key":
             return "walk into a locked door to unlock it (key is spent)."
         return "carried item."
@@ -822,6 +893,12 @@ class Game:
                 f"{'turn' if self.player.stun_immunity == 1 else 'turns'}; "
                 "stun/freeze will not take hold)"
             )
+        if self.smoke_turns > 0:
+            entries.append(
+                f"Smoke ({self.smoke_turns} "
+                f"{'turn' if self.smoke_turns == 1 else 'turns'}; "
+                "ranged aim suppressed)"
+            )
         if not entries:
             lines.append("Active statuses: none.")
         else:
@@ -851,7 +928,8 @@ class Game:
                 f"Target {self._key_text('target')}; shoot "
                 f"{self._key_text('shoot')}; stun bomb "
                 f"{self._key_text('stun')}; frost bomb "
-                f"{self._key_text('frost')}."
+                f"{self._key_text('frost')}; smoke bomb "
+                f"{self._key_text('smoke')}."
             ),
             (
                 f"Heal {self._key_text('heal')}; regeneration "
@@ -876,9 +954,12 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "C palette, T large text, M sound,"
+                "D daily seed, C palette, T large text, M sound,"
             ),
-            "I inventory, L inspect, P past runs, F1 help.",
+            (
+                "I inventory, L inspect, P past runs, F1 help, "
+                "F11 fullscreen."
+            ),
             "Goal: find the stairs (>) and descend as deep as you can.",
             (
                 "Every 5th level the Aether Warden's ward seals the "
@@ -912,8 +993,9 @@ class Game:
             ),
             "against the next stun or freeze, so neither can lock you out.",
             (
-                "Ranged enemies aim for a turn first — break line of "
-                "sight, close in, or shoot first."
+                "Ranged enemies aim for a turn first — break sight, "
+                f"close in, shoot, or smoke ({self._key_text('smoke')}) "
+                "to clear aim."
             ),
             (
                 "Star-marked elites (level 3+) are tougher and always "
@@ -921,7 +1003,7 @@ class Game:
             ),
             (
                 "Free actions: targeting/cancel, palette, large text, "
-                "mute, and overlays."
+                "mute, fullscreen (F11), and overlays."
             ),
             self._overlay_footer("help"),
         ]
@@ -1041,6 +1123,12 @@ class Game:
                 "Aiming at you: it fires next turn if the shot "
                 "stays legal."
             )
+        elif enemy.ranged_range and aim_suppressed(self.smoke_turns):
+            word = "turn" if self.smoke_turns == 1 else "turns"
+            lines.append(
+                f"Smoke: aiming suppressed ({self.smoke_turns} "
+                f"{word} left); it must close in to hurt you."
+            )
         entries = [
             (
                 f"{status.name} ({status.turns_remaining} "
@@ -1089,9 +1177,14 @@ class Game:
         lines = [
             (
                 f"You descend into Aetherfall. "
-                f"Difficulty: {self.difficulty_label}. Seed: {self.seed}."
+                f"Difficulty: {self.difficulty_label}. {self.seed_label}."
             ),
         ]
+        if self.daily:
+            lines.append(
+                "Daily run: today's date is the seed (YYYYMMDD), "
+                "so everyone gets this dungeon today."
+            )
         if self.seed_message:
             lines.append(self.seed_message)
         lines.extend(
@@ -1105,7 +1198,12 @@ class Game:
                     f"{self._key_text('frost')} throws a frost bomb."
                 ),
                 "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
-                "Archers aim for a turn before firing — break their line of sight!",
+                (
+                    "Archers aim for a turn before firing — break their "
+                    f"line of sight, or use a smoke bomb "
+                    f"({self._key_text('smoke')}, from level 2) to "
+                    "clear their aim!"
+                ),
                 (
                     "Watch for hidden traps: step next to one to spot it, "
                     "then walk around it — stepping on it springs it."
@@ -1120,7 +1218,9 @@ class Game:
                     "(colorblind-friendly included); "
                     f"{self._key_text('large_text')} toggles large text; "
                     f"sound is {self.sound_label} "
-                    f"({self._key_text('mute')} toggles)."
+                    f"({self._key_text('mute')} toggles); "
+                    f"fullscreen is {self.fullscreen_label} "
+                    "(F11 toggles)."
                 ),
                 (
                     f"Press {self._key_text('inventory')} to inspect "
@@ -1186,6 +1286,7 @@ class Game:
             color=COLOR_PLAYER,
         )
         self.inventory = {"health_potion": 1, "short_bow": 1, "arrows": 12}
+        self.smoke_turns = 0
         self.log = self._opening_log()
         self._death_announced = False
         self._generate_level()
@@ -1202,6 +1303,9 @@ class Game:
         """
         if not self.choosing_difficulty:
             return "Seeds can only be entered at run start."
+        # A hand-entered (or rejection-rolled random) seed is not
+        # the daily seed, even if the digits happen to match.
+        self.daily = False
         self.seed, self.seed_message = resolve_seed(text)
         self.entering_seed = False
         self.seed_entry = ""
@@ -1211,13 +1315,33 @@ class Game:
             return self.seed_message
         return f"Seed set to {self.seed}."
 
+    def start_daily(self, on: date | None = None) -> str:
+        """Set the run seed to today's daily seed; returns a message.
+
+        Only valid while the menu is open (press **D** there, or
+        launch with ``--daily``). The floor regenerates from the
+        daily seed and the menu stays open so the player still
+        picks a difficulty; the run then names itself a daily run
+        in the menu, HUD, and log. ``on`` is injectable for tests.
+        """
+        if not self.choosing_difficulty:
+            return "Daily runs start from the run-start menu."
+        self.seed = daily_seed(on)
+        self.daily = True
+        self.seed_message = None
+        self.entering_seed = False
+        self.seed_entry = ""
+        self.level = 1
+        self._generate_level()
+        return f"Daily seed: {self.seed}."
+
     def difficulty_menu_lines(self) -> list[str]:
         """Run-start menu text: difficulties, best records, and seed.
 
         Kept as data so tests can assert records/seed wording
         headlessly and ``draw`` only has to blit lines.
         """
-        lines = ["Choose difficulty", f"Seed: {self.seed}"]
+        lines = ["Choose difficulty", self.seed_label]
         if self.seed_message:
             lines.append(self.seed_message)
         for index, key in enumerate(DIFFICULTY_ORDER):
@@ -1241,6 +1365,10 @@ class Game:
             "(M toggles; --mute also works)"
         )
         lines.append(
+            f"Fullscreen: {self.fullscreen_label} "
+            "(F11 toggles; --fullscreen also works)"
+        )
+        lines.append(
             "I inventory. L inspect. P past runs. F1 help. "
             "(Free; Esc closes.)"
         )
@@ -1252,7 +1380,7 @@ class Game:
         else:
             lines.append(
                 "Press 1, 2, or 3. Enter/Esc starts on Normal. "
-                "S enters a seed."
+                "S enters a seed. D daily seed."
             )
         return lines
 
@@ -1265,6 +1393,8 @@ class Game:
             "version": SAVE_VERSION,
             "game_version": __version__,
             "seed": self.seed,
+            "daily": self.daily,
+            "smoke_turns": self.smoke_turns,
             "difficulty": self.difficulty,
             "level": self.level,
             "turn_count": self.turn_count,
@@ -1316,6 +1446,22 @@ class Game:
         game.seed = data.get("seed")
         if not isinstance(game.seed, int) or isinstance(game.seed, bool):
             raise SaveError("Save field 'seed' must be an integer.")
+        # Daily is an additive field: older saves load as non-daily.
+        daily = data.get("daily", False)
+        if not isinstance(daily, bool):
+            raise SaveError("Save field 'daily' must be true or false.")
+        game.daily = daily
+        # Smoke is an additive field: older saves load with none.
+        smoke_turns = data.get("smoke_turns", 0)
+        if (
+            not isinstance(smoke_turns, int)
+            or isinstance(smoke_turns, bool)
+            or smoke_turns < 0
+        ):
+            raise SaveError(
+                "Save field 'smoke_turns' must be a non-negative integer."
+            )
+        game.smoke_turns = smoke_turns
         game.level = data.get("level")
         if (
             not isinstance(game.level, int)
@@ -1350,6 +1496,7 @@ class Game:
         game.palette_path = None
         game.large_text = False
         game.muted = False
+        game.fullscreen = False
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
             raise SaveError("Save field 'new_record_note' must be text.")
@@ -1852,10 +1999,11 @@ class Game:
         )
         self.inventory["stun_bomb"] = self.inventory.get("stun_bomb", 0) + 1
         self.inventory["frost_bomb"] = self.inventory.get("frost_bomb", 0) + 1
+        self.inventory["smoke_bomb"] = self.inventory.get("smoke_bomb", 0) + 1
         self.log.append(
             f"{boss.name} falls! The stair ward breaks. "
             "You claim a Greater Health Potion, a Regeneration Potion, "
-            "a Stun Bomb, a Frost Bomb, and 6 arrows."
+            "a Stun Bomb, a Frost Bomb, a Smoke Bomb, and 6 arrows."
         )
         self._play("pickup")
 
@@ -1915,6 +2063,13 @@ class Game:
             plan.append("frost_bomb")
         if self.doors and "brass_key" in templates:
             plan.append("brass_key")
+        # Smoke bombs from level 2 (like stun bombs/blink scrolls),
+        # appended after the brass key so every earlier guaranteed
+        # item keeps its tile for a seed. Only the smoke bomb's own
+        # tile is new; traps/shrines placed afterwards avoid it, so
+        # their tiles may shift versus older versions.
+        if self.level >= 2 and "smoke_bomb" in templates:
+            plan.append("smoke_bomb")
         rooms = list(self.rooms[1:])  # copy: never shuffle the real rooms
         if not rooms:
             return items
@@ -2158,6 +2313,61 @@ class Game:
 
     def blink_scroll_count(self) -> int:
         return self.inventory.get("blink_scroll", 0)
+
+    def smoke_bomb_count(self) -> int:
+        return self.inventory.get("smoke_bomb", 0)
+
+    def smoke_bomb(self) -> Item | None:
+        """The carried smoke bomb template, if any are carried."""
+        if self.smoke_bomb_count() <= 0:
+            return None
+        template = load_item_templates().get("smoke_bomb")
+        if template is None:
+            return None
+        return item_from_template(
+            "smoke_bomb", template, self.player.position
+        )
+
+    def use_smoke_bomb(self) -> bool:
+        """Use a smoke bomb (V): clear all aim, suppress ranged aim.
+
+        Costs the bomb and a turn only on success; with no bombs
+        nothing is spent (like a failed shot). Every living enemy's
+        held aim/telegraph is cancelled at once — boss included —
+        and while the smoke lasts (the item's ``smoke_turns`` enemy
+        phases, counting the phase right after use; see
+        core/smoke.py) ranged enemies cannot acquire aim and must
+        close in instead. Melee is unaffected. Using another bomb
+        refreshes the smoke to its full duration; it never stacks.
+        While stunned/frozen the attempt is the lost action and the
+        bomb is kept, like every other turn-spending action; any
+        smoke already active still ticks down that enemy phase.
+        Reuses the stun sound — no new audio asset.
+        """
+        if not self.player.is_alive or self._resolve_stunned_turn():
+            return False
+        bomb = self.smoke_bomb()
+        if bomb is None:
+            self.log.append("You have no smoke bombs left.")
+            return False
+        self.cancel_targeting(log=False)
+        self.inventory["smoke_bomb"] -= 1
+        cleared = clear_aims(self.enemies)
+        self.smoke_turns = bomb.smoke_turns
+        word = "turn" if bomb.smoke_turns == 1 else "turns"
+        message = (
+            f"You set off a {bomb.name} — smoke billows around you! "
+            f"Ranged enemies cannot aim for {bomb.smoke_turns} {word}."
+        )
+        if cleared:
+            message += (
+                f" {', '.join(cleared)} lose"
+                f"{'s' if len(cleared) == 1 else ''} the shot."
+            )
+        self.log.append(message)
+        self._play("stun")
+        self._finish_player_turn()
+        return True
 
     def use_blink_scroll(self, rng: random.Random | None = None) -> bool:
         """Read a blink scroll (B): teleport to a random visible tile.
@@ -2888,9 +3098,18 @@ class Game:
             # Ranged enemies telegraph: one turn aiming (drawn as a line
             # and "!" plus a log line), then they fire only if the shot
             # is still legal. Moving out of sight, closing to melee, or
-            # killing the archer all answer the telegraph.
-            if enemy.ranged_range and can_ranged_attack(
-                self.grid, enemy.position, self.player.position, enemy.ranged_range
+            # killing the archer all answer the telegraph. While smoke
+            # is active they cannot acquire (or hold) aim at all and
+            # fall through to pathfinding/melee below.
+            if (
+                enemy.ranged_range
+                and not aim_suppressed(self.smoke_turns)
+                and can_ranged_attack(
+                    self.grid,
+                    enemy.position,
+                    self.player.position,
+                    enemy.ranged_range,
+                )
             ):
                 if not enemy.aiming:
                     enemy.aiming = True
@@ -2928,6 +3147,15 @@ class Game:
         ):
             self._floor_cleared_announced = True
             self.log.append("Floor cleared! Find the stairs (>) and descend.")
+        # Smoke ticks down at the end of the enemy phase it just
+        # covered (see core/smoke.py). No expiry line after death:
+        # the share line stays the last log line.
+        if self.smoke_turns > 0:
+            self.smoke_turns -= 1
+            if self.smoke_turns == 0 and self.player.is_alive:
+                self.log.append(
+                    "The smoke clears — ranged enemies can aim again."
+                )
 
 
     def minimap_markers(self) -> dict:
@@ -3020,6 +3248,9 @@ class Game:
                 f"{'turn' if self.player.stun_immunity == 1 else 'turns'}; "
                 "stun/freeze will not take hold)"
             )
+        if self.smoke_turns > 0:
+            word = "turn" if self.smoke_turns == 1 else "turns"
+            effects.append(f"SMOKE ({self.smoke_turns} {word})")
         # An explored shrine is named in the HUD (ready vs spent) so
         # its state is never color/glyph alone; an unexplored shrine
         # is never hinted at.
@@ -3040,7 +3271,7 @@ class Game:
         effects_text = (
             self.share_summary_line()
             if not self.player.is_alive
-            else "   ".join(effects)
+            else "  ".join(effects)
             if effects
             else "No status effects"
         )
@@ -3048,17 +3279,23 @@ class Game:
             return [
                 (
                     f"Level {self.level}  {self.difficulty_label}  "
-                    f"Seed {self.seed}  "
+                    f"{'Daily seed' if self.daily else 'Seed'} {self.seed}  "
                     f"HP {self.player.hp}/{self.player.max_hp}  "
-                    f"Enemies: {sum(e.is_alive for e in self.enemies)}"
+                    f"Enemies: {sum(e.is_alive for e in self.enemies)}  "
+                    f"Fullscreen: {self.fullscreen_label} (F11)"
                 ),
-                f"{self.armor_text()}   {self.weapon_text()}",
+                (
+                    f"{self.armor_text()}   {self.weapon_text()}   "
+                    f"Sound: {self.sound_label} "
+                    f"({self._key_text('mute')})"
+                ),
                 (
                     f"Heal: {self.potion_count()}  "
                     f"Regen: {self.regeneration_potion_count()}  "
                     f"Stun: {self.stun_bomb_count()}  "
                     f"Frost: {self.frost_bomb_count()}  "
                     f"Blink: {self.blink_scroll_count()}  "
+                    f"Smoke: {self.smoke_bomb_count()}  "
                     f"Arrows: {self.arrow_count()}  "
                     f"Keys: {self.key_count()}"
                 ),
@@ -3067,11 +3304,12 @@ class Game:
                 effects_text
                 if not self.player.is_alive
                 else (
-                    f"{effects_text}  Palette: {self.palette_label} "
+                    # Tighter join than normal text so smoke +
+                    # both shrine tags still fit beside the minimap.
+                    f"{'  '.join(effects) if effects else effects_text}"
+                    f"  Palette: {self.palette_label} "
                     f"({self._key_text('palette')})  "
-                    f"Large text ({self._key_text('large_text')})  "
-                    f"Sound: {self.sound_label} "
-                    f"({self._key_text('mute')})"
+                    f"Large text ({self._key_text('large_text')})"
                 ),
                 (
                     f"{move_keys_text(self.keybindings)} move  "
@@ -3079,6 +3317,7 @@ class Game:
                     f"{self._key_text('shoot')} shoot  "
                     f"{self._key_text('stun')} stun  "
                     f"{self._key_text('frost')} frost  "
+                    f"{self._key_text('smoke')} smoke  "
                     f"{self._key_text('heal')} heal  "
                     f"{self._key_text('regen')} regen  "
                     f"{self._key_text('blink')} blink"
@@ -3098,11 +3337,12 @@ class Game:
             ]
         return [
             (
-                f"Level {self.level}   {self.difficulty_label}   "
-                f"Seed {self.seed}   "
-                f"Hero HP {self.player.hp}/{self.player.max_hp}   "
-                f"Enemies left: {sum(e.is_alive for e in self.enemies)}   "
-                f"{self.armor_text()}"
+                f"Level {self.level}  {self.difficulty_label}  "
+                f"{'Daily seed' if self.daily else 'Seed'} {self.seed}  "
+                f"HP {self.player.hp}/{self.player.max_hp}  "
+                f"Enemies: {sum(e.is_alive for e in self.enemies)}  "
+                f"{self.armor_text()}  {self.weapon_text()}  "
+                f"Fullscreen: {self.fullscreen_label} (F11)"
             ),
             (
                 f"Healing potions: {self.potion_count()}   "
@@ -3110,21 +3350,21 @@ class Game:
                 f"Stun bombs: {self.stun_bomb_count()}   "
                 f"Frost bombs: {self.frost_bomb_count()}   "
                 f"Blink scrolls: {self.blink_scroll_count()}   "
+                f"Smoke bombs: {self.smoke_bomb_count()}   "
                 f"Arrows: {self.arrow_count()}   "
-                f"Keys: {self.key_count()}   "
-                f"{self.weapon_text()}"
+                f"Keys: {self.key_count()}"
             ),
             (
                 effects_text
                 if not self.player.is_alive
                 else effects_text
-                + f"   Palette: {self.palette_label} "
-                f"({self._key_text('palette')})   "
+                + f"  Palette: {self.palette_label} "
+                f"({self._key_text('palette')})  "
                 f"Sound: {self.sound_label} "
-                f"({self._key_text('mute')})   "
-                f"{self._key_text('inventory')} inventory   "
-                f"{self._key_text('inspect')} inspect   "
-                f"{self._key_text('records')} past runs   "
+                f"({self._key_text('mute')})  "
+                f"{self._key_text('inventory')} inventory  "
+                f"{self._key_text('inspect')} inspect  "
+                f"{self._key_text('records')} past runs  "
                 f"{self._key_text('help')} help"
             ),
             controls_text(self.keybindings),
@@ -3293,6 +3533,19 @@ def draw(
             screen, game.player, font, tile=TILE_SIZE, mode=mode,
             is_hero=True, palette=palette,
         )
+        if game.smoke_turns > 0:
+            # Grey puffs ring the hero while smoke suppresses aim;
+            # the HUD SMOKE tag names the turns, so the state is
+            # never shape/color alone.
+            center = (
+                game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
+                game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
+            )
+            for dx, dy in ((-10, -8), (0, -12), (10, -8), (-11, 4), (11, 4)):
+                pygame.draw.circle(
+                    screen, (170, 175, 185),
+                    (center[0] + dx, center[1] + dy), 5, 2,
+                )
 
     hud_top = GRID_HEIGHT * TILE_SIZE
     # Large text: bigger bold font on a black panel (high contrast),
@@ -3529,13 +3782,19 @@ def handle_key(
     a turn or waste a stunned/frozen recovery. While the
     difficulty menu is open, 1/2/3 choose, Enter/Esc start on
     Normal, S opens seed entry (digits, Backspace, Enter to
-    confirm, Esc to cancel), C toggles the palette, T toggles
+    confirm, Esc to cancel), D sets the daily seed, C toggles
+    the palette, T toggles
     large text, M toggles sound, and I/L/P/F1 open the
     inventory/inspect/records/help overlays (the remapped overlay
     actions work too unless they collide with a fixed menu key);
     menu keys take precedence over bindings so a remapped action
-    can never soft-lock run start.
+    can never soft-lock run start. **F11** toggles fullscreen in
+    every state (menu, seed entry, overlay, in game) as a free
+    action; the main loop applies the display mode change.
     """
+    if key == pygame.K_F11:
+        game.toggle_fullscreen()
+        return game
     if game.overlay is not None:
         action = action_for_key(game.keybindings, key)
         if key == pygame.K_ESCAPE or action == "cancel":
@@ -3591,8 +3850,9 @@ def handle_key(
             return game
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
         fixed_menu_keys = {
-            *menu_keys, pygame.K_s, pygame.K_c, pygame.K_t, pygame.K_m,
-            pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE,
+            *menu_keys, pygame.K_s, pygame.K_d, pygame.K_c, pygame.K_t,
+            pygame.K_m, pygame.K_RETURN, pygame.K_KP_ENTER,
+            pygame.K_ESCAPE,
         }
         menu_action = action_for_key(game.keybindings, key)
         if key == pygame.K_F1 or (
@@ -3616,6 +3876,10 @@ def handle_key(
         elif key == pygame.K_s:
             game.entering_seed = True
             game.seed_entry = ""
+        elif key == pygame.K_d:
+            # Fixed menu key: D is move_right in game, but menu
+            # keys take precedence while the menu is open.
+            game.start_daily()
         elif key == pygame.K_c:
             game.toggle_palette()
         elif key == pygame.K_t:
@@ -3641,6 +3905,8 @@ def handle_key(
         game.use_regeneration_potion()
     elif action == "blink":
         game.use_blink_scroll()
+    elif action == "smoke":
+        game.use_smoke_bomb()
     elif action == "palette":
         game.toggle_palette()
     elif action == "large_text":
@@ -3673,6 +3939,7 @@ def handle_key(
             loaded.palette_path = game.palette_path
             loaded.large_text = game.large_text
             loaded.muted = game.muted
+            loaded.fullscreen = game.fullscreen
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
             loaded.history_path = game.history_path
@@ -3696,6 +3963,7 @@ def handle_key(
             large_text=game.large_text,
             muted=game.muted,
             history_path=game.history_path,
+            fullscreen=game.fullscreen,
         )
         # Keep the in-memory history too: it may hold a run whose
         # history write failed, which a reload would lose.
@@ -3723,6 +3991,15 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
             "run seed (whole number, 0 to 2147483647); the same seed "
             "and difficulty reproduce the same dungeon. Invalid seeds "
             "are rejected and a random seed is used instead."
+        ),
+    )
+    parser.add_argument(
+        "--daily",
+        action="store_true",
+        help=(
+            "start today's daily run: the seed is today's date as "
+            "YYYYMMDD, the same for everyone today (pressing D on "
+            "the difficulty menu does the same). Overrides --seed."
         ),
     )
     parser.add_argument(
@@ -3757,21 +4034,70 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--fullscreen",
+        dest="fullscreen",
+        action="store_true",
+        default=None,
+        help=(
+            "start fullscreen (the logical window size is scaled, "
+            "so layout is unchanged). Overrides the saved preference "
+            "and is saved for future launches; --windowed starts "
+            "windowed. Pressing F11 in game toggles too."
+        ),
+    )
+    parser.add_argument(
+        "--windowed",
+        "--no-fullscreen",
+        dest="fullscreen",
+        action="store_false",
+        default=argparse.SUPPRESS,
+        help="start windowed; see --fullscreen.",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
 
 
+def launch_seed(
+    args: argparse.Namespace, on: date | None = None
+) -> tuple[int, str | None, bool]:
+    """Resolve launch flags to ``(seed, seed_message, daily)``.
+
+    ``--daily`` wins over ``--seed`` (documented in ``--help``);
+    otherwise the entered/random seed rules apply unchanged.
+    """
+    if getattr(args, "daily", False):
+        return daily_seed(on), None, True
+    seed, seed_message = resolve_seed(args.seed)
+    return seed, seed_message, False
+
+
+def display_flags(fullscreen: bool) -> int:
+    """pygame display flags for a mode; always SCALED.
+
+    ``pygame.SCALED`` keeps the logical size at the windowed size
+    and scales it to the display in fullscreen, so HUD, overlays,
+    and the minimap render identically in both modes and toggling
+    never needs a layout change.
+    """
+    flags = pygame.SCALED
+    if fullscreen:
+        flags |= pygame.FULLSCREEN
+    return flags
+
+
+def apply_display_mode(fullscreen: bool) -> pygame.Surface:
+    """(Re)create the display surface in the requested mode."""
+    return pygame.display.set_mode(
+        (GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT),
+        display_flags(fullscreen),
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     args = parse_cli_args(argv)
-    seed, seed_message = resolve_seed(args.seed)
-    pygame.init()
-    screen = pygame.display.set_mode(
-        (GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT)
-    )
-    pygame.display.set_caption("Aetherfall")
-    font = pygame.font.SysFont(None, 20)
-    clock = pygame.time.Clock()
+    seed, seed_message, daily = launch_seed(args)
     keybindings, binding_errors = load_keybindings()
     settings_path = default_settings_path()
     # --palette wins over the saved preference and becomes the new
@@ -3794,6 +4120,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.mute is not None:
         save_muted_preference(muted, settings_path)
+    fullscreen = (
+        args.fullscreen
+        if args.fullscreen is not None
+        else load_fullscreen_preference(settings_path)
+    )
+    if args.fullscreen is not None:
+        save_fullscreen_preference(fullscreen, settings_path)
+    pygame.init()
+    screen = apply_display_mode(fullscreen)
+    pygame.display.set_caption("Aetherfall")
+    font = pygame.font.SysFont(None, 20)
+    clock = pygame.time.Clock()
     sounds = SoundBank(muted=muted)
     game = Game(
         seed=seed,
@@ -3806,18 +4144,34 @@ def main(argv: list[str] | None = None) -> None:
         large_text=large_text,
         muted=muted,
         history_path=default_history_path(),
+        daily=daily,
+        fullscreen=fullscreen,
     )
     game.sounds = sounds
     for error in binding_errors:
         game.log.append(f"Keybindings: {error}")
 
     running = True
+    applied_fullscreen = game.fullscreen
     while running:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN:
                 game = handle_key(event.key, game, sounds)
+                if game.fullscreen != applied_fullscreen:
+                    # F11 toggled the state; apply the mode without
+                    # restarting the run. SCALED keeps the logical
+                    # size, so nothing re-layouts.
+                    try:
+                        screen = apply_display_mode(game.fullscreen)
+                        applied_fullscreen = game.fullscreen
+                    except pygame.error as error:
+                        game.fullscreen = applied_fullscreen
+                        screen = apply_display_mode(applied_fullscreen)
+                        game.log.append(
+                            f"Could not switch display mode: {error}"
+                        )
         draw(screen, game, font)
         clock.tick(30)
 
