@@ -6,6 +6,97 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+### Added
+
+- Frost wraith enemy (#25): a tier-3 ranged freezer defined in
+  `data/enemies.json` (`status_on_hit: "frozen"`, range 5, modest
+  ranged attack 5, 18 HP), spawning through the existing tier pool
+  deterministically per seed and able to spawn elite from level 3
+  like any enemy. Its shots are telegraphed (aim for a turn first,
+  like archers), so breaking line of sight, closing to melee, or
+  shooting first is the counterplay; melee hits freeze too. The
+  hero frozen flow works end to end: the HUD names the remaining
+  turns, any damage shatters the ice, and recovering or breaking
+  free grants one turn of immunity, so a wraith cannot
+  freeze-lock the hero (its next shot shakes off). It has its own
+  code-drawn sprite (tattered cloak, ice-shard crown, snowflake
+  orb), an `F` shapes glyph, and a distinct colorblind-palette
+  color. Adding it to the tier pool changes enemy composition for
+  existing seeds: the same seed + difficulty reproduces the
+  0.11.0 floor exactly, but not the 0.10.0 one.
+- Inventory/item inspection overlay (#26): press **I** (remappable
+  `inventory` action) for a free-action overlay listing carried
+  items with counts and what each does — heal amount, status
+  inflicted/cured, key/blink/bomb rules — built from
+  `data/items.json`/`data/status_effects.json` fields and the
+  active keybindings (`Game.inventory_lines`, testable data like
+  `hud_lines`), plus equipped armor/weapon and active statuses
+  (including steadied immunity). It works on the difficulty menu
+  and in game, fits the window with large text on (high-contrast
+  panel, font-metric tested with a full inventory), never spends
+  a turn or wastes a stunned/frozen recovery, and closes with Esc
+  or the same key; other keys wait while it is open, so menu keys
+  still cannot soft-lock run start.
+- Controls/help overlay: press **F1** (remappable `help` action;
+  **H** stays heal's classic alternate, so help could not take H
+  without breaking existing controls) for the active keybindings
+  (remaps respected) and the core rules — goal, boss stair seal,
+  locked doors, traps, statuses and anti-lock immunity, ranged
+  telegraphs, elites. Free action on the difficulty menu (fixed
+  F1/I there, including during seed entry) and in game, sharing
+  the inventory overlay's panel rendering; Esc or F1 closes, and
+  pressing the other overlay key switches.
+- Healing shrine interactable (#27): from level 2, about half of
+  floors hold one shrine, tuned in `data/shrines.json`
+  (`heal_fraction: 0.4`, `min_level: 2`, `chance: 0.5`, `&` glyph)
+  with placement/use rules in `core/shrines.py`. It places last
+  with its own RNG stream (level seed + 6) on a reachable room tile
+  nothing else claimed — never the stairs, hero spawn, locked-door
+  tile or alcove, a trap, an enemy (boss included), or any item
+  (guaranteed items included), and never inside the boss room on
+  boss floors — so a seed's layout, spawns, items, traps, doors,
+  and elites are exactly what they were before shrines; only the
+  shrine is new. Stepping onto it while hurt restores 40% of max
+  HP (rounded, capped at max) once and spends it; the move is the
+  turn, so enemies still act, and no status is cured. At full HP
+  stepping on it spends nothing and the log says it stays ready;
+  a spent shrine is ordinary walkable floor costing only the
+  normal move, and waiting on a shrine does not use it. Enemies
+  path over it without using it, blink scrolls never land on it
+  (so a blink destination pool with a visible shrine differs from
+  before), and a stunned/frozen hero cannot use it until recovered.
+  It draws as a code-drawn stone altar with a glowing orb (spent:
+  dimmed, cracked, orb gone) plus the `&` glyph in both renderers,
+  a distinct bluish-green colorblind color, a triangle minimap
+  marker once explored (ready vs spent), and a `SHRINE & READY` /
+  `SPENT` HUD line once explored; the help overlay and opening log
+  explain it, and the inventory overlay is unaffected. The
+  regeneration sound is reused; no new asset.
+
+### Changed
+
+- New default keys **I** (inventory) and **F1** (help); existing
+  keybinding configs that used I or F1 for another action will now
+  report that duplicate and keep the default for that action, as
+  with any duplicate.
+- Save format remains version 1 with one additive optional field
+  (`shrines`: position, heal fraction, spent state), so 0.10.0
+  saves still load (with no shrine on the current floor). Frost
+  wraiths and frozen statuses already serialize through the
+  existing fighter/status fields, and overlays are transient UI
+  that is never saved.
+
+### Fixed
+
+- The HUD poison line now names the active heal key instead of a
+  hardcoded "Q cures" when heal is remapped.
+- Losing a turn to frozen with a turn still remaining no longer
+  claims the next stun/freeze will not take hold; the log now
+  says how many frozen turns remain (immunity is only granted
+  once the last skipped action is spent).
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

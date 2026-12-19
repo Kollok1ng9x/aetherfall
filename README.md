@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.10.0). Descend floor by floor, fight what
+> Status: early development (v0.11.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -25,9 +25,10 @@ engine code.
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
   tougher, higher-tier enemies the deeper you go
-- Eight enemy types — cave bats, goblins, slimes, skeleton archers,
-  cultists, ember imps (telegraphed ranged poison), obsidian golems
-  and the Aether Warden boss — defined in `data/enemies.json`
+- Nine enemy types — cave bats, goblins, slimes, skeleton archers,
+  cultists, ember imps (telegraphed ranged poison), frost wraiths
+  (tier 3; telegraphed ranged freeze), obsidian golems and the
+  Aether Warden boss — defined in `data/enemies.json`
 - Ranged combat with line of sight: skeleton archers **aim for a turn**
   (line, `!` marker, log warning) before firing, so you can break their
   line of sight, close in, or shoot first with your own bow. **F** is a
@@ -43,8 +44,11 @@ engine code.
   victim for two actions — but any damage (a hit, a trap, a poison
   tick) shatters the ice early. Regeneration ticks before poison,
   turn-skips are consumed after both, and recovering grants one turn
-  of immunity so nobody can be stun/freeze-locked. The HUD names
-  every effect and remaining turns, and health potions cure poison
+  of immunity so nobody can be stun/freeze-locked. Frost
+  wraiths turn frozen against you with telegraphed ranged shots
+  (aim for a turn first, like archers), so breaking line of sight
+  is the counterplay. The HUD names every effect and remaining
+  turns, and health potions cure poison
 - **Locked doors and keys:** from level 2, one locked door per floor
   guards a loot alcove (greater health potion, or an elixir deeper
   down), and a brass key is guaranteed to spawn on the reachable
@@ -53,6 +57,17 @@ engine code.
   alcove is a dead end, so the stairs never need the key. Doors
   render distinctly in both renderers and mark on the minimap once
   explored; the HUD shows your key count
+- **Inventory and help overlays:** press **I** (remappable
+  `inventory` action) to inspect carried items with counts and
+  what each one does (heal amount, status inflicted/cured,
+  key/blink/bomb rules — built from `data/items.json`), plus
+  equipped armor/weapon and active statuses. Press **F1**
+  (remappable `help` action; **H** stays heal's classic alternate)
+  for the active keybindings and core rules (goal, boss seal,
+  locked doors, traps, healing shrines, statuses). Both are free
+  actions on the difficulty menu and in game, never spend a turn or
+  waste a stunned/frozen recovery, close with Esc or the same key,
+  and fit the window in large-text mode
 - **Large-text HUD:** press **T** on the difficulty menu or in game
   (remappable `large_text` action), or launch with `--large-text`
   (`--no-large-text` turns it off), for a larger bold high-contrast
@@ -89,22 +104,34 @@ engine code.
   spot it — then walk around it, because revealed traps still spring
   if stepped on. Each trap triggers once; revealed traps stay marked
   on the board and minimap (live vs spent)
+- **Healing shrines:** from level 2, about half of floors hold one
+  shrine (`&`, tuned in `data/shrines.json`), placed deterministically
+  on a reachable tile that replaces nothing — never the stairs, spawn,
+  a locked-door alcove, a trap, an enemy, or an item; on boss floors
+  it sits outside the boss room. Step onto it while hurt to restore
+  40% of max HP once (the move is the turn, so enemies still act);
+  at full HP it stays ready, and a spent shrine is ordinary floor.
+  It cures no status, enemies path over it without using it, blink
+  scrolls never land on it, and once explored it marks on the
+  minimap and in the HUD (ready vs spent) in both renderers and
+  palettes
 - **Colorblind-friendly palette:** press **C** on the difficulty
   menu or in game (remappable `palette` action), or launch with
   `aetherfall --palette colorblind`. Hero, every enemy type, items,
-  traps, status markers, boss/target/elite markers, and the minimap
-  switch to an Okabe–Ito style set distinguishable by hue and
-  brightness, on top of the silhouettes/glyphs/labels that never rely
-  on color alone — in both renderers. The choice persists in
-  `~/.aetherfall/settings.json` (or `$AETHERFALL_SETTINGS`); the menu
-  and HUD always name the active palette
+  traps, healing shrines, status markers, boss/target/elite markers,
+  and the minimap switch to an Okabe–Ito style set distinguishable by
+  hue and brightness, on top of the silhouettes/glyphs/labels that
+  never rely on color alone — in both renderers. The choice persists
+  in `~/.aetherfall/settings.json` (or `$AETHERFALL_SETTINGS`); the
+  menu and HUD always name the active palette
 - **Blink scrolls:** a data-driven consumable (`data/items.json`,
   guaranteed spawn from level 2). Press **B** (remappable `blink`
   action) to teleport to a random *visible* floor tile — never a
-  wall, the stairs, an enemy, a trap, or a floor item, so it never
-  springs a trap or silently picks up equipment. It costs the scroll
-  and a turn; with nowhere legal to blink to it fizzles and neither
-  is spent. The HUD shows your scroll count
+  wall, the stairs, an enemy, a trap, a floor item, or a healing
+  shrine, so it never springs a trap, silently picks up equipment,
+  or spends a shrine. It costs the scroll and a turn; with nowhere
+  legal to blink to it fizzles and neither is spent. The HUD shows
+  your scroll count
 - **Elite enemies:** from level 3, each enemy has a small (12%,
   `data/elites.json`) deterministic chance to spawn elite — double
   HP, +2 melee/ranged attack, an `Elite` name prefix, and a star
@@ -112,8 +139,9 @@ engine code.
   potion. The boss is never elite, and elite rolls never change a
   seed's layout, spawns, items, or traps
 - Sprite tiles drawn in code (original geometry, no art assets):
-  hero, every enemy, the boss, items, and stairs have distinct
-  silhouettes, with target/boss/status markers on top. Set
+  hero, every enemy, the boss, items, stairs, doors, traps, and
+  healing shrines have distinct silhouettes, with
+  target/boss/status markers on top. Set
   `AETHERFALL_RENDERER=shapes` for the original colored-shapes look;
   sprite failures fall back to shapes automatically
 - Every fifth level, the **Aether Warden** boss guards the stairs near
@@ -137,9 +165,10 @@ engine code.
   balance. The HUD shows the difficulty and saves preserve it
 - **Minimap:** the HUD corner maps explored tiles (visible ones
   brighter), your position, the stairs once explored, the boss
-  (exact tile while visible, otherwise the explored boss room), and
-  revealed traps once explored. It never reveals unexplored areas,
-  hidden traps, enemies, or items, and works in both renderer modes
+  (exact tile while visible, otherwise the explored boss room),
+  revealed traps, explored doors, and explored healing shrines
+  (ready vs spent). It never reveals unexplored areas, hidden
+  traps, enemies, or items, and works in both renderer modes
 - A* pathfinding for enemy movement, with an aggro range so the whole
   floor does not converge on you at once
 - Turn-based bump combat with attack/defense resolution
@@ -178,6 +207,8 @@ aetherfall --large-text          # large-text high-contrast HUD (saved)
 | B | Read a blink scroll: teleport to a random visible tile (turn + scroll) |
 | C | Toggle default / colorblind-friendly palette (free) |
 | T | Toggle large-text high-contrast HUD (free) |
+| I | Inventory overlay: items, equipment, statuses (free) |
+| F1 | Help overlay: controls and core rules (free) |
 | Space | Wait one turn |
 | > or Enter | Descend the stairs (stand on `>` first) |
 | F5 / F9 | Save / load your run |
@@ -186,16 +217,20 @@ aetherfall --large-text          # large-text high-contrast HUD (saved)
 | S (at run start) | Enter a seed: digits, Enter confirms, Esc cancels |
 | C (at run start) | Toggle the color palette |
 | T (at run start) | Toggle large text |
+| I (at run start) | Inventory overlay (free) |
+| F1 (at run start) | Help overlay (free) |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
 (actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
-`frost`, `heal`, `regen`, `blink`, `palette`, `large_text`, `wait`,
+`frost`, `heal`, `regen`, `blink`, `palette`, `large_text`,
+`inventory`, `help`, `wait`,
 `descend`, `cancel`, `save`, `load`, `restart`; values are key names
 like `"j"`, `"tab"`, `"space"`, `"f5"`, or a list of them). The
 difficulty menu keys (1/2/3, Enter/Esc for Normal, S for seed entry,
-C for palette, T for large text) are
-fixed so a remap can never lock run start.
+C for palette, T for large text, I for inventory, F1 for help) are
+fixed so a remap can never lock run start. While an overlay is open,
+other keys wait until it is closed (Esc or the same key).
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions, armor, and weapons start appearing too.
@@ -211,6 +246,7 @@ data/items.json            Item definitions (potions, bow, arrows, armor, weapon
 data/status_effects.json   Status definitions (poison, regeneration, stun, frozen)
 data/traps.json            Trap definitions (spike damage, snare stun)
 data/elites.json           Elite enemy modifiers (chance, scaling, drop)
+data/shrines.json          Healing shrine tuning (heal, level, chance)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
@@ -235,6 +271,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
   elites.py                Elite enemy modifiers and scaling
+  shrines.py               Healing shrine placement and use rules
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -267,6 +304,10 @@ ruff check src tests tools
 - [x] Frozen status effect + frost bombs (0.10.0)
 - [x] Locked doors and brass keys (0.10.0)
 - [x] High-contrast large-text HUD option (0.10.0)
+- [x] Frost wraith enemy inflicting frozen (0.11.0)
+- [x] Inventory/item inspection overlay (0.11.0)
+- [x] Controls/help overlay (0.11.0)
+- [x] Healing shrine interactable (0.11.0)
 
 ## Contributing
 

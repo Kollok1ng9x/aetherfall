@@ -25,8 +25,9 @@ pip install -e ".[dev]"
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   which also covers items (including armor, melee weapons, stun/frost
   bombs, blink scrolls, and brass keys), status effects (including
-  stun and frozen), traps, locked doors, elite enemies, the
-  colorblind-friendly palette, large text, targeting, boss floors,
+  stun and frozen), traps, locked doors, elite enemies, healing
+  shrines, the colorblind-friendly palette, large text,
+  inventory/help overlays, targeting, boss floors,
   sprite tiles, remappable controls, difficulty scaling, best-run
   records, seeded run entry, the minimap, turn flow, and the save
   format.
@@ -38,9 +39,13 @@ pip install -e ".[dev]"
 
 - Add a new enemy to `data/enemies.json`, an item to `data/items.json`,
   a status effect to `data/status_effects.json`, a trap to
-  `data/traps.json`, or tune elites in `data/elites.json`. New content renders
+  `data/traps.json`, tune elites in `data/elites.json`, or tune the
+  healing shrine in `data/shrines.json`. New content renders
   with a fallback glyph until someone draws it a sprite in
   `src/aetherfall/sprites.py` — that is also a good first contribution.
+- A new enemy also wants a sprite in `src/aetherfall/sprites.py`
+  and a distinct colorblind color in `src/aetherfall/core/palette.py`
+  (the frost wraith in 0.11.0 is the worked example).
 - Pick up an issue labeled `good first issue`.
 - Improve the README, this guide, or `docs/ARCHITECTURE.md`.
 
