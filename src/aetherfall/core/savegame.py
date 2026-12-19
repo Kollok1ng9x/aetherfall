@@ -12,7 +12,8 @@ Layout (version 1)::
       "format": "aetherfall-save",
       "version": 1,
       "game_version": "0.3.0",
-      "seed": 42, "level": 2, "turn_count": 37,
+      "seed": 42, "daily": false, "smoke_turns": 0,
+      "level": 2, "turn_count": 37,
       "grid": ["####", "#..#", "####"],   // '#' wall, '.' floor
       "rooms": [{"x": 1, "y": 1, "width": 2, "height": 1}],
       "stairs": [x, y],
@@ -22,7 +23,9 @@ Layout (version 1)::
       "traps": [ ...trap... ],   // additive; older saves load with none
       "doors": [ ...door... ],   // additive; older saves load with none
       "shrines": [ ...shrine... ], // additive; older saves load with none
-      // fighter "is_elite"/"elite_drop"/"elite_drop_claimed", item
+      // "daily" (daily-run flag), "smoke_turns" (active smoke),
+      // fighter
+      // "is_elite"/"elite_drop"/"elite_drop_claimed", item
       // "effect" (scrolls), and status "breaks_on_damage" (frozen)
       // are likewise additive optional fields
       "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
@@ -51,7 +54,7 @@ SAVE_VERSION = 1
 
 _ITEM_KINDS = (
     "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon", "scroll",
-    "key",
+    "key", "smoke",
 )
 
 
@@ -123,6 +126,7 @@ def item_to_dict(item: Item) -> dict:
         "defense_bonus": item.defense_bonus,
         "attack_bonus": item.attack_bonus,
         "effect": item.effect,
+        "smoke_turns": item.smoke_turns,
         "color": list(item.color),
         "position": list(item.position),
     }
@@ -362,6 +366,10 @@ def item_from_dict(data: object, field: str) -> Item:
             data.get("attack_bonus", 0), f"{field}.attack_bonus", minimum=0  # type: ignore[union-attr]
         ),
         effect=effect,
+        # Additive: older saves have no smoke_turns and load as 0.
+        smoke_turns=_as_int(
+            data.get("smoke_turns", 0), f"{field}.smoke_turns", minimum=0
+        ),
     )
 
 

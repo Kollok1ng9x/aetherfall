@@ -27,11 +27,14 @@ failed write never crashes the game (mirroring best-run records).
 
 The same settings file also carries the large-text accessibility
 preference (``large_text``: press **T** on the menu or in game, or
-launch with ``--large-text`` / ``--no-large-text``) and the mute
+launch with ``--large-text`` / ``--no-large-text``), the mute
 preference (``muted``: press **M** on the menu or in game, or launch
-with ``--mute`` / ``--no-mute``). All three preferences share the
+with ``--mute`` / ``--no-mute``), and the fullscreen preference
+(``fullscreen``: press **F11** anywhere, or launch with
+``--fullscreen`` / ``--windowed``). All four preferences share the
 load/save helpers below and preserve each other's keys; a corrupt
-file means the default palette, normal text, and sound on.
+file means the default palette, normal text, sound on, and a
+windowed display.
 """
 
 from __future__ import annotations
@@ -87,10 +90,14 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     "blink_scroll": _REDDISH_PURPLE,
     "frost_bomb": (170, 225, 255),
     "brass_key": (200, 170, 60),
+    # Mid grey: smoke reads by brightness against every saturated
+    # item color; the cloud silhouette and ~ glyph carry the rest.
+    "smoke_bomb": (165, 165, 175),
 }
 _COLORBLIND_ITEM_KINDS: dict[str, Color] = {
     "potion": _VERMILLION,
     "scroll": _REDDISH_PURPLE,
+    "smoke": (165, 165, 175),
     "key": (200, 170, 60),
     "bomb": _WHITE,
     "ammo": (190, 150, 100),
@@ -262,7 +269,8 @@ def _save_settings(updates: dict, path: Path | None) -> bool:
     """Merge ``updates`` into the settings file atomically.
 
     Other keys already in the file are preserved, so palette,
-    large-text, and mute preferences share one file. Never raises.
+    large-text, mute, and fullscreen preferences share one file.
+    Never raises.
     """
     target = path if path is not None else default_settings_path()
     data = _load_settings(target)
@@ -316,3 +324,15 @@ def load_muted_preference(path: Path | None = None) -> bool:
 def save_muted_preference(muted: bool, path: Path | None = None) -> bool:
     """Persist the mute flag atomically; False if write failed."""
     return _save_settings({"muted": bool(muted)}, path)
+
+
+def load_fullscreen_preference(path: Path | None = None) -> bool:
+    """Saved fullscreen flag; missing/corrupt settings mean windowed."""
+    return _load_settings(path).get("fullscreen") is True
+
+
+def save_fullscreen_preference(
+    fullscreen: bool, path: Path | None = None
+) -> bool:
+    """Persist the fullscreen flag atomically; False if write failed."""
+    return _save_settings({"fullscreen": bool(fullscreen)}, path)

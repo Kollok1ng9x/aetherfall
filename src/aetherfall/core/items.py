@@ -28,6 +28,10 @@ Item kinds:
   does (``blink`` teleports the hero — destination rules live in
   ``core/blink.py`` and the game layer applies them, since they need
   the map). Scrolls are carried and counted like potions/bombs.
+* ``smoke`` — a smoke bomb; ``smoke_turns`` is how many enemy phases
+  ranged aim stays suppressed after use (rules in ``core/smoke.py``;
+  the game layer owns the counter). Carried and counted like bombs,
+  but used on the hero's own tile, never thrown at a target.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from aetherfall.core.combat import Fighter
+from aetherfall.core.smoke import smoke_turns_from_template
 from aetherfall.core.status import StatusEffect, apply_status, cure_status, get_status
 
 
@@ -58,6 +63,8 @@ class Item:
     attack_bonus: int = 0
     # Scroll effect key ("blink"); empty for every other kind.
     effect: str = ""
+    # Smoke duration in enemy phases; 0 for every other kind.
+    smoke_turns: int = 0
 
 
 def item_from_template(key: str, template: dict, position: tuple[int, int]) -> Item:
@@ -78,6 +85,11 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         defense_bonus=template.get("defense_bonus", 0),
         attack_bonus=template.get("attack_bonus", 0),
         effect=template.get("effect", ""),
+        smoke_turns=(
+            smoke_turns_from_template(template)
+            if template.get("kind") == "smoke"
+            else 0
+        ),
     )
 
 

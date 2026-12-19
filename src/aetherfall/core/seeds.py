@@ -10,16 +10,34 @@ Invalid input never crashes the game: :func:`parse_seed` raises a
 readable :class:`ValueError`, and :func:`resolve_seed` turns that into
 a message plus a freshly rolled random seed, so a typo costs the
 player a message, not the run.
+
+The daily run is the same idea with a shared seed: everyone who
+starts a daily run on the same calendar date gets the seed
+``YYYYMMDD`` for that date (2026-12-19 -> ``20261219``), so daily
+runs can be compared and reproduced later by entering that seed.
 """
 
 from __future__ import annotations
 
 import random
 import re
+from datetime import date
 
 MAX_SEED = 2**31 - 1
 
 _SEED_PATTERN = re.compile(r"[0-9]+")
+
+
+def daily_seed(on: date | None = None) -> int:
+    """The daily-run seed for a date: ``YYYYMMDD`` as an integer.
+
+    ``on`` is injectable so tests (and a future date picker) never
+    depend on the wall clock; it defaults to today, local time.
+    The result always fits the entered-seed range, so a daily seed
+    can be re-entered manually on any later day.
+    """
+    day = on if on is not None else date.today()
+    return day.year * 10000 + day.month * 100 + day.day
 
 
 def random_seed(rng: random.Random | None = None) -> int:
