@@ -1,9 +1,48 @@
 # Contributing to Aetherfall
 
 Thanks for your interest in contributing! This is a small, early-stage
-project, so contributions of any size are welcome.
+project, so contributions of any size are welcome. Everyone here
+follows the [Code of Conduct](CODE_OF_CONDUCT.md) — in short, be kind,
+assume good faith, and give feedback on the work, not the person.
+
+## Your first pull request, step by step
+
+1. **Pick an issue.** Start with the
+   [good first issues](https://github.com/Kollok1ng9x/aetherfall/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22):
+   each one is small and self-contained, with acceptance criteria and
+   pointers to the files involved. Many are data-only — a new enemy in
+   `data/enemies.json` or an item in `data/items.json` needs no engine
+   code at all.
+2. **Claim it by commenting** on the issue (a simple "I'd like to take
+   this" is enough). The issue is then reserved for you for 7 days —
+   longer if you're making progress or have a draft PR open. Nobody
+   else, including automated development cycles, will implement,
+   close, or duplicate a claimed issue during the reservation, so you
+   never have to race anyone. If life gets in the way, just say so on
+   the issue; there are no hard feelings and plenty of other issues.
+3. **Fork and branch.** Fork the repository on GitHub, clone your fork
+   (setup below), and make a branch for your change:
+   `git checkout -b my-change`.
+4. **Make the change**, keeping it small and focused on the issue.
+   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the game
+   is put together, by task. Stuck? Ask on the issue — questions are
+   expected and welcome, not a bother.
+5. **Run the game and the checks** (commands below). For visual
+   changes, grab before/after screenshots; the headless screenshot
+   tool below can render a deterministic frame for you.
+6. **Open the pull request** against `main`, fill in the template
+   (what/why, linked issue, tests run, screenshots if visual), and
+   link the issue with e.g. `Closes #123`.
+7. **Review.** Expect a friendly review that may ask for small
+   changes — that is normal for every PR here, not a sign you did
+   anything wrong. Push fixes to the same branch and the PR updates
+   itself. Once it is merged, you are credited in the changelog and
+   release notes, and listed as a contributor on the repository.
+   Thank you!
 
 ## Getting set up
+
+Fork the repository first (the **Fork** button on GitHub), then:
 
 ```bash
 git clone https://github.com/<your-username>/aetherfall.git
@@ -12,6 +51,30 @@ python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
+
+Then check everything works:
+
+```bash
+aetherfall --seed 1234        # play a reproducible run (pick a difficulty)
+pytest -q                     # the full test suite
+ruff check src tests tools    # lint
+```
+
+No display handy (CI, a server, a container)? The game logic and
+rendering both run headlessly with dummy SDL drivers:
+
+```bash
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy pytest -q
+python tools/render_screenshot.py --seed 35 --steps 23
+```
+
+That last command regenerates the README screenshot
+(`docs/images/aetherfall.png`): it walks the hero toward the stairs
+through the real move rules and renders one deterministic frame, so
+the image always shows honest in-play field of view and explored
+memory. Re-run it (and commit the result) whenever a visual change
+makes the README screenshot stale; `--seed`, `--steps`, `--now-ms`,
+and `--output` are documented in `--help`.
 
 ## Ground rules
 
