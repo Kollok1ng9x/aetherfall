@@ -228,7 +228,10 @@ def test_overlay_is_transient_and_not_saved():
 
 def test_overlays_on_menu_cannot_soft_lock_run_start():
     game = Game(seed=42, choosing_difficulty=True)
-    assert any("I inventory. F1 help." in l for l in game.difficulty_menu_lines())
+    assert any(
+        "I inventory. L inspect. P past runs. F1 help." in l
+        for l in game.difficulty_menu_lines()
+    )
     handle_key(pygame.K_F1, game)
     assert game.overlay == "help" and game.choosing_difficulty
     handle_key(pygame.K_1, game)  # waits while the overlay is open
