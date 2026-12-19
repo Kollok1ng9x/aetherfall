@@ -10,7 +10,8 @@ and which rules to preserve. For setup and pull-request basics, start with
 data/*.json                 content: enemies, items, status effects
 src/aetherfall/core/        simulation rules — never imports pygame
 src/aetherfall/main.py      Game state, turn flow, input, HUD
-src/aetherfall/sprites.py   code-drawn sprite tiles + shapes fallback
+src/aetherfall/keybindings.py  remappable controls + JSON config
+src/aetherfall/sprites.py   code-drawn sprite tiles, minimap, shapes fallback
 src/aetherfall/sound.py     optional sound playback (silent if unavailable)
 tests/                      pytest suite; core tests need no display
 ```
@@ -129,6 +130,47 @@ markers are drawn in both modes; explored-but-unseen tiles and
 remembered stairs are dimmed in both modes. Headless tests render
 both modes with dummy SDL drivers and compare pixel signatures.
 
+## Controls (`keybindings.py`)
+
+Every action (move ×4, target, shoot, stun, heal, regen, wait,
+descend, cancel, save, load, restart) has a defaults-table entry;
+`main.handle_key` dispatches through the active bindings, and HUD/log
+text is generated from them (`controls_text`, `action_keys_text`) so
+remaps are always what the game advertises. Overrides come from
+`~/.aetherfall/keybindings.json` (or `$AETHERFALL_KEYBINDINGS`) as
+`{"action": "key" | ["key", ...]}` using pygame key names plus
+aliases (`esc`, `enter`, `greater`, `period`). Overrides apply in
+canonical action order; unknown actions/keys and duplicates against
+the current table are reported and ignored with defaults kept, so
+the result is always complete and duplicate-free. Note the ordering
+consequence: to reuse a key, free it with an earlier action's
+override first. The difficulty menu keys (1/2/3, Enter/Esc) are
+fixed and take precedence while the menu is open.
+
+## Difficulty (`core/difficulty.py`)
+
+Story/Normal/Hard scale existing knobs only — enemy HP/attack growth
+per level, extra-spawn threshold level, guaranteed healing potions,
+descend healing, boss HP/attack growth — through one frozen
+dataclass table. Normal's numbers are test-locked to the pre-0.6.0
+balance. Selection happens at run start (`Game.choosing_difficulty`,
+keys 1/2/3 in `handle_key`, overlay in `main.draw`); restart reopens
+the menu, and `choose_difficulty` refuses mid-run changes. The
+chosen difficulty is saved (additive field; old saves load as
+Normal) and shown in the HUD. Rules (combat, statuses, armor, boss
+ward) never vary by difficulty.
+
+## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
+
+`Game.minimap_markers` decides eligibility; `draw_minimap` only
+renders. Explored tiles draw dimmed, visible tiles brighter,
+unexplored tiles stay panel-dark. Stairs mark once explored. The
+boss marks its exact tile only while currently visible; otherwise,
+if the stairs are explored, the marker sits on the stairs (the boss
+room) so the map never tracks the boss through walls. Enemies and
+items are never marked. The panel anchors to the HUD top-right
+(`minimap_rect`) clear of the log, in both renderer modes.
+
 ## Boss floors
 
 Every fifth level spawns exactly one data-defined boss near the stairs,
@@ -146,7 +188,8 @@ saved; targeting mode is transient and is not saved.
 stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
 aiming, statuses, stun immunity, equipped armor, and boss identity),
 floor items, inventory, explored
-tiles, log, seed, level, turn count, and boss-reward state. Visible tiles
+tiles, log, seed, level, turn count, difficulty, and boss-reward state.
+Visible tiles
 are recomputed on load. Every field is validated; corrupt saves raise
 `SaveError` with a readable reason and never half-replace the current
 game. Writes are atomic (temp file, then replace). Additive optional
@@ -159,7 +202,12 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
 - No two living combatants share a tile; spawns avoid the hero, stairs,
   each other, and floor items.
 - Explored tiles only grow within a floor; visible tiles are always a
-  subset of explored.
+  subset of explored. The minimap reveals nothing beyond explored
+  geometry, explored stairs, and the boss rules above.
+- Keybindings are always complete and duplicate-free; a bad config
+  falls back to defaults with readable errors.
+- Normal difficulty numbers never drift from the classic balance
+  without a deliberate, test-updating change.
 - A failed player action spends neither a turn nor a resource.
 - A living boss seals the stairs; defeating it grants its reward once.
 - Stun costs exactly one action, cancels held aim, and recovering
