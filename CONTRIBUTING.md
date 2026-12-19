@@ -23,10 +23,12 @@ pip install -e ".[dev]"
   `attack`, `defense`, `speed`, `tier`, and `color` (an `[r, g, b]` list);
   optional `ranged_range`/`ranged_attack`, `status_on_hit`, and `boss`
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-  which also covers items (including armor, melee weapons, and stun bombs), status
-  effects (including stun), traps, targeting, boss floors, sprite tiles,
-  remappable controls, difficulty scaling, best-run records, seeded
-  run entry, the minimap, turn flow, and the save format.
+  which also covers items (including armor, melee weapons, stun bombs,
+  and blink scrolls), status effects (including stun), traps, elite
+  enemies, the colorblind-friendly palette, targeting, boss floors,
+  sprite tiles, remappable controls, difficulty scaling, best-run
+  records, seeded run entry, the minimap, turn flow, and the save
+  format.
 - **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
   before opening a pull request, and add tests for new core behavior.
 - **Small, focused pull requests** are easier to review than large ones.
@@ -34,8 +36,8 @@ pip install -e ".[dev]"
 ## Good first contributions
 
 - Add a new enemy to `data/enemies.json`, an item to `data/items.json`,
-  a status effect to `data/status_effects.json`, or a trap to
-  `data/traps.json`. New content renders
+  a status effect to `data/status_effects.json`, a trap to
+  `data/traps.json`, or tune elites in `data/elites.json`. New content renders
   with a fallback glyph until someone draws it a sprite in
   `src/aetherfall/sprites.py` — that is also a good first contribution.
 - Pick up an issue labeled `good first issue`.

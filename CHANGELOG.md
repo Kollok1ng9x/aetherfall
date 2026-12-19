@@ -6,6 +6,59 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
+### Added
+
+- Colorblind-friendly palette toggle (#19): press **C** on the
+  difficulty menu or in game (remappable `palette` action), or launch
+  with `--palette colorblind` / `--palette default`. Hero, every
+  enemy type, items, traps, poison/regeneration/stun markers,
+  boss/target/elite markers, aiming line, tiles, and minimap markers
+  remap to an Okabe–Ito style set distinguishable by hue and
+  brightness in both sprite and shapes renderers, on top of the
+  existing silhouettes, glyphs, and text labels. Palette definitions
+  and selection live headlessly in `core/palette.py`; the choice
+  persists in `~/.aetherfall/settings.json` (or
+  `$AETHERFALL_SETTINGS`), `--palette` overrides and re-saves it, and
+  a corrupt settings file simply means the default palette. Toggling
+  is a free action and the menu/HUD name the active palette.
+- Blink scroll consumable (#20): data-driven `scroll` item in
+  `data/items.json` (`effect: "blink"`), guaranteed spawn from level
+  2 like regeneration potions and stun bombs. **B** (remappable
+  `blink` action) teleports the hero to a uniformly random visible
+  floor tile — never a wall, the stairs, a living enemy, a trap, or
+  a floor item (rules in `core/blink.py`) — recomputes field of
+  view, spots adjacent traps, and costs the scroll and a turn. With
+  nowhere legal to blink to, the scroll fizzles and neither scroll
+  nor turn is spent; while stunned the attempt is the lost action
+  and the scroll is kept. The destination RNG derives from
+  seed/level/turn, so blinks reproduce across save/load. HUD shows
+  the scroll count; the descend sound is reused (no new asset), and
+  the scroll has its own sprite and `%` shapes glyph.
+- Elite enemy variants (#21): modifiers in `data/elites.json`. From
+  level 3 each normally spawned enemy has a 12% chance to spawn
+  elite (own floor-seeded RNG stream, so layout/types/positions/
+  items/traps for a seed are unchanged): double HP and +2
+  melee/ranged attack after difficulty scaling, `Elite` name prefix
+  in log/targeting/HUD, and a star marker + ring in both renderers
+  and palettes. Defeating an elite guarantees a health-potion drop
+  on its tile, exactly once however it died. The boss is never
+  elite. Save/load preserves elite state and drop-claimed state.
+
+### Changed
+
+- Save format remains version 1 with additive optional fighter fields
+  (`is_elite`, `elite_drop`, `elite_drop_claimed`) and item `effect`,
+  plus the new `scroll` item kind, so 0.8.0 saves still load (no
+  elites, no scroll effect). The palette is a front-end preference
+  and is not stored in saves.
+- New default keys **B** (blink) and **C** (palette); existing
+  keybinding configs that used B or C for another action will now
+  report that duplicate and keep the default for that action, as
+  with any duplicate. The HUD controls line uses single-space
+  separators so blink fits beside the minimap.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

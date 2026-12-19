@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.8.0). Descend floor by floor, fight what
+> Status: early development (v0.9.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -73,6 +73,28 @@ engine code.
   spot it — then walk around it, because revealed traps still spring
   if stepped on. Each trap triggers once; revealed traps stay marked
   on the board and minimap (live vs spent)
+- **Colorblind-friendly palette:** press **C** on the difficulty
+  menu or in game (remappable `palette` action), or launch with
+  `aetherfall --palette colorblind`. Hero, every enemy type, items,
+  traps, status markers, boss/target/elite markers, and the minimap
+  switch to an Okabe–Ito style set distinguishable by hue and
+  brightness, on top of the silhouettes/glyphs/labels that never rely
+  on color alone — in both renderers. The choice persists in
+  `~/.aetherfall/settings.json` (or `$AETHERFALL_SETTINGS`); the menu
+  and HUD always name the active palette
+- **Blink scrolls:** a data-driven consumable (`data/items.json`,
+  guaranteed spawn from level 2). Press **B** (remappable `blink`
+  action) to teleport to a random *visible* floor tile — never a
+  wall, the stairs, an enemy, a trap, or a floor item, so it never
+  springs a trap or silently picks up equipment. It costs the scroll
+  and a turn; with nowhere legal to blink to it fizzles and neither
+  is spent. The HUD shows your scroll count
+- **Elite enemies:** from level 3, each enemy has a small (12%,
+  `data/elites.json`) deterministic chance to spawn elite — double
+  HP, +2 melee/ranged attack, an `Elite` name prefix, and a star
+  marker in both renderers. Defeating one always drops a health
+  potion. The boss is never elite, and elite rolls never change a
+  seed's layout, spawns, items, or traps
 - Sprite tiles drawn in code (original geometry, no art assets):
   hero, every enemy, the boss, items, and stairs have distinct
   silhouettes, with target/boss/status markers on top. Set
@@ -121,6 +143,7 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 aetherfall            # random seed, shown at run start
 aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
+aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 ```
 
 ## Controls
@@ -134,21 +157,24 @@ aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
 | G | Throw a stun bomb: selected target, or first suggested (turn + bomb) |
 | Q or H | Drink a health potion, curing poison (costs a turn) |
 | E | Drink a regeneration potion (costs a turn) |
+| B | Read a blink scroll: teleport to a random visible tile (turn + scroll) |
+| C | Toggle default / colorblind-friendly palette (free) |
 | Space | Wait one turn |
 | > or Enter | Descend the stairs (stand on `>` first) |
 | F5 / F9 | Save / load your run |
 | R | Start a new run |
 | 1 / 2 / 3 | Choose Story / Normal / Hard at run start |
 | S (at run start) | Enter a seed: digits, Enter confirms, Esc cancels |
+| C (at run start) | Toggle the color palette |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
 (actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
-`heal`, `regen`, `wait`, `descend`, `cancel`, `save`, `load`,
-`restart`; values are key names like `"j"`, `"tab"`, `"space"`,
-`"f5"`, or a list of them). The difficulty menu keys (1/2/3,
-Enter/Esc for Normal, S for seed entry) are fixed so a remap can
-never lock run start.
+`heal`, `regen`, `blink`, `palette`, `wait`, `descend`, `cancel`,
+`save`, `load`, `restart`; values are key names like `"j"`, `"tab"`,
+`"space"`, `"f5"`, or a list of them). The difficulty menu keys
+(1/2/3, Enter/Esc for Normal, S for seed entry, C for palette) are
+fixed so a remap can never lock run start.
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions, armor, and weapons start appearing too.
@@ -163,6 +189,7 @@ data/enemies.json          Enemy definitions (edit these to add enemies)
 data/items.json            Item definitions (potions, bow, arrows, armor, weapons, bombs)
 data/status_effects.json   Status definitions (poison, regeneration, stun)
 data/traps.json            Trap definitions (spike damage, snare stun)
+data/elites.json           Elite enemy modifiers (chance, scaling, drop)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
@@ -183,6 +210,9 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   records.py               Best-run records per difficulty (JSON)
   seeds.py                 Run-seed parsing and validation
   traps.py                 Trap placement and reveal rules
+  palette.py               Default/colorblind palettes + saved preference
+  blink.py                 Blink scroll destination rules
+  elites.py                Elite enemy modifiers and scaling
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -209,6 +239,9 @@ ruff check src tests tools
 - [x] Local best-run records per difficulty (0.8.0)
 - [x] Seeded run entry: `--seed` flag and menu seed entry (0.8.0)
 - [x] Trap tiles: spike and snare traps (0.8.0)
+- [x] Colorblind-friendly palette toggle (0.9.0)
+- [x] Blink scroll consumable (0.9.0)
+- [x] Elite enemy variants (0.9.0)
 
 ## Contributing
 
