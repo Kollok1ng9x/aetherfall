@@ -11,12 +11,19 @@ from pathlib import Path
 import pygame
 
 from aetherfall import __version__
+from aetherfall.core.blink import choose_blink_destination
 from aetherfall.core.combat import Fighter, resolve_attack
 from aetherfall.core.difficulty import (
     DEFAULT_DIFFICULTY,
     DIFFICULTIES,
     DIFFICULTY_ORDER,
     difficulty_settings,
+)
+from aetherfall.core.elites import (
+    EliteSettings,
+    apply_elite,
+    elite_settings_from_template,
+    should_spawn_elite,
 )
 from aetherfall.core.fov import compute_fov
 from aetherfall.core.items import (
@@ -27,6 +34,17 @@ from aetherfall.core.items import (
     use_item,
 )
 from aetherfall.core.map_gen import FLOOR, generate_dungeon, is_walkable
+from aetherfall.core.palette import (
+    PALETTE_DEFAULT,
+    PALETTES,
+    default_settings_path,
+    load_palette_preference,
+    next_palette,
+    normalize_palette,
+    palette_label,
+    save_palette_preference,
+    semantic_color,
+)
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.ranged import can_ranged_attack, distance
 from aetherfall.core.records import (
@@ -258,6 +276,12 @@ def load_item_templates() -> dict:
             "attack_bonus": 3,
             "color": [240, 170, 90],
         },
+        "blink_scroll": {
+            "name": "Blink Scroll",
+            "kind": "scroll",
+            "effect": "blink",
+            "color": [170, 120, 255],
+        },
     }
 
 
@@ -298,6 +322,14 @@ def load_trap_templates() -> dict:
     }
 
 
+def load_elite_settings() -> EliteSettings:
+    """Elite modifiers from data/elites.json (defaults if absent)."""
+    templates = _load_data("elites.json")
+    if templates is None:
+        return elite_settings_from_template(None)
+    return elite_settings_from_template(templates.get("elite"))
+
+
 def status_template(key: str | None) -> StatusEffect | None:
     """Resolve a status key from the data file to a fresh template."""
     if not key:
@@ -320,6 +352,8 @@ class Game:
         choosing_difficulty: bool = False,
         seed_message: str | None = None,
         records_path: Path | None = None,
+        palette: str = PALETTE_DEFAULT,
+        palette_path: Path | None = None,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -339,6 +373,12 @@ class Game:
         self.records: dict[str, BestRecord] = (
             load_records(records_path) if records_path is not None else {}
         )
+        # Accessibility palette (front-end preference, never saved in
+        # the run): the front end passes the saved preference and the
+        # settings file so toggling persists; direct construction
+        # (tests, tools) toggles in memory only.
+        self.palette = normalize_palette(palette)
+        self.palette_path = palette_path
         self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
@@ -384,6 +424,28 @@ class Game:
     def difficulty_label(self) -> str:
         return difficulty_settings(self.difficulty).label
 
+    @property
+    def palette_label(self) -> str:
+        return palette_label(self.palette)
+
+    def toggle_palette(self) -> str:
+        """Flip default/colorblind-friendly palette; a free action.
+
+        Reachable from the difficulty menu (C) and in game (the
+        remappable ``palette`` action, default C). Never spends a turn
+        or wastes a stunned recovery. Persists to the settings file
+        when the front end provided one; a failed write is logged and
+        the in-memory choice still applies.
+        """
+        self.palette = next_palette(self.palette)
+        message = f"Palette: {self.palette_label}."
+        if self.palette_path is not None and not save_palette_preference(
+            self.palette, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.palette
+
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
 
@@ -403,13 +465,22 @@ class Game:
                     f"{self._key_text('shoot')} shoots; {self._key_text('target')} "
                     f"targets; {self._key_text('stun')} stuns; "
                     f"{self._key_text('heal')} heals; {self._key_text('regen')} "
-                    "regenerates."
+                    f"regenerates; {self._key_text('blink')} reads a blink scroll."
                 ),
                 "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
                 "Archers aim for a turn before firing — break their line of sight!",
                 (
                     "Watch for hidden traps: step next to one to spot it, "
                     "then walk around it — stepping on it springs it."
+                ),
+                (
+                    "From level 3, star-marked Elite enemies are tougher "
+                    "and always drop a health potion."
+                ),
+                (
+                    f"Palette: {self.palette_label}. Press "
+                    f"{self._key_text('palette')} to switch palettes "
+                    "(colorblind-friendly included)."
                 ),
             ]
         )
@@ -484,6 +555,10 @@ class Game:
                 f"{index + 1}. {settings.label}{marker} — "
                 f"{settings.description} ({best_text(self.records, key)})"
             )
+        lines.append(
+            f"Palette: {self.palette_label} "
+            "(C toggles; --palette colorblind also works)"
+        )
         if self.entering_seed:
             lines.append(
                 f"Enter seed: {self.seed_entry}_ "
@@ -492,7 +567,7 @@ class Game:
         else:
             lines.append(
                 "Press 1, 2, or 3. Enter/Esc starts on Normal. "
-                "S enters a seed."
+                "S enters a seed. C toggles palette."
             )
         return lines
 
@@ -578,6 +653,10 @@ class Game:
         # records file after a load, like keybindings and sounds.
         game.records_path = None
         game.records = {}
+        # Palette is a front-end preference, not run state;
+        # handle_key reattaches the current palette after a load.
+        game.palette = PALETTE_DEFAULT
+        game.palette_path = None
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
             raise SaveError("Save field 'new_record_note' must be text.")
@@ -877,6 +956,22 @@ class Game:
                         ),
                     )
                 )
+        # Elite rolls use their own floor-seeded RNG stream (level
+        # seed + 4; enemies +1, items +2, traps +3), rolled in spawn
+        # order over the normally spawned enemies only, so elites
+        # never change a seed's layout/types/positions/items/traps —
+        # only which enemies are elite. The boss spawns after this
+        # and is never elite.
+        elite_settings = load_elite_settings()
+        elite_rng = random.Random(self._level_seed() + 4)
+        for enemy in enemies:
+            if should_spawn_elite(
+                elite_rng,
+                level=self.level,
+                settings=elite_settings,
+                is_boss=enemy.is_boss,
+            ):
+                apply_elite(enemy, elite_settings)
         if self.level % 5 == 0:
             boss = self._spawn_boss(templates, occupied)
             if boss is not None:
@@ -997,8 +1092,9 @@ class Game:
         # Healing potions scattered in rooms away from the entrance;
         # deeper levels can hold stronger brews. The rest of the plan is
         # guaranteed content so every system is obtainable in normal
-        # play: regeneration and a stun bomb from level 2, one armor and
-        # one melee weapon (better on deeper levels), and arrows.
+        # play: regeneration, a stun bomb, and a blink scroll from
+        # level 2, one armor and one melee weapon (better on deeper
+        # levels), and arrows.
         pool = ["health_potion"]
         if self.level >= 2 and "greater_health_potion" in templates:
             pool.append("greater_health_potion")
@@ -1030,6 +1126,11 @@ class Game:
         )
         if weapon_key in templates:
             plan.append(weapon_key)
+        # Blink scrolls join the guaranteed consumables from level 2
+        # (like regeneration potions and stun bombs). Appended last so
+        # every earlier guaranteed item keeps its tile for a seed.
+        if self.level >= 2 and "blink_scroll" in templates:
+            plan.append("blink_scroll")
         rooms = list(self.rooms[1:])  # copy: never shuffle the real rooms
         if not rooms:
             return items
@@ -1141,6 +1242,68 @@ class Game:
         if template is None:
             return None
         return item_from_template("stun_bomb", template, self.player.position)
+
+    def blink_scroll_count(self) -> int:
+        return self.inventory.get("blink_scroll", 0)
+
+    def use_blink_scroll(self, rng: random.Random | None = None) -> bool:
+        """Read a blink scroll (B): teleport to a random visible tile.
+
+        Costs the scroll and a turn only on success. The destination
+        is a uniformly chosen visible floor tile that is never a wall,
+        the stairs, a living enemy, a trap, or a floor item (see
+        core/blink.py), so blinking never springs a trap or silently
+        picks up equipment; landing beside one is possible and trap
+        spotting applies as usual. Field of view is recomputed at the
+        new tile before enemies act. With nowhere legal to blink to,
+        the scroll fizzles and neither scroll nor turn is spent
+        (like a failed shot). While stunned, the attempt is the lost
+        action and the scroll is kept.
+
+        The default RNG derives from seed/level/turn, so a blink is
+        reproducible for a given run state (including after save/load,
+        which preserves seed/level/turn); tests may inject a seeded
+        ``rng``. Reuses the descend sound — no new audio asset.
+        """
+        if not self.player.is_alive or self._resolve_stunned_turn():
+            return False
+        if self.blink_scroll_count() <= 0:
+            self.log.append("You have no blink scrolls left.")
+            return False
+        destination = choose_blink_destination(
+            self.grid,
+            self.visible,
+            hero_position=self.player.position,
+            stairs=self.stairs,
+            enemy_positions=[
+                enemy.position for enemy in self.enemies if enemy.is_alive
+            ],
+            trap_positions=[trap.position for trap in self.traps],
+            item_positions=[item.position for item in self.items],
+            rng=rng
+            if rng is not None
+            else random.Random(
+                self.seed * 1_000_003 + self.level * 7919 + self.turn_count
+            ),
+        )
+        if destination is None:
+            self.log.append(
+                "The Blink Scroll fizzles: nowhere visible to blink "
+                "to. (Scroll kept.)"
+            )
+            return False
+        self.cancel_targeting(log=False)
+        self.inventory["blink_scroll"] -= 1
+        self.player.position = destination
+        self.log.append(
+            "You read a Blink Scroll — the world lurches and you "
+            "blink to a new spot!"
+        )
+        self._play("descend")
+        self._update_fov()
+        self._spot_traps()
+        self._finish_player_turn()
+        return True
 
     def armor_text(self) -> str:
         """HUD armor/defense summary, e.g. 'Chainmail (+2), defense 4'."""
@@ -1547,12 +1710,29 @@ class Game:
 
         Melee, bow, poison ticks, and the boss all funnel through here;
         the counted-id set (reset per floor, seeded from dead enemies
-        on load) makes double-counting impossible.
+        on load) makes double-counting impossible. A defeated elite's
+        guaranteed drop also lands here, exactly once
+        (``elite_drop_claimed`` is saved, and dead elites in a save are
+        already counted, so loading can never re-drop it). The drop
+        falls on the elite's tile even if an item already sits there;
+        walking over the tile picks everything up as usual.
         """
         for enemy in self.enemies:
             if not enemy.is_alive and id(enemy) not in self._counted_kills:
                 self._counted_kills.add(id(enemy))
                 self.enemies_defeated += 1
+                if enemy.is_elite and not enemy.elite_drop_claimed:
+                    enemy.elite_drop_claimed = True
+                    template = load_item_templates().get(enemy.elite_drop)
+                    if template is not None:
+                        drop = item_from_template(
+                            enemy.elite_drop, template, enemy.position
+                        )
+                        self.items.append(drop)
+                        self.log.append(
+                            f"{enemy.name} drops a {drop.name}!"
+                        )
+                        self._play("pickup")
 
     def run_summary(self) -> str:
         """One-line summary of the run, shown on death and in the HUD.
@@ -1753,15 +1933,20 @@ class Game:
                 f"Healing potions: {self.potion_count()}   "
                 f"Regen potions: {self.regeneration_potion_count()}   "
                 f"Stun bombs: {self.stun_bomb_count()}   "
+                f"Blink scrolls: {self.blink_scroll_count()}   "
                 f"Arrows: {self.arrow_count()}   "
                 f"{self.weapon_text()}"
             ),
             (
-                self.run_summary()
-                if not self.player.is_alive
-                else "   ".join(effects)
-                if effects
-                else "No status effects"
+                (
+                    self.run_summary()
+                    if not self.player.is_alive
+                    else "   ".join(effects)
+                    if effects
+                    else "No status effects"
+                )
+                + f"   Palette: {self.palette_label} "
+                f"({self._key_text('palette')})"
             ),
             controls_text(self.keybindings),
         ]
@@ -1772,13 +1957,19 @@ def draw(
     game: Game,
     font: pygame.font.Font,
     renderer: str | None = None,
+    palette: str | None = None,
 ) -> None:
     """Render one frame. ``renderer`` is "sprites" (default) or "shapes";
 
-    when omitted, ``AETHERFALL_RENDERER`` decides. Sprite failures fall
-    back to shapes per tile (see sprites.py), never crash the frame.
+    when omitted, ``AETHERFALL_RENDERER`` decides. ``palette`` is
+    "default" or "colorblind"; when omitted, the game's palette
+    decides. Sprite failures fall back to shapes per tile (see
+    sprites.py), never crash the frame.
     """
     mode = resolve_renderer(renderer)
+    palette = normalize_palette(palette if palette is not None else game.palette)
+    color_target = semantic_color(palette, "target")
+    color_boss = semantic_color(palette, "boss")
     screen.fill(COLOR_BACKGROUND)
     for y, row in enumerate(game.grid):
         for x, tile_value in enumerate(row):
@@ -1791,6 +1982,7 @@ def draw(
                 explored=(x, y) in game.explored,
                 tile=TILE_SIZE,
                 mode=mode,
+                palette=palette,
             )
     if game.stairs in game.explored:
         draw_stairs(
@@ -1800,6 +1992,7 @@ def draw(
             tile=TILE_SIZE,
             mode=mode,
             dimmed=game.stairs not in game.visible,
+            palette=palette,
         )
     for trap in game.traps:
         # Hidden traps draw nothing; revealed ones stay drawn from
@@ -1812,10 +2005,13 @@ def draw(
                 tile=TILE_SIZE,
                 mode=mode,
                 dimmed=trap.position not in game.visible,
+                palette=palette,
             )
     for item in game.items:
         if item.position in game.visible:
-            draw_item(screen, item, font, tile=TILE_SIZE, mode=mode)
+            draw_item(
+                screen, item, font, tile=TILE_SIZE, mode=mode, palette=palette
+            )
     # Telegraph aiming archers with a line to the hero plus a "!" marker,
     # so the threat is readable by shape and text, not color alone.
     for enemy in game.enemies:
@@ -1828,12 +2024,15 @@ def draw(
                 game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
                 game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
             )
-            pygame.draw.line(screen, (240, 90, 90), start, end, 2)
-            marker = font.render("!", True, (255, 120, 120))
+            aim_color = semantic_color(palette, "aim")
+            pygame.draw.line(screen, aim_color, start, end, 2)
+            marker = font.render("!", True, aim_color)
             screen.blit(marker, (start[0] - 3, start[1] - TILE_SIZE))
     for enemy in game.enemies:
         if enemy.is_alive and enemy.position in game.visible:
-            draw_fighter(screen, enemy, font, tile=TILE_SIZE, mode=mode)
+            draw_fighter(
+                screen, enemy, font, tile=TILE_SIZE, mode=mode, palette=palette
+            )
     target = game.selected_target
     if (
         game.targeting_mode
@@ -1846,20 +2045,20 @@ def draw(
             target.position[1] * TILE_SIZE + TILE_SIZE // 2,
         )
         # Crosshair plus text label: selection is never color alone.
-        pygame.draw.circle(screen, COLOR_TARGET, center, TILE_SIZE // 2, 2)
+        pygame.draw.circle(screen, color_target, center, TILE_SIZE // 2, 2)
         pygame.draw.line(
-            screen, COLOR_TARGET, (center[0] - 14, center[1]), (center[0] - 6, center[1]), 2
+            screen, color_target, (center[0] - 14, center[1]), (center[0] - 6, center[1]), 2
         )
         pygame.draw.line(
-            screen, COLOR_TARGET, (center[0] + 6, center[1]), (center[0] + 14, center[1]), 2
+            screen, color_target, (center[0] + 6, center[1]), (center[0] + 14, center[1]), 2
         )
         pygame.draw.line(
-            screen, COLOR_TARGET, (center[0], center[1] - 14), (center[0], center[1] - 6), 2
+            screen, color_target, (center[0], center[1] - 14), (center[0], center[1] - 6), 2
         )
         pygame.draw.line(
-            screen, COLOR_TARGET, (center[0], center[1] + 6), (center[0], center[1] + 14), 2
+            screen, color_target, (center[0], center[1] + 6), (center[0], center[1] + 14), 2
         )
-        label = font.render("TARGET", True, COLOR_TARGET)
+        label = font.render("TARGET", True, color_target)
         screen.blit(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
@@ -1870,15 +2069,16 @@ def draw(
             boss.position[0] * TILE_SIZE + TILE_SIZE // 2,
             boss.position[1] * TILE_SIZE + TILE_SIZE // 2,
         )
-        pygame.draw.circle(screen, COLOR_BOSS, center, TILE_SIZE // 2, 3)
-        label = font.render("BOSS", True, COLOR_BOSS)
+        pygame.draw.circle(screen, color_boss, center, TILE_SIZE // 2, 3)
+        label = font.render("BOSS", True, color_boss)
         screen.blit(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
         )
     if game.player.is_alive:
         draw_fighter(
-            screen, game.player, font, tile=TILE_SIZE, mode=mode, is_hero=True
+            screen, game.player, font, tile=TILE_SIZE, mode=mode,
+            is_hero=True, palette=palette,
         )
 
     hud_top = GRID_HEIGHT * TILE_SIZE
@@ -1910,7 +2110,7 @@ def draw(
         )
     for index, line in enumerate(lines):
         screen.blit(font.render(line, True, COLOR_TEXT), (8, hud_top + 6 + index * 20))
-    screen.blit(font.render(target_text, True, COLOR_TARGET), (8, hud_top + 92))
+    screen.blit(font.render(target_text, True, color_target), (8, hud_top + 92))
     for index, message in enumerate(game.log[-2:]):
         screen.blit(
             font.render(message, True, COLOR_TEXT), (8, hud_top + 118 + index * 20)
@@ -1924,14 +2124,16 @@ def draw(
             GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
         ),
         mode=mode,
+        palette=palette,
     )
     if game.choosing_difficulty:
-        _draw_difficulty_menu(screen, game, font)
+        _draw_difficulty_menu(screen, game, font, palette)
     pygame.display.flip()
 
 
 def _draw_difficulty_menu(
-    screen: pygame.Surface, game: Game, font: pygame.font.Font
+    screen: pygame.Surface, game: Game, font: pygame.font.Font,
+    palette: str = PALETTE_DEFAULT,
 ) -> None:
     """Run-start overlay: difficulty (1/2/3), best records, seed entry."""
     lines = game.difficulty_menu_lines()
@@ -1939,13 +2141,14 @@ def _draw_difficulty_menu(
     height = 64 + len(lines) * 30
     left = (GRID_WIDTH * TILE_SIZE - width) // 2
     top = (GRID_HEIGHT * TILE_SIZE - height) // 2
+    color_target = semantic_color(palette, "target")
     pygame.draw.rect(screen, (18, 18, 30), (left, top, width, height))
-    pygame.draw.rect(screen, COLOR_TARGET, (left, top, width, height), 2)
+    pygame.draw.rect(screen, color_target, (left, top, width, height), 2)
     for index, text in enumerate(lines):
         highlighted = index == 0 or (
             game.entering_seed and index == len(lines) - 1
         )
-        color = COLOR_TARGET if highlighted else COLOR_TEXT
+        color = color_target if highlighted else COLOR_TEXT
         line = font.render(text, True, color)
         screen.blit(line, (left + 24, top + 20 + index * 30))
 
@@ -1960,9 +2163,10 @@ def handle_key(
     Returns the game to continue with (a fresh game on restart, the
     loaded game on load, otherwise the same object). While the
     difficulty menu is open, 1/2/3 choose, Enter/Esc start on
-    Normal, and S opens seed entry (digits, Backspace, Enter to
-    confirm, Esc to cancel); menu keys take precedence over bindings
-    so a remapped action can never soft-lock run start.
+    Normal, S opens seed entry (digits, Backspace, Enter to
+    confirm, Esc to cancel), and C toggles the palette; menu keys
+    take precedence over bindings so a remapped action can never
+    soft-lock run start.
     """
     if game.choosing_difficulty:
         if game.entering_seed:
@@ -1991,6 +2195,8 @@ def handle_key(
         elif key == pygame.K_s:
             game.entering_seed = True
             game.seed_entry = ""
+        elif key == pygame.K_c:
+            game.toggle_palette()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -2008,6 +2214,10 @@ def handle_key(
         game.use_potion()
     elif action == "regen":
         game.use_regeneration_potion()
+    elif action == "blink":
+        game.use_blink_scroll()
+    elif action == "palette":
+        game.toggle_palette()
     elif action == "shoot":
         game.shoot()
     elif action == "stun":
@@ -2026,6 +2236,8 @@ def handle_key(
         try:
             loaded = Game.load_from_file()
             loaded.keybindings = dict(game.keybindings)
+            loaded.palette = game.palette
+            loaded.palette_path = game.palette_path
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
             loaded.sounds = sounds
@@ -2040,6 +2252,8 @@ def handle_key(
             keybindings=game.keybindings,
             choosing_difficulty=True,
             records_path=game.records_path,
+            palette=game.palette,
+            palette_path=game.palette_path,
         )
         fresh.sounds = sounds
         return fresh
@@ -2065,6 +2279,16 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--palette",
+        choices=PALETTES,
+        default=None,
+        help=(
+            "color palette: 'default' or 'colorblind' (colorblind-"
+            "friendly). Overrides the saved preference and is saved "
+            "for future launches. Pressing C in game toggles too."
+        ),
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
@@ -2082,12 +2306,21 @@ def main(argv: list[str] | None = None) -> None:
     clock = pygame.time.Clock()
     sounds = SoundBank()
     keybindings, binding_errors = load_keybindings()
+    settings_path = default_settings_path()
+    # --palette wins over the saved preference and becomes the new
+    # saved preference; without it, the saved preference (or the
+    # default palette) applies. C toggles and persists either way.
+    palette = args.palette or load_palette_preference(settings_path)
+    if args.palette is not None:
+        save_palette_preference(palette, settings_path)
     game = Game(
         seed=seed,
         keybindings=keybindings,
         choosing_difficulty=True,
         seed_message=seed_message,
         records_path=default_records_path(),
+        palette=palette,
+        palette_path=settings_path,
     )
     game.sounds = sounds
     for error in binding_errors:

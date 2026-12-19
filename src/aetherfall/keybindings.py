@@ -37,6 +37,8 @@ ACTIONS = (
     "stun",
     "heal",
     "regen",
+    "blink",
+    "palette",
     "wait",
     "descend",
     "cancel",
@@ -55,6 +57,8 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "stun": (pygame.K_g,),
     "heal": (pygame.K_q, pygame.K_h),
     "regen": (pygame.K_e,),
+    "blink": (pygame.K_b,),
+    "palette": (pygame.K_c,),
     "wait": (pygame.K_SPACE,),
     "descend": (pygame.K_GREATER, pygame.K_PERIOD, pygame.K_RETURN, pygame.K_KP_ENTER),
     "cancel": (pygame.K_ESCAPE,),
@@ -158,17 +162,18 @@ def move_keys_text(bindings: dict[str, tuple[int, ...]]) -> str:
 def controls_text(bindings: dict[str, tuple[int, ...]]) -> str:
     """One-line HUD controls summary using the active bindings."""
     return (
-        f"{move_keys_text(bindings)} move  "
-        f"{action_keys_text(bindings, 'target')} target  "
-        f"{action_keys_text(bindings, 'shoot')} shoot  "
-        f"{action_keys_text(bindings, 'stun')} stun  "
-        f"{action_keys_text(bindings, 'cancel')} cancel  "
-        f"{action_keys_text(bindings, 'heal')} heal  "
-        f"{action_keys_text(bindings, 'regen')} regen  "
-        f"{action_keys_text(bindings, 'wait')} wait  "
-        f"{action_keys_text(bindings, 'descend', limit=1)} descend  "
-        f"{action_keys_text(bindings, 'save')} save  "
-        f"{action_keys_text(bindings, 'load')} load  "
+        f"{move_keys_text(bindings)} move "
+        f"{action_keys_text(bindings, 'target')} target "
+        f"{action_keys_text(bindings, 'shoot')} shoot "
+        f"{action_keys_text(bindings, 'stun')} stun "
+        f"{action_keys_text(bindings, 'cancel')} cancel "
+        f"{action_keys_text(bindings, 'heal')} heal "
+        f"{action_keys_text(bindings, 'regen')} regen "
+        f"{action_keys_text(bindings, 'blink')} blink "
+        f"{action_keys_text(bindings, 'wait')} wait "
+        f"{action_keys_text(bindings, 'descend', limit=1)} descend "
+        f"{action_keys_text(bindings, 'save')} save "
+        f"{action_keys_text(bindings, 'load')} load "
         f"{action_keys_text(bindings, 'restart')} restart"
     )
 
