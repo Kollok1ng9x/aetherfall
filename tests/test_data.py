@@ -13,7 +13,7 @@ def load(name):
 def test_enemies_have_required_fields():
     enemies = load("enemies.json")
     statuses = load("status_effects.json")
-    assert len(enemies) >= 6
+    assert len(enemies) >= 7
     for key, enemy in enemies.items():
         assert enemy["name"], key
         assert enemy["hp"] > 0, key
@@ -53,7 +53,7 @@ def test_items_have_required_fields():
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
         if item["kind"] == "potion":
-            assert item["heal"] > 0, key
+            assert item["heal"] > 0 or "grants_status" in item, key
         if item["kind"] == "weapon":
             assert item["damage"] > 0, key
             assert item["range"] >= 2, key
@@ -63,12 +63,28 @@ def test_items_have_required_fields():
             assert item["status_on_hit"] in statuses, key
         if "cures_status" in item:
             assert item["cures_status"] in statuses, key
+        if "grants_status" in item:
+            assert item["grants_status"] in statuses, key
 
 
 def test_status_effects_have_required_fields():
     statuses = load("status_effects.json")
     assert "poison" in statuses
+    assert "regeneration" in statuses
     for key, status in statuses.items():
         assert status["name"], key
-        assert status["damage_per_turn"] > 0, key
+        assert (
+            status.get("damage_per_turn", 0) > 0
+            or status.get("healing_per_turn", 0) > 0
+        ), key
         assert status["duration"] > 0, key
+    assert statuses["regeneration"]["healing_per_turn"] > 0
+
+
+def test_exactly_one_boss_is_defined_with_existing_systems():
+    enemies = load("enemies.json")
+    bosses = {key: enemy for key, enemy in enemies.items() if enemy.get("boss")}
+    assert list(bosses) == ["aether_warden"]
+    boss = bosses["aether_warden"]
+    assert boss["ranged_range"] >= 2
+    assert boss["status_on_hit"] == "poison"

@@ -1,0 +1,122 @@
+"""Tests for the fifth-level boss guarding the stairs."""
+
+import copy
+
+from aetherfall.core.ranged import distance
+from aetherfall.core.status import apply_status, get_status
+from aetherfall.main import Game, status_template
+
+
+def game_on_level(level, seed=42):
+    game = Game(seed=seed)
+    game.level = level
+    game._generate_level()
+    return game
+
+
+def test_boss_spawns_only_every_fifth_level():
+    for level in (1, 4, 6, 9):
+        game = game_on_level(level)
+        assert game.boss_enemy() is None
+        assert all(not enemy.is_boss for enemy in game.enemies)
+    for level in (5, 10, 15):
+        game = game_on_level(level)
+        bosses = [enemy for enemy in game.enemies if enemy.is_boss]
+        assert len(bosses) == 1
+        assert bosses[0].key == "aether_warden"
+        assert bosses[0].name == "Aether Warden"
+
+
+def test_boss_placement_is_near_stairs_and_never_shares_a_tile():
+    game = game_on_level(5)
+    boss = game.living_boss()
+    assert boss is not None
+    assert boss.position != game.stairs
+    assert boss.position != game.player.position
+    assert distance(boss.position, game.stairs) <= 6
+    living_positions = [game.player.position] + [
+        enemy.position for enemy in game.enemies if enemy.is_alive
+    ]
+    assert len(living_positions) == len(set(living_positions))
+    assert boss.position not in {item.position for item in game.items}
+    assert game.stairs not in {item.position for item in game.items}
+
+
+def test_boss_generation_is_deterministic_and_scales_gently():
+    first = game_on_level(5, seed=123)
+    second = game_on_level(5, seed=123)
+    assert first.boss_enemy().position == second.boss_enemy().position
+    assert first.boss_enemy().hp == second.boss_enemy().hp == 48
+    assert [e.position for e in first.enemies] == [
+        e.position for e in second.enemies
+    ]
+
+    tenth = game_on_level(10, seed=123)
+    assert tenth.boss_enemy().max_hp == 56
+    assert tenth.boss_enemy().attack == first.boss_enemy().attack + 1
+    assert (
+        tenth.boss_enemy().effective_ranged_attack
+        == first.boss_enemy().effective_ranged_attack + 1
+    )
+
+
+def test_boss_seals_stairs_without_spending_a_turn_then_unblocks():
+    game = game_on_level(5)
+    boss = game.living_boss()
+    game.player.position = game.stairs
+    turn_before = game.turn_count
+    game.descend()
+    assert game.level == 5
+    assert game.turn_count == turn_before
+    assert any("ward seals the stairs" in message for message in game.log)
+
+    arrows_before = game.arrow_count()
+    boss.hp = 0
+    game.descend()
+    assert game.level == 6
+    assert game.arrow_count() == arrows_before + 6
+    assert game.inventory["greater_health_potion"] >= 1
+    assert game.inventory["regeneration_potion"] >= 1
+    assert any("stair ward breaks" in message for message in game.log)
+
+
+def test_boss_reward_is_granted_once_when_killed_in_melee():
+    game = game_on_level(5)
+    boss = game.living_boss()
+    boss.hp = 1
+    boss.position = (game.player.position[0] + 1, game.player.position[1])
+    game.enemies = [boss]
+    arrows_before = game.arrow_count()
+    game.player_move(1, 0)
+    assert not boss.is_alive
+    assert game.arrow_count() == arrows_before + 6
+    game._check_boss_defeat()
+    assert game.arrow_count() == arrows_before + 6
+
+
+def test_boss_save_load_preserves_identity_state_and_blocking():
+    game = game_on_level(5)
+    boss = game.living_boss()
+    boss.hp -= 7
+    boss.aiming = True
+    apply_status(boss, status_template("poison"))
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    loaded_boss = loaded.living_boss()
+    assert loaded_boss is not None
+    assert loaded_boss.key == "aether_warden"
+    assert loaded_boss.is_boss
+    assert loaded_boss.hp == boss.hp
+    assert loaded_boss.aiming
+    assert get_status(loaded_boss, "poison") is not None
+
+    loaded.player.position = loaded.stairs
+    turn_before = loaded.turn_count
+    loaded.descend()
+    assert loaded.level == 5
+    assert loaded.turn_count == turn_before
+
+    loaded_boss.hp = 0
+    arrows_before = loaded.arrow_count()
+    loaded.descend()
+    assert loaded.level == 6
+    assert loaded.arrow_count() == arrows_before + 6

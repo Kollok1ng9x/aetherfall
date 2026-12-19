@@ -262,3 +262,169 @@ def test_arrow_pickup_adds_bundle_amount():
     game._pick_up_items()
     assert game.arrow_count() == before + templates["arrows"]["amount"]
     assert game.potion_count() == 1  # arrows/bow are not potions
+
+
+# -- manual bow targeting ---------------------------------------------------
+
+
+def test_targeting_orders_aiming_first_then_nearest_and_cycles():
+    game = arena_game()
+    aiming = fighter(name="Archer", position=(8, 5), aiming=True)
+    nearest = fighter(name="Nearest", position=(5, 5))
+    farther = fighter(name="Farther", position=(6, 5), hp=5)
+    game.enemies = [farther, nearest, aiming]
+    game._update_fov()
+
+    assert game.bow_targets() == [aiming, nearest, farther]
+    assert game.cycle_target() is aiming
+    assert game.cycle_target() is nearest
+    assert game.cycle_target() is farther
+    assert game.cycle_target() is aiming  # wraps
+    assert game.turn_count == 0
+    assert game.arrow_count() == 12
+
+
+def test_targeting_cancel_is_free_and_f_shoots_selected_target():
+    game = arena_game()
+    quick = fighter(name="Quick", position=(5, 5), hp=20)
+    selected = fighter(name="Selected", position=(7, 5), hp=20)
+    game.enemies = [quick, selected]
+    game._update_fov()
+
+    assert game.cycle_target() is quick
+    assert game.cancel_targeting()
+    assert not game.targeting_mode
+    assert game.turn_count == 0
+    assert game.arrow_count() == 12
+
+    assert game.cycle_target() is quick
+    assert game.cycle_target() is selected
+    game.shoot()
+    assert quick.hp == quick.max_hp
+    assert selected.hp < selected.max_hp
+    assert not game.targeting_mode
+    assert game.turn_count == 1
+    assert game.arrow_count() == 11
+
+
+def test_targeting_excludes_blocked_adjacent_and_out_of_range_enemies():
+    game = arena_game()
+    game.grid[5][5] = WALL
+    blocked = fighter(name="Blocked", position=(7, 5))
+    adjacent = fighter(name="Adjacent", position=(3, 5))
+    far = fighter(name="Far", position=(10, 5))
+    game.enemies = [blocked, adjacent, far]
+    game._update_fov()
+
+    assert game.bow_targets() == []
+    assert game.cycle_target() is None
+    assert not game.targeting_mode
+    assert game.turn_count == 0
+    assert game.arrow_count() == 12
+
+
+def test_selected_target_invalidation_spends_no_arrow_or_turn():
+    game = arena_game()
+    target = fighter(name="Target", position=(7, 5), hp=20)
+    game.enemies = [target]
+    game._update_fov()
+    assert game.cycle_target() is target
+    target.hp = 0
+    game.shoot()
+    assert not game.targeting_mode
+    assert game.turn_count == 0
+    assert game.arrow_count() == 12
+
+    target.hp = 20
+    assert game.cycle_target() is target
+    target.position = (3, 5)  # moved adjacent: bow minimum range applies
+    game._update_fov()
+    game.shoot()
+    assert game.turn_count == 0
+    assert game.arrow_count() == 12
+
+    target.position = (7, 5)
+    game._update_fov()
+    assert game.cycle_target() is target
+    game.grid[5][5] = WALL  # line of sight lost after selection
+    game.shoot()
+    assert target.hp == target.max_hp
+    assert game.turn_count == 0
+    assert game.arrow_count() == 12
+
+
+def test_targeting_without_arrows_is_free():
+    game = arena_game()
+    game.enemies = [fighter(position=(7, 5))]
+    game.inventory["arrows"] = 0
+    game._update_fov()
+    assert game.cycle_target() is None
+    assert not game.targeting_mode
+    assert game.turn_count == 0
+
+
+# -- regeneration ------------------------------------------------------------
+
+
+def regeneration():
+    return StatusEffect(
+        key="regeneration",
+        name="Regeneration",
+        damage_per_turn=0,
+        turns_remaining=5,
+        healing_per_turn=2,
+    )
+
+
+def test_regeneration_ticks_caps_refreshes_and_expires():
+    hero = fighter(name="Hero", hp=20)
+    hero.max_hp = 40
+    hero.hp = 35
+    message = apply_status(hero, regeneration())
+    assert "gains regeneration" in message
+    for expected_hp in (37, 39, 40, 40, 40):
+        tick_statuses(hero)
+        assert hero.hp == expected_hp
+    assert get_status(hero, "regeneration") is None
+
+    hero.hp = 30
+    apply_status(hero, regeneration())
+    tick_statuses(hero)
+    tick_statuses(hero)
+    assert get_status(hero, "regeneration").turns_remaining == 3
+    apply_status(hero, regeneration())
+    assert len(hero.statuses) == 1
+    assert get_status(hero, "regeneration").turns_remaining == 5
+
+
+def test_regeneration_ticks_before_poison_and_can_keep_fighter_alive():
+    hero = fighter(name="Hero", hp=1)
+    hero.max_hp = 40
+    apply_status(hero, poison())  # applied first on purpose
+    apply_status(hero, regeneration())
+    messages = tick_statuses(hero)
+    # +2 regeneration, then -1 poison: net +1 and still alive.
+    assert hero.hp == 2
+    assert hero.is_alive
+    assert messages[0].startswith("Regeneration restores")
+    assert messages[1].startswith("Poison burns")
+
+
+def test_regeneration_potion_use_and_spawn_obtainability():
+    game = arena_game()
+    game.player.hp = 20
+    game.inventory["regeneration_potion"] = 1
+    assert game.potion_count() == 1  # healing potion only
+    assert game.regeneration_potion_count() == 1
+    game.use_regeneration_potion()
+    assert game.regeneration_potion_count() == 0
+    assert game.turn_count == 1
+    # First tick happens as the drinking turn ends: 20 -> 22.
+    assert game.player.hp == 22
+    assert get_status(game.player, "regeneration").turns_remaining == 4
+    assert any("REGENERATING" not in message for message in game.log)
+
+    spawned = Game(seed=42)
+    spawned.level = 2
+    spawned._generate_level()
+    assert any(item.key == "regeneration_potion" for item in spawned.items)

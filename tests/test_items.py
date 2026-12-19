@@ -41,3 +41,27 @@ def test_item_from_template():
     assert item.heal == 15
     assert item.position == (3, 4)
     assert item.color == (220, 80, 80)
+
+
+def test_regeneration_potion_grants_status_without_instant_heal():
+    from aetherfall.core.status import StatusEffect, get_status
+
+    hero = make_hero(hp=20)
+    potion = Item(
+        key="regeneration_potion",
+        name="Regeneration Potion",
+        kind="potion",
+        heal=0,
+        grants_status="regeneration",
+    )
+    template = StatusEffect(
+        key="regeneration",
+        name="Regeneration",
+        damage_per_turn=0,
+        turns_remaining=5,
+        healing_per_turn=2,
+    )
+    message = use_item(hero, potion, granted_status=template)
+    assert hero.hp == 20
+    assert get_status(hero, "regeneration").turns_remaining == 5
+    assert "gains regeneration" in message

@@ -13,6 +13,9 @@ EXPECTED = {
     "descend",
     "shoot",
     "aim",
+    "target",
+    "regen",
+    "boss",
 }
 
 

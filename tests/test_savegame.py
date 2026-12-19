@@ -92,3 +92,35 @@ def test_invalid_saves_are_rejected(mutate):
     mutate(data)
     with pytest.raises(SaveError):
         Game.from_save_data(data)
+
+
+def test_save_round_trip_preserves_regeneration():
+    from aetherfall.core.status import get_status
+
+    game = played_game()
+    game.inventory["regeneration_potion"] = 2
+    apply_status(game.player, status_template("regeneration"))
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    status = get_status(loaded.player, "regeneration")
+    assert status is not None
+    assert status.healing_per_turn == 2
+    assert status.turns_remaining == 5
+    assert loaded.inventory["regeneration_potion"] == 2
+    assert loaded.regeneration_potion_count() == 2
+
+
+def test_version_1_save_without_new_optional_fields_still_loads():
+    """0.3.0 saves lack healing/grants/boss fields; defaults fill them."""
+    data = copy.deepcopy(played_game().to_save_data())
+    for fighter_data in [data["player"], *data["enemies"]]:
+        fighter_data.pop("is_boss", None)
+        for status in fighter_data["statuses"]:
+            status.pop("healing_per_turn", None)
+        if fighter_data["inflicts_status"]:
+            fighter_data["inflicts_status"].pop("healing_per_turn", None)
+    for item in data["items"]:
+        item.pop("grants_status", None)
+    data.pop("boss_reward_claimed", None)
+    loaded = Game.from_save_data(data)
+    assert loaded.level == data["level"]
+    assert loaded.player.hp == data["player"]["hp"]
