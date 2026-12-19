@@ -26,7 +26,9 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
 1. The player acts: move/bump-attack (stepping on a trap springs it
    immediately; a lethal trap ends the run before enemies act;
    stepping onto a healing shrine while hurt uses it, at full HP it
-   stays ready, and a spent shrine is ordinary floor),
+   stays ready, stepping onto a ward shrine clears poison/stun/
+   frozen and steadies (with nothing to clear while steadied it
+   stays ready), and a spent shrine is ordinary floor),
    shoot (`F`), throw a stun bomb
    (`G`) or frost bomb (`X`), drink a healing potion (`Q`), drink a
    regeneration potion (`E`), read a blink scroll (`B`), wait
@@ -146,8 +148,14 @@ from hidden randomness in a fight.
   once via `_record_kills` (counted-id set reset per floor, seeded
   from dead enemies on load), whatever killed it — melee, bow,
   poison, or boss. On death `_announce_death` appends the summary
-  (difficulty/depth/turns/kills/seed) as its own final log line and
-  the HUD effects line shows it, so it is never overwritten.
+  (difficulty/depth/turns/kills/seed) as its own final log line,
+  then the copy-friendly share line (`core/records.py:
+  run_summary_line` — `Aetherfall <version> | <difficulty> | seed N
+  | depth D | K kills | T turns | fallen`, fields matching the
+  past-runs history entry) as the last log line; the HUD effects
+  line shows the share line alone (so it fits large text beside
+  the minimap) and a centered death banner carries it as its
+  middle line, so it is never overwritten.
 - **Status:** add an entry to `data/status_effects.json`, then reference
   its key from an enemy or item. Damage/healing/stun statuses are
   data-driven; new *kinds* of effect need core code plus tests.
@@ -158,9 +166,11 @@ from hidden randomness in a fight.
 - **Elite tuning:** edit `data/elites.json` (`min_level`, `chance`,
   `hp_multiplier`, attack bonuses, `drop_item`); see the elites
   section below. A new enemy automatically can spawn elite.
-- **Shrine tuning:** edit `data/shrines.json` (`heal_fraction`,
-  `min_level`, `chance`, `glyph`, `color`); see the shrines section
-  below. Invalid fields fall back/clamp field by field, like elites.
+- **Shrine tuning:** edit `data/shrines.json` (healing shrine:
+  `heal_fraction`; ward shrine: `effect: "ward"`, `ward_turns`;
+  both: `min_level`, `chance`, `glyph`, `color`); see the shrines
+  section below. Invalid fields fall back/clamp field by field,
+  like elites.
 - **Sprite:** add a `_draw_<key>_sprite` function in
   `src/aetherfall/sprites.py` and register it in `_FIGHTER_SPRITES`
   (enemies) — items dispatch by `kind`. Sprites are original pygame
@@ -178,7 +188,8 @@ the game unless overridden. Sprite drawing is
 exception-safe per tile: a failing sprite falls back to shapes for
 that tile instead of crashing the frame. Target crosshair/label,
 boss ring/label, aiming line/`!`, poison/regeneration/stun/frozen
-markers, doors, traps, and healing shrines (altar + `&` glyph) are
+markers, doors, traps, and shrines (healing altar + `&` glyph,
+ward shield + `§` glyph) are
 drawn in both modes; explored-but-unseen tiles and remembered
 stairs/doors/shrines are dimmed in both modes. Headless tests render
 both modes with dummy SDL drivers and compare pixel signatures.
@@ -208,11 +219,30 @@ heal's alternate.
 
 ## Difficulty (`core/difficulty.py`)
 
-Story/Normal/Hard scale existing knobs only — enemy HP/attack growth
-per level, extra-spawn threshold level, guaranteed healing potions,
-descend healing, boss HP/attack growth — through one frozen
-dataclass table. Normal's numbers are test-locked to the pre-0.6.0
-balance. Selection happens at run start (`Game.choosing_difficulty`,
+Story/Normal/Hard scale existing knobs only — flat enemy HP/attack
+base bonuses from level 1, enemy HP/attack growth per level,
+extra-spawn threshold level, guaranteed healing potions, descend
+healing, boss HP/attack growth — through one frozen dataclass
+table. Balance history: through 0.12.0 Normal was test-locked to
+the pre-0.6.0 "classic" balance; a first real playtest
+(2026-12-19, seed 1234) found it "super easy" on levels 1–2, so
+in 0.13.0 Normal deliberately moved up (flat base bonuses from
+level 1, extra spawns from level 2, less descend healing, harder
+boss growth), Hard moved up further to preserve the gap (extra
+spawns from level 1), and Story kept its classic numbers exactly.
+The current table (before → after in the 0.13.0 changelog) is
+test-locked as a deliberate balance, and validated by the
+deterministic encounter simulation in `tools/balance_sim.py`
+(asserted in `tests/test_balance.py`): it generates the real
+floor composition for many seeds/depths under each table —
+including classic Normal as the "before" baseline — runs a
+scripted greedy hero through sequential duels, and asserts
+simulated gross damage orders Story < Normal < Hard with new
+Normal's early pressure measurably above classic Normal's
+(40 seeds: depth 1 mean 16.3 vs classic 11.2, depth 2 mean 34.5
+vs 20.6). Changing any number is a deliberate, test-updating
+balance change; re-run `.venv/bin/python tools/balance_sim.py`.
+Selection happens at run start (`Game.choosing_difficulty`,
 keys 1/2/3 in `handle_key`, overlay in `main.draw`); restart reopens
 the menu, and `choose_difficulty` refuses mid-run changes. The menu
 also shows the run seed (S enters a new one) and the best record per
@@ -292,7 +322,8 @@ draw functions and `main.draw` accept a `palette` and resolve colors
 through `fighter_color`/`item_color`/`trap_color`/`shrine_color`/
 `status_color`/`semantic_color`. The colorblind set distinguishes
 hero, each enemy type, key consumables, item kinds, traps, healing
-shrines, status markers, boss/target/elite markers, and minimap
+shrines (healing and ward), status markers, boss/target/elite
+markers, and minimap
 markers by hue and brightness;
 unknown data-file content falls back to a kind/generic color, never
 invisible. Silhouettes, glyphs, and labels remain the non-color
@@ -328,7 +359,7 @@ counted like other consumables, with a guaranteed spawn from level 2
 their tiles for a seed). Reading one (**B**, remappable `blink`)
 teleports the hero to a uniformly random *visible* floor tile that
 is never the hero's tile, the stairs, a living enemy, any trap, a
-floor item, or a healing shrine — so a blink never springs a trap,
+floor item, or a shrine (healing or ward) — so a blink never springs a trap,
 silently picks up/equips/drops equipment, or spends a shrine by
 accident; landing beside a trap/item/shrine is possible and
 adjacency spotting applies after the blink. Field of
@@ -383,7 +414,7 @@ slab + keyhole, `+` glyph in shapes; opened = open frame) and mark
 on the minimap once explored. Door/alcove/locked state is saved
 (additive `doors` field; load validates grid agreement).
 
-## Healing shrines (`core/shrines.py`, `data/shrines.json`)
+## Shrines: healing and ward (`core/shrines.py`, `data/shrines.json`)
 
 From level 2, each floor has a 50% chance to hold one healing
 shrine (`heal_fraction` 0.4, `min_level` 2, `chance` 0.5 in
@@ -425,6 +456,31 @@ hint nothing. Position/heal/spent state is saved (additive
 `shrines` field; load rejects stairs/trap/door/alcove/duplicate
 overlaps, while hero/enemy/item sharing the tile is legal play).
 
+The ward shrine (0.13.0) is the second kind (`effect: "ward"`,
+`ward_turns` 3, `min_level` 2, `chance` 0.35, `§` glyph).
+Placement (`Game._spawn_ward_shrine`) runs after the healing
+shrine on its own RNG stream (level seed + 7) under the same
+exclusions plus the healing shrine's tile, so layout, spawns,
+items, traps, doors, elites, and the healing shrine never shift
+for a seed; only the ward shrine is new. Stepping onto it (core
+`use_ward_shrine`) clears poison, stun, and frozen — never
+regeneration — and steadies the hero against stun/freeze for
+`ward_turns` enemy phases, once; the stored immunity is
+`ward_turns + 1` so the step turn's own status tick absorbs one
+and the full protection is delivered (the HUD counts down from
+`ward_turns`). With nothing to clear while already steadied it
+spends nothing and logs that it stays ready, mirroring the
+full-HP healing rule; waiting does not use it, a spent ward
+shrine is ordinary floor, enemies path over it without using it,
+and blink destinations exclude it like the healing shrine. It
+draws in both renderers (shield sprite, spent = dimmed; `§`
+glyph in both), remaps in the colorblind palette, marks on the
+minimap once explored (inverted triangle, ready vs spent), and
+names its state in the HUD once explored (`WARD § READY`/
+`SPENT`, one tag per shrine kind so neither hides the other);
+unexplored ward shrines hint nothing. The help overlay explains
+both kinds (glyphs/turns read from `data/shrines.json`).
+
 ## Large text (`core/palette.py` settings, `main.draw`)
 
 The `large_text` preference shares `~/.aetherfall/settings.json`
@@ -457,7 +513,8 @@ built from `data/items.json`/`data/status_effects.json` fields
 keybindings, and list equipped armor/weapon and active statuses
 (a floor shrine is not inventory and never appears there); help
 lists the active bindings and the core rules, including shrines
-(heal percent/glyph read from `data/shrines.json`); records lists
+(heal percent, glyphs, and ward turns read from
+`data/shrines.json`); records lists
 best runs and recent history (see records above). Rendering is
 shared (`main._draw_overlay` / `overlay_panel_rect`): a centered
 panel inside the grid area, wider with a larger bold font and
@@ -494,8 +551,9 @@ if the stairs are explored, the marker sits on the stairs (the boss
 room) so the map never tracks the boss through walls. Revealed traps
 mark once explored (orange X while live, gray dot once spent),
 explored doors mark as a square (filled center while locked), and
-explored shrines mark as a triangle (bright while ready, gray once
-spent); hidden traps, unexplored shrines, enemies, and items are
+explored healing shrines mark as a triangle and ward shrines as
+an inverted triangle (bright while ready, gray once spent);
+hidden traps, unexplored shrines, enemies, and items are
 never marked. The panel anchors to the HUD top-right
 (`minimap_rect`) clear of the log, in both renderer modes.
 
@@ -517,7 +575,9 @@ stores the grid as `#`/`.` rows, rooms, stairs, hero, enemies (including
 aiming, statuses, stun immunity, equipped armor, boss identity, and
 elite identity/drop state), floor items (including scroll `effect`),
 traps (hidden/revealed/triggered), doors (position/alcove/locked),
-shrines (position/heal fraction/spent), inventory, explored
+shrines (position/heal fraction/spent, plus additive
+`effect`/`ward_turns`; pre-0.13.0 shrines load as healing),
+inventory, explored
 tiles, log, seed, level, turn count, difficulty, enemies defeated,
 equipped weapon, boss-reward state, and the new-record note.
 Visible tiles
@@ -537,8 +597,11 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   geometry, explored stairs, and the boss rules above.
 - Keybindings are always complete and duplicate-free; a bad config
   falls back to defaults with readable errors.
-- Normal difficulty numbers never drift from the classic balance
-  without a deliberate, test-updating change.
+- Difficulty numbers never drift without a deliberate,
+  test-updating balance change validated by
+  `tools/balance_sim.py` (Story < Normal < Hard simulated damage;
+  Story keeps its classic numbers, Normal is no longer classic
+  since the deliberate 0.13.0 raise).
 - A failed player action spends neither a turn nor a resource.
 - A living boss seals the stairs; defeating it grants its reward once.
 - Stun costs exactly one action, cancels held aim, and recovering
@@ -563,10 +626,14 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   stairs, an enemy, a trap, an item, or a shrine; a fizzled blink
   spends neither scroll nor turn.
 - A shrine never sits on the spawn room, stairs, door/alcove, trap,
-  enemy, or item tile (nor the boss room on boss floors), is always
-  reachable without a key, heals at most once and never above max
-  HP, is never spent at full HP, and is never drawn, minimap-marked,
-  or HUD-named before it is explored. Enemies never use it.
+  enemy, or item tile (nor the boss room on boss floors; the ward
+  shrine also never shares the healing shrine's tile), is always
+  reachable without a key, and is never drawn, minimap-marked, or
+  HUD-named before it is explored. Enemies never use it. A healing
+  shrine heals at most once, never above max HP, and is never
+  spent at full HP; a ward shrine clears poison/stun/frozen (never
+  regeneration) and steadies at most once, and is never spent with
+  nothing to clear while already steadied.
 - Elites never include the boss, never change a seed's layout or
   spawns, and drop their potion exactly once.
 - A locked door's alcove is a dead end: the stairs and the brass
@@ -589,7 +656,8 @@ changes must bump `SAVE_VERSION` and keep rejection/migration tests.
   changes best-run records.
 - The log explains every state change that matters (targeting, aim,
   poison, regeneration, stun, cure, boss ward/reward, pickup, equip,
-  shrine heal/ready/spent, death, run summary) in words, not just
+  shrine heal/ward/ready/spent, death, run summary and share
+line) in words, not just
   color.
 - Generation is deterministic per seed, so bug reports can include a seed
   and reproduce the exact dungeon (layout, spawns, traps, and shrine).
