@@ -6,6 +6,30 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
+### Added
+
+- Manual bow target selection (#4): Tab enters/cycles legal targets,
+  F confirms, and Esc cancels. Plain F remains a quick shot. Aiming
+  enemies are suggested first; the selected target has a crosshair,
+  label, and HUD name/range/HP. Targeting and invalid shots are free.
+- Regeneration status effect and potion (#5): data-driven healing over
+  time, obtainable from level 2 and as a boss reward, drunk with E so it
+  is never confused with Q healing potions. Regeneration ticks before
+  poison, refreshes instead of stacking, caps at max HP, and is shown in
+  the HUD/log and preserved by save/load.
+- Aether Warden boss (#6): every fifth level spawns a boss near the
+  stairs using telegraphed ranged attacks and poison. Its ward seals the
+  stairs until defeated; victory grants a greater health potion, a
+  regeneration potion, and 6 arrows.
+- Procedural target, regeneration, and boss sound effects.
+
+### Changed
+
+- Save format remains version 1 with additive optional fields, so 0.3.0
+  saves still load. Targeting mode is transient and is not saved.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

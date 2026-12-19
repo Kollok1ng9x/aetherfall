@@ -21,9 +21,10 @@ pip install -e ".[dev]"
 - **Content goes in data files.** New enemies belong in
   `data/enemies.json`, not in code. Each enemy entry needs `name`, `hp`,
   `attack`, `defense`, `speed`, `tier`, and `color` (an `[r, g, b]` list);
-  optional `ranged_range`/`ranged_attack` and `status_on_hit` fields are
-  documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), which also
-  covers items, status effects, turn flow, and the save format.
+  optional `ranged_range`/`ranged_attack`, `status_on_hit`, and `boss`
+  fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  which also covers items, status effects, targeting, boss floors, turn
+  flow, and the save format.
 - **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
   before opening a pull request, and add tests for new core behavior.
 - **Small, focused pull requests** are easier to review than large ones.

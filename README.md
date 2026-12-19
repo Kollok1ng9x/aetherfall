@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.3.0). Descend floor by floor, fight what
+> Status: early development (v0.4.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -19,17 +19,26 @@ engine code.
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
   tougher, higher-tier enemies the deeper you go
-- Six enemy types — cave bats, goblins, slimes, skeleton archers,
-  cultists and obsidian golems — defined in `data/enemies.json`
+- Seven enemy types — cave bats, goblins, slimes, skeleton archers,
+  cultists, obsidian golems and the Aether Warden boss — defined in
+  `data/enemies.json`
 - Ranged combat with line of sight: skeleton archers **aim for a turn**
   (line, `!` marker, log warning) before firing, so you can break their
-  line of sight, close in, or shoot first with your own bow (**F**).
-  Arrows are limited; bundles drop in the dungeon
-- Poison status effect (`data/status_effects.json`): slime bites and your
-  poison-tipped arrows inflict it, it ticks each turn, and health potions
-  cure it. The HUD shows the remaining turns in text
+  line of sight, close in, or shoot first with your own bow. **F** is a
+  quick shot; **Tab** enters manual targeting (aiming enemies suggested
+  first), Tab cycles, F confirms, and Esc cancels for free. Arrows are
+  limited; bundles drop in the dungeon
+- Poison and regeneration status effects (`data/status_effects.json`):
+  slime bites and poison-tipped arrows inflict poison; regeneration
+  potions (**E**) heal over time. Regeneration ticks before poison, the
+  HUD names both effects and remaining turns, and health potions cure
+  poison
 - Health potions and stronger brews defined in `data/items.json`;
-  pick them up by walking over them, drink with **Q**
+  pick them up by walking over them, drink healing potions with **Q**
+  and regeneration potions with **E**
+- Every fifth level, the **Aether Warden** boss guards the stairs near
+  their room. Its ward seals the stairs until it falls; defeating it
+  grants a greater health potion, a regeneration potion, and arrows
 - Save/load a run with **F5**/**F9** (versioned JSON at
   `~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`)
 - A* pathfinding for enemy movement, with an aggro range so the whole
@@ -57,8 +66,11 @@ aetherfall
 | Key | Action |
 | --- | --- |
 | Arrow keys / WASD | Move (moving into an enemy attacks it) |
-| F | Shoot bow at nearest visible enemy in range (costs a turn + arrow) |
+| Tab | Enter/cycle manual bow targeting (free) |
+| F | Shoot bow: quick shot, or confirm selected target (turn + arrow) |
+| Esc | Cancel targeting (free) |
 | Q or H | Drink a health potion, curing poison (costs a turn) |
+| E | Drink a regeneration potion (costs a turn) |
 | Space | Wait one turn |
 | > or Enter | Descend the stairs (stand on `>` first) |
 | F5 / F9 | Save / load your run |
@@ -74,7 +86,7 @@ a little HP.
 ```
 data/enemies.json          Enemy definitions (edit these to add enemies)
 data/items.json            Item definitions (potions, bow, arrows)
-data/status_effects.json   Status definitions (poison)
+data/status_effects.json   Status definitions (poison, regeneration)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
@@ -86,7 +98,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   combat.py                Fighter stats and attack resolution
   fov.py                   Field-of-view (recursive shadowcasting)
   ranged.py                Arrow range and line-of-sight rules
-  status.py                Status effects (poison ticks, refresh, cure)
+  status.py                Status effects (poison/regen ticks, refresh, cure)
   items.py                 Item effects
   savegame.py              Versioned JSON save format and validation
 tests/                     Unit tests for the core, data files and game flow
@@ -102,12 +114,13 @@ ruff check src tests tools
 ## Roadmap
 
 - [x] Ranged attacks for skeleton archers and a hero bow (0.3.0)
-- [x] Status effects: poison (0.3.0); stun and regeneration still open
+- [x] Status effects: poison (0.3.0), regeneration (0.4.0); stun still open
 - [x] Save/load a run in progress (0.3.0)
+- [x] Manual target selection for the bow (0.4.0)
+- [x] A boss guarding the stairs every fifth level (0.4.0)
 - [ ] Equipment: weapons and armor as data-driven items
-- [ ] A boss guarding the stairs every fifth level
-- [ ] Manual target selection for the bow
 - [ ] Sprite tiles instead of colored shapes
+- [ ] Remappable controls and difficulty settings
 
 ## Contributing
 
