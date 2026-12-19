@@ -36,6 +36,15 @@ Three phases, all rendering-only:
   descending burst small particles. Flicker is weighted toward
   the hero so view-edge tiles never get darker than the steady
   falloff, and reduced motion stills flicker and bursts alike.
+* Stone & glow (0.20.0): deterministic per-tile texture variants
+  (cracks, pebbles, flagstone seams, chipped wall tops — pure
+  functions of tile coordinates, no RNG stream, so layout/spawns
+  never shift), a gentle pulsing glow under visible items, stairs,
+  and ready shrines (steady under reduced motion, never drawn from
+  memory, so nothing unseen is revealed), beveled UI panels, and
+  an HP bar beside the numeric HP text. All shades derive from
+  the tile/palette color, so biome tints, torch lighting, dimmed
+  memory, and the colorblind palette carry through unchanged.
 * Movement/combat juice (0.19.0, math in ``core/motion.py``):
   fighters slide between tiles over ~120ms instead of teleporting
   (a new step mid-slide retargets from the current visual position,
@@ -261,6 +270,67 @@ def bob_offset(
         return (0, 0)
     angle = 2.0 * math.pi * ((now_ms + phase * 137) % BOB_PERIOD_MS) / BOB_PERIOD_MS
     return (0, round(math.sin(angle)))
+
+
+# Stone & glow (0.20.0): texture variants and glow/HP-bar math.
+TILE_VARIANTS = 4
+GLOW_PERIOD_MS = 1600
+
+
+def tile_variant(x: int, y: int, *, salt: int = 0) -> int:
+    """Deterministic texture variant 0..TILE_VARIANTS-1 for a tile.
+
+    A pure integer hash of the coordinates (plus a salt so floors
+    and walls decorrelate): the same tile always renders the same
+    crack/pebble/seam pattern, no RNG stream is consumed, and seed
+    layout, spawns, and saves can never shift because of texture.
+    """
+    value = (
+        x * 374761393 + y * 668265263 + salt * 1442695041
+    ) & 0xFFFFFFFF
+    value = ((value ^ (value >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (value ^ (value >> 16)) % TILE_VARIANTS
+
+
+def glow_pulse(
+    now_ms: int, phase: int = 0, *, reduced_motion: bool = False
+) -> float:
+    """Pulsing-glow strength 0.35..1.0 for items/stairs/shrines.
+
+    A pure sine of the animation clock, phase-shifted per tile so
+    a room of loot does not throb in lockstep. Reduced motion
+    means a steady mid-strength glow (the cue stays, the motion
+    goes), matching the torch-flicker convention.
+    """
+    if reduced_motion:
+        return 0.5
+    angle = (
+        2.0 * math.pi
+        * ((now_ms + phase * 211) % GLOW_PERIOD_MS)
+        / GLOW_PERIOD_MS
+    )
+    return 0.675 + 0.325 * math.sin(angle)
+
+
+def hp_bar_fraction(hp: int, max_hp: int) -> float:
+    """Hero HP as a clamped 0..1 bar fraction (0 if max is bogus)."""
+    if max_hp <= 0:
+        return 0.0
+    return max(0.0, min(1.0, hp / max_hp))
+
+
+def hp_bar_band(fraction: float) -> str:
+    """HP-bar color band: ``"high"`` / ``"mid"`` / ``"low"``.
+
+    Color is only a redundant cue — the numeric ``HP n/max`` text
+    beside the bar always carries the exact value, in both
+    palettes and both text sizes.
+    """
+    if fraction > 0.5:
+        return "high"
+    if fraction > 0.25:
+        return "mid"
+    return "low"
 
 
 def _ease_out(fraction: float) -> float:
