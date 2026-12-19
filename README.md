@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.17.0). Descend floor by floor, fight what
+> Status: early development (v0.18.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -61,6 +61,17 @@ actively looked after:
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
   tougher, higher-tier enemies the deeper you go
+- **Depth biomes:** the descent changes place every two floors —
+  Stone Crypt (1–2), Mossy Depths (3–4), Ember Halls (5–6), Frost
+  Vault (7–8), Aether Deep (9–10), then deeper still. Floor and
+  wall tiles take a mild per-biome tint with accent speckles (moss,
+  embers, ice, aether) in the sprites renderer, explored memory
+  included; the opening and descend log lines name the biome and
+  the help overlay shows the current one, so the theme is never
+  color alone. Fighter, item, trap, shrine, and marker colors are
+  never tinted, the shapes fallback stays flat and unchanged, and
+  because the biome derives from depth alone, seeds, spawns, and
+  saves are untouched — a pre-0.18.0 save loads with the right theme
 - Ten enemy types — cave bats, goblins, slimes, skeleton archers,
   cultists, ember imps (telegraphed ranged poison), venom vipers
   (tier 2; fast, fragile melee poison strikers that must close to
@@ -186,7 +197,7 @@ actively looked after:
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
   shown in the log and HUD, plus one copy-friendly line —
-  `Aetherfall 0.17.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  `Aetherfall 0.18.0 | Normal | seed 1234 | depth 4 | 9 kills |
   37 turns | fallen` — as the last log line, the HUD effects line,
   and the middle of a centered death banner, matching the
   past-runs history entry field for field
@@ -439,6 +450,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   smoke.py                 Smoke bomb aim-suppression rules
   elites.py                Elite enemy modifiers and scaling
   shrines.py               Healing/ward shrine placement and use rules
+  biomes.py                Depth biome themes: names + tile tints (pure)
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -494,6 +506,7 @@ ruff check src tests tools
 - [x] Decorative wall torches with local light pools (0.16.0)
 - [x] Contributor front door: real screenshot + headless render tool,
   code of conduct, PR/issue templates, first-PR walkthrough (0.17.0)
+- [x] Depth biomes: named two-floor themes with tile tints (0.18.0)
 
 ## Contributing
 

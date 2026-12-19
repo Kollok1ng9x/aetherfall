@@ -6,6 +6,41 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-19
+
+### Added
+
+- Depth biomes: the dungeon now changes place every two floors —
+  Stone Crypt (levels 1–2), Mossy Depths (3–4), Ember Halls (5–6),
+  Frost Vault (7–8), Aether Deep (9–10), then cycling deeper. The
+  pure, headless `core/biomes.py` table carries each biome's name,
+  log tagline, mild floor/wall tile tints, and a floor-speckle
+  accent (moss green, ember orange, frost blue, aether violet).
+  `sprites.draw_tile` applies the tint in the sprites renderer
+  only — explored memory is tinted dimmed, unseen tiles stay black,
+  and fighter/item/trap/shrine/door/marker colors are never
+  tinted, so both palettes keep their tested distinctness and wall
+  tiles stay plainly brighter than floor tiles in every biome
+  (asserted in `tests/test_biomes.py`). The Stone Crypt is the
+  original look pixel for pixel, so the README screenshot is
+  unchanged, and the shapes fallback stays flat and untinted.
+- The biome is named in text, never color alone: the opening log
+  ("You descend into Aetherfall — the Stone Crypt. …"), every
+  descend log line ("You descend to level 3 — the Mossy Depths.
+  Moss creeps over every stone."), and the help overlay's goal
+  line shows the current biome.
+
+### Changed
+
+- Presentation only: gameplay, balance, field of view, seed
+  generation, spawns, and the save format are unchanged from
+  0.17.0. The biome derives from depth alone (no save field), so
+  0.17.0 saves load exactly as before with the right theme for
+  their floor, and every seed generates the identical dungeon.
+  The claimable good first issues (#43–#49) were left untouched
+  for newcomers; no outside contributor work was merged in this
+  release.
+
 ## [0.17.0] - 2026-12-19
 
 ### Added
