@@ -6,6 +6,34 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- Ranged combat: skeleton archers shoot with range and line-of-sight
+  rules, telegraphed by a one-turn aim (drawn line, `!` marker, log
+  warning, sound) so the player can break line of sight, close to melee,
+  or kill the archer first. Adjacent archers fall back to melee.
+- Hero short bow (F): auto-targets the nearest visible enemy in range,
+  preferring one that is aiming at the hero. Arrows are limited, bundles
+  spawn in the dungeon, and failed shots spend neither arrow nor turn.
+- Poison status effect (`data/status_effects.json`): slime bites and
+  poison-tipped arrows inflict it; it ticks at the start of the afflicted
+  combatant's turn, refreshes instead of stacking, can kill, and is cured
+  by health potions. HUD shows remaining turns; poisoned fighters get a
+  green ring.
+- Save/load a run (F5/F9): versioned, validated JSON at
+  `~/.aetherfall/savegame.json` (or `$AETHERFALL_SAVE_PATH`), written
+  atomically. Corrupt saves are rejected with a readable message.
+- Wait action (Space), onboarding log lines, bow/aim sound effects, and
+  `docs/ARCHITECTURE.md` for contributors.
+
+### Fixed
+
+- Item spawning no longer shuffles the real room list, and spawns avoid
+  sharing tiles with the hero, stairs, enemies, or other items.
+- Potion count no longer counts the bow and arrows as potions.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

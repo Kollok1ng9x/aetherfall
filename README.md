@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.2.0). Descend floor by floor, fight what
+> Status: early development (v0.3.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -21,8 +21,17 @@ engine code.
   tougher, higher-tier enemies the deeper you go
 - Six enemy types — cave bats, goblins, slimes, skeleton archers,
   cultists and obsidian golems — defined in `data/enemies.json`
+- Ranged combat with line of sight: skeleton archers **aim for a turn**
+  (line, `!` marker, log warning) before firing, so you can break their
+  line of sight, close in, or shoot first with your own bow (**F**).
+  Arrows are limited; bundles drop in the dungeon
+- Poison status effect (`data/status_effects.json`): slime bites and your
+  poison-tipped arrows inflict it, it ticks each turn, and health potions
+  cure it. The HUD shows the remaining turns in text
 - Health potions and stronger brews defined in `data/items.json`;
   pick them up by walking over them, drink with **Q**
+- Save/load a run with **F5**/**F9** (versioned JSON at
+  `~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`)
 - A* pathfinding for enemy movement, with an aggro range so the whole
   floor does not converge on you at once
 - Turn-based bump combat with attack/defense resolution
@@ -48,8 +57,11 @@ aetherfall
 | Key | Action |
 | --- | --- |
 | Arrow keys / WASD | Move (moving into an enemy attacks it) |
-| Q or H | Drink a health potion (costs a turn) |
+| F | Shoot bow at nearest visible enemy in range (costs a turn + arrow) |
+| Q or H | Drink a health potion, curing poison (costs a turn) |
+| Space | Wait one turn |
 | > or Enter | Descend the stairs (stand on `>` first) |
+| F5 / F9 | Save / load your run |
 | R | Start a new run |
 | Close window | Quit |
 
@@ -61,7 +73,9 @@ a little HP.
 
 ```
 data/enemies.json          Enemy definitions (edit these to add enemies)
-data/items.json            Item definitions (edit these to add items)
+data/items.json            Item definitions (potions, bow, arrows)
+data/status_effects.json   Status definitions (poison)
+docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
 src/aetherfall/main.py     pygame front end: game loop, rendering, input
@@ -71,7 +85,10 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   pathfinding.py           A* pathfinding
   combat.py                Fighter stats and attack resolution
   fov.py                   Field-of-view (recursive shadowcasting)
+  ranged.py                Arrow range and line-of-sight rules
+  status.py                Status effects (poison ticks, refresh, cure)
   items.py                 Item effects
+  savegame.py              Versioned JSON save format and validation
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -79,16 +96,17 @@ tests/                     Unit tests for the core, data files and game flow
 
 ```bash
 pytest -v
-ruff check src tests
+ruff check src tests tools
 ```
 
 ## Roadmap
 
-- [ ] Ranged attacks for skeleton archers (and a hero bow?)
-- [ ] Status effects: poison, stun, regeneration
+- [x] Ranged attacks for skeleton archers and a hero bow (0.3.0)
+- [x] Status effects: poison (0.3.0); stun and regeneration still open
+- [x] Save/load a run in progress (0.3.0)
 - [ ] Equipment: weapons and armor as data-driven items
 - [ ] A boss guarding the stairs every fifth level
-- [ ] Save/load a run in progress
+- [ ] Manual target selection for the bow
 - [ ] Sprite tiles instead of colored shapes
 
 ## Contributing

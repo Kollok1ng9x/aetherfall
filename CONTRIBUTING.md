@@ -20,16 +20,20 @@ pip install -e ".[dev]"
   combat) must stay testable without a display.
 - **Content goes in data files.** New enemies belong in
   `data/enemies.json`, not in code. Each enemy entry needs `name`, `hp`,
-  `attack`, `defense`, `speed`, and `color` (an `[r, g, b]` list).
-- **Tests must pass.** Run `pytest -v` and `ruff check src tests` before
-  opening a pull request, and add tests for new core behavior.
+  `attack`, `defense`, `speed`, `tier`, and `color` (an `[r, g, b]` list);
+  optional `ranged_range`/`ranged_attack` and `status_on_hit` fields are
+  documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), which also
+  covers items, status effects, turn flow, and the save format.
+- **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
+  before opening a pull request, and add tests for new core behavior.
 - **Small, focused pull requests** are easier to review than large ones.
 
 ## Good first contributions
 
-- Add a new enemy to `data/enemies.json`.
+- Add a new enemy to `data/enemies.json`, an item to `data/items.json`,
+  or a status effect to `data/status_effects.json`.
 - Pick up an issue labeled `good first issue`.
-- Improve the README or this guide.
+- Improve the README, this guide, or `docs/ARCHITECTURE.md`.
 
 ## Reporting bugs
 
