@@ -27,8 +27,8 @@ pip install -e ".[dev]"
   and smoke bombs, blink scrolls, and brass keys), status effects
   (including stun and frozen), traps, locked doors, elite enemies,
   healing and ward shrines, the colorblind-friendly palette, large
-  text, mute, fullscreen, pseudo-3D depth/torch lighting/animation
-  (F2/F3), inventory/help/inspect/records overlays,
+  text, mute, fullscreen, pseudo-3D depth/torch lighting/animation, living
+  light/wall torches/particles (F2/F3), inventory/help/inspect/records overlays,
   targeting, boss floors, sprite tiles, remappable controls,
   difficulty scaling, best-run records and past-runs history, seeded
   and daily run entry, the minimap,

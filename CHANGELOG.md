@@ -6,6 +6,48 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-19
+
+### Added
+
+- Particle bursts (#40): small original code-drawn sparks in the
+  sprites renderer when an enemy (or the hero) dies, a shrine is
+  used, and the hero descends to a new floor — observed by the
+  pure `core/visuals.VisualEffects` tracker (shrine spent-flips
+  while visible; the descend burst is queued across the floor
+  reset). Bursts are rendering-only, never delay or block input,
+  draw under telegraphs/markers/floating numbers, stay silent for
+  unseen deaths/shrine use, and are disabled by reduced motion
+  (**F3**); the shapes fallback stays static.
+- Living torch light (#41): the hero's torch falloff now flickers
+  subtly — a deterministic pure function of time
+  (`core/visuals.torch_flicker`, ±3% beside the hero, weighted to
+  exactly the steady value at the view edge, so edge tiles, doors,
+  traps, and shrines are never dimmer than 0.15.0) — and tiles
+  near the hero take a slight warm tint that eases to zero at the
+  edge, verified to keep the colorblind palette mutually distinct.
+  Explored-but-unseen tiles are never brightened or warmed.
+  **F2** turns lighting and flicker off together; **F3** reduced
+  motion stills the flicker while keeping steady lighting.
+- Decorative wall torches (#42): deterministic torches/braziers
+  hang on some wall front faces (at most 10 per floor, spaced
+  apart), placed from their own seed stream
+  (`core/visuals.wall_torch_positions`) so a seed's layout, spawns,
+  items, traps, doors, shrines, and elites never shift. Each
+  visible torch casts a small flickering light pool; torches draw
+  only on explored tiles (dimmed ember from memory, pool only
+  while visible) so unseen layout is never revealed. Decoration
+  only — no gameplay, FOV, or save changes; the shapes fallback
+  shows a readable `*` glyph, reduced motion stills the flames,
+  and the colorblind palette and large text are unaffected.
+
+### Changed
+
+- Rendering only: gameplay, field of view, explored memory,
+  minimap, HUD layout, balance, seed generation, and the save
+  format are unchanged from 0.15.0, so 0.15.0 saves load exactly
+  as before and every seed generates the identical dungeon.
+
 ## [0.15.0] - 2026-12-19
 
 ### Added

@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.15.0). Descend floor by floor, fight what
+> Status: early development (v0.16.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -114,7 +114,16 @@ engine code.
   the menu, and everything is rendering-only — rules, field of
   view, saves, and seed determinism are unchanged, and the shapes
   fallback (`AETHERFALL_RENDERER=shapes`) stays flat and static
-  for before/after comparison
+  for before/after comparison. The light lives, too (0.16.0): a
+  subtle deterministic flicker and warm tint pool around the hero
+  (view-edge tiles never get dimmer than the steady falloff),
+  decorative wall torches hang on some wall faces with small
+  local light pools (explored tiles only, dimmed from memory,
+  never revealing unseen layout), and small particle bursts mark
+  deaths, shrine use, and descending — F2 turns the lighting and
+  flicker off, F3 reduced motion stills flicker, flames, and
+  bursts, and the shapes fallback shows a `*` glyph for torches
+  and stays otherwise static
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -150,7 +159,7 @@ engine code.
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
   shown in the log and HUD, plus one copy-friendly line —
-  `Aetherfall 0.15.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  `Aetherfall 0.16.0 | Normal | seed 1234 | depth 4 | 9 kills |
   37 turns | fallen` — as the last log line, the HUD effects line,
   and the middle of a centered death banner, matching the
   past-runs history entry field for field
@@ -450,6 +459,9 @@ ruff check src tests tools
 - [x] Pseudo-3D depth: extruded walls, beveled floors, drop shadows (0.15.0)
 - [x] Torch lighting + vignette, F2 toggle, saved (0.15.0)
 - [x] Sprite animation: bob/lunge/flash/floaters/death ghost, F3 reduced motion (0.15.0)
+- [x] Particle bursts on death, shrine use, and descending (0.16.0)
+- [x] Deterministic torch flicker + warm tint near the hero (0.16.0)
+- [x] Decorative wall torches with local light pools (0.16.0)
 
 ## Contributing
 
