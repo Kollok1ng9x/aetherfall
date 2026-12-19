@@ -12,7 +12,16 @@ from pathlib import Path
 
 import pygame
 
-SOUND_NAMES = ("hit", "player_hurt", "enemy_death", "pickup", "potion", "descend")
+SOUND_NAMES = (
+    "hit",
+    "player_hurt",
+    "enemy_death",
+    "pickup",
+    "potion",
+    "descend",
+    "shoot",
+    "aim",
+)
 
 
 class SoundBank:
