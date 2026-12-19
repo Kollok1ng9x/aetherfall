@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.12.0). Descend floor by floor, fight what
+> Status: early development (v0.13.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -25,8 +25,10 @@ engine code.
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
   tougher, higher-tier enemies the deeper you go
-- Nine enemy types — cave bats, goblins, slimes, skeleton archers,
-  cultists, ember imps (telegraphed ranged poison), frost wraiths
+- Ten enemy types — cave bats, goblins, slimes, skeleton archers,
+  cultists, ember imps (telegraphed ranged poison), venom vipers
+  (tier 2; fast, fragile melee poison strikers that must close to
+  bite and die in two hits), frost wraiths
   (tier 3; telegraphed ranged freeze), obsidian golems and the
   Aether Warden boss — defined in `data/enemies.json`
 - Ranged combat with line of sight: skeleton archers **aim for a turn**
@@ -64,7 +66,7 @@ engine code.
   equipped armor/weapon and active statuses. Press **F1**
   (remappable `help` action; **H** stays heal's classic alternate)
   for the active keybindings and core rules (goal, boss seal,
-  locked doors, traps, healing shrines, statuses). Both are free
+  locked doors, traps, healing and ward shrines, statuses). Both are free
   actions on the difficulty menu and in game, never spend a turn or
   waste a stunned/frozen recovery, close with Esc or the same key,
   and fit the window in large-text mode
@@ -108,7 +110,11 @@ engine code.
   sprite shows the equipped tier
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
-  shown in the log and HUD
+  shown in the log and HUD, plus one copy-friendly line —
+  `Aetherfall 0.13.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  37 turns | fallen` — as the last log line, the HUD effects line,
+  and the middle of a centered death banner, matching the
+  past-runs history entry field for field
 - **Best-run records:** the best finished run per difficulty (deepest
   level, then most kills) is kept in `~/.aetherfall/records.json`
   (or `$AETHERFALL_RECORDS`), updated on death only when beaten,
@@ -141,10 +147,22 @@ engine code.
   scrolls never land on it, and once explored it marks on the
   minimap and in the HUD (ready vs spent) in both renderers and
   palettes
+- **Ward shrines:** a second shrine kind (`§`, tuned in
+  `data/shrines.json`): from level 2, about 35% of floors hold one,
+  placed after the healing shrine under the same exclusions, so it
+  never shifts a seed's layout, spawns, or healing shrine. Step
+  onto it to clear poison, stun, and frozen (never regeneration)
+  and steady yourself against stun/freeze for 3 turns, once (the
+  move is the turn); with nothing to clear while already steadied
+  it stays ready, and a spent ward shrine is ordinary floor.
+  Enemies path over it without using it, blink scrolls never land
+  on it, and once explored it marks on the minimap (inverted
+  triangle) and in the HUD as `WARD § READY`/`SPENT`, distinct
+  from the healing shrine, in both renderers and palettes
 - **Colorblind-friendly palette:** press **C** on the difficulty
   menu or in game (remappable `palette` action), or launch with
   `aetherfall --palette colorblind`. Hero, every enemy type, items,
-  traps, healing shrines, status markers, boss/target/elite markers,
+  traps, healing and ward shrines, status markers, boss/target/elite markers,
   and the minimap switch to an Okabe–Ito style set distinguishable by
   hue and brightness, on top of the silhouettes/glyphs/labels that
   never rely on color alone — in both renderers. The choice persists
@@ -153,11 +171,11 @@ engine code.
 - **Blink scrolls:** a data-driven consumable (`data/items.json`,
   guaranteed spawn from level 2). Press **B** (remappable `blink`
   action) to teleport to a random *visible* floor tile — never a
-  wall, the stairs, an enemy, a trap, a floor item, or a healing
-  shrine, so it never springs a trap, silently picks up equipment,
-  or spends a shrine. It costs the scroll and a turn; with nowhere
-  legal to blink to it fizzles and neither is spent. The HUD shows
-  your scroll count
+  wall, the stairs, an enemy, a trap, a floor item, or a shrine
+  (healing or ward), so it never springs a trap, silently picks
+  up equipment, or spends a shrine. It costs the scroll and a turn;
+  with nowhere legal to blink to it fizzles and neither is spent.
+  The HUD shows your scroll count
 - **Elite enemies:** from level 3, each enemy has a small (12%,
   `data/elites.json`) deterministic chance to spawn elite — double
   HP, +2 melee/ranged attack, an `Elite` name prefix, and a star
@@ -166,7 +184,7 @@ engine code.
   seed's layout, spawns, items, or traps
 - Sprite tiles drawn in code (original geometry, no art assets):
   hero, every enemy, the boss, items, stairs, doors, traps, and
-  healing shrines have distinct silhouettes, with
+  healing/ward shrines have distinct silhouettes, with
   target/boss/status markers on top. Set
   `AETHERFALL_RENDERER=shapes` for the original colored-shapes look;
   sprite failures fall back to shapes automatically
@@ -185,16 +203,24 @@ engine code.
 - **Difficulty settings:** pick Story, Normal, or Hard at run start
   (keys **1/2/3**; Enter/Esc starts Normal; **S** enters a seed).
   The menu also shows your best run on each difficulty. Difficulty scales enemy
-  growth, extra spawns, healing-potion availability, descend healing,
-  and boss growth through one documented table
-  (`src/aetherfall/core/difficulty.py`); Normal is exactly the classic
-  balance. The HUD shows the difficulty and saves preserve it
+  base stats and growth, extra spawns, healing-potion availability,
+  descend healing, and boss growth through one documented table
+  (`src/aetherfall/core/difficulty.py`). Story is the gentle
+  on-ramp; Normal is the intended challenge — since 0.13.0 its
+  early floors bite (flat enemy bonuses from level 1, extra
+  spawns from level 2; it is no longer the pre-0.13.0 "classic"
+  balance a playtest found too easy) — and Hard is distinctly
+  harder again (extra spawns from level 1). The numbers are
+  validated by the deterministic simulation in
+  `tools/balance_sim.py`. The HUD shows the difficulty and saves
+  preserve it
 - **Minimap:** the HUD corner maps explored tiles (visible ones
   brighter), your position, the stairs once explored, the boss
   (exact tile while visible, otherwise the explored boss room),
-  revealed traps, explored doors, and explored healing shrines
-  (ready vs spent). It never reveals unexplored areas, hidden
-  traps, enemies, or items, and works in both renderer modes
+  revealed traps, explored doors, and explored shrines
+  (healing and ward, ready vs spent). It never reveals unexplored
+  areas, hidden traps, enemies, or items, and works in both
+  renderer modes
 - A* pathfinding for enemy movement, with an aggro range so the whole
   floor does not converge on you at once
 - Turn-based bump combat with attack/defense resolution
@@ -281,10 +307,11 @@ data/items.json            Item definitions (potions, bow, arrows, armor, weapon
 data/status_effects.json   Status definitions (poison, regeneration, stun, frozen)
 data/traps.json            Trap definitions (spike damage, snare stun)
 data/elites.json           Elite enemy modifiers (chance, scaling, drop)
-data/shrines.json          Healing shrine tuning (heal, level, chance)
+data/shrines.json          Shrine tuning (healing + ward: effect, level, chance)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
+tools/balance_sim.py       Deterministic difficulty-balance simulation
 src/aetherfall/main.py     pygame front end: game loop, input, HUD
 src/aetherfall/keybindings.py  Remappable controls + JSON config
 src/aetherfall/sprites.py  Code-drawn sprite tiles, minimap, shapes fallback
@@ -306,7 +333,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
   elites.py                Elite enemy modifiers and scaling
-  shrines.py               Healing shrine placement and use rules
+  shrines.py               Healing/ward shrine placement and use rules
 tests/                     Unit tests for the core, data files and game flow
 ```
 
@@ -346,6 +373,11 @@ ruff check src tests tools
 - [x] Mute/volume toggle for sound effects (0.12.0)
 - [x] Enemy inspection / look mode (0.12.0)
 - [x] Past-runs history with records overlay (0.12.0)
+- [x] Balance pass: Normal/Hard raised with early-game pressure,
+  Story unchanged, validated by simulation (0.13.0)
+- [x] Venom viper enemy: fast, fragile melee poison striker (0.13.0)
+- [x] Ward shrine: clears statuses and steadies (0.13.0)
+- [x] Copy-friendly death summary line (0.13.0)
 
 ## Contributing
 

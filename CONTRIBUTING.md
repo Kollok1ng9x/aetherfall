@@ -25,7 +25,7 @@ pip install -e ".[dev]"
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   which also covers items (including armor, melee weapons, stun/frost
   bombs, blink scrolls, and brass keys), status effects (including
-  stun and frozen), traps, locked doors, elite enemies, healing
+  stun and frozen), traps, locked doors, elite enemies, healing and ward
   shrines, the colorblind-friendly palette, large text, mute,
   inventory/help/inspect/records overlays, targeting, boss floors,
   sprite tiles, remappable controls, difficulty scaling, best-run
@@ -33,6 +33,10 @@ pip install -e ".[dev]"
   turn flow, and the save format.
 - **Tests must pass.** Run `pytest -v` and `ruff check src tests tools`
   before opening a pull request, and add tests for new core behavior.
+  Balance changes to the difficulty table must also re-run
+  `tools/balance_sim.py` and keep its Story < Normal < Hard
+  ordering assertions green (see the difficulty section of
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 - **Small, focused pull requests** are easier to review than large ones.
 
 ## Good first contributions
@@ -40,7 +44,7 @@ pip install -e ".[dev]"
 - Add a new enemy to `data/enemies.json`, an item to `data/items.json`,
   a status effect to `data/status_effects.json`, a trap to
   `data/traps.json`, tune elites in `data/elites.json`, or tune the
-  healing shrine in `data/shrines.json`. New content renders
+  healing/ward shrines in `data/shrines.json`. New content renders
   with a fallback glyph until someone draws it a sprite in
   `src/aetherfall/sprites.py` — that is also a good first contribution.
 - A new enemy also wants a sprite in `src/aetherfall/sprites.py`

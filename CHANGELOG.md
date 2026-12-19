@@ -6,6 +6,109 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
+### Added
+
+- Venom viper enemy (#31): a tier-2 melee poison striker defined in
+  `data/enemies.json` (11 HP, 5 attack, 0 defense, speed 14,
+  `status_on_hit: "poison"`). Unlike the slow slime it is fast, and
+  unlike the ember imp it has no ranged attack — it must close to
+  melee, where it dies in two hero hits, so kiting it or curing its
+  poison with a health potion is the counterplay. It spawns through
+  the existing tier pool (and can spawn elite from level 3 like any
+  enemy) with its own code-drawn coiled-snake sprite, a `V` shapes
+  glyph, and a distinct colorblind-palette lime. Note: joining the
+  tier pool alters enemy composition for existing seeds — the same
+  seed + difficulty reproduces the 0.13.0 floor exactly, but not
+  the 0.12.0 one. Ten enemy types total.
+- Ward shrine interactable (#32): a second shrine kind in
+  `data/shrines.json` (`effect: "ward"`, `ward_turns: 3`,
+  `min_level: 2`, `chance: 0.35`, `§` glyph), with rules in
+  `core/shrines.py`. From level 2, about 35% of floors hold one,
+  placed after the healing shrine on its own RNG stream (level
+  seed + 7) under the same exclusions — never the stairs, hero
+  spawn, locked-door tile or alcove, a trap, an enemy (boss
+  included), an item, the healing shrine, or (on boss floors) the
+  boss room — so a seed's layout, spawns, items, traps, doors,
+  elites, and healing shrine never shift; only the ward shrine is
+  new. Stepping onto it clears poison, stun, and frozen (never
+  regeneration) and steadies you against stun/freeze for 3 turns,
+  once; the move is the turn, so enemies still act. With nothing
+  to clear while already steadied it spends nothing and stays
+  ready, mirroring the full-HP healing-shrine rule; a spent ward
+  shrine is ordinary walkable floor, waiting on it does not use
+  it, enemies path over it without using it, and blink scrolls
+  never land on it. It draws as a code-drawn shield sprite (spent:
+  dimmed) plus the `§` glyph in both renderers, a distinct
+  colorblind-palette color, an inverted-triangle minimap marker
+  once explored (ready vs spent), and a `WARD § READY` / `SPENT`
+  HUD line once explored, distinct from the healing shrine's
+  `SHRINE & …` line; the help overlay explains both kinds.
+- Copy-friendly death summary line (#33): on death, one line —
+  `Aetherfall 0.13.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  37 turns | fallen` — is the last log line, the HUD effects line
+  (alone, so it fits large text beside the minimap), and the
+  middle line of a centered death banner. Its fields match the
+  past-runs history entry exactly (difficulty, seed, depth, kills,
+  turns, outcome) plus the game version, so a finished run can be
+  pasted anywhere and reproduced from the seed + difficulty. The
+  formatter is pure data in `core/records.py`
+  (`run_summary_line`); singular kill/turn counts read correctly.
+
+### Changed
+
+- **Balance pass: Normal and Hard raised, Story unchanged.** A
+  first real playtest (2026-12-19, seed 1234) found classic Normal
+  "super easy" — the hero finished levels 1–2 at level 1–2 with
+  12/40 HP — because it had no flat enemy bonus on level 1, no
+  extra spawns until level 3, and generous descend healing, so
+  the early game barely bit. Normal therefore gains flat enemy
+  bonuses from level 1 (early pressure, not only deep scaling),
+  and Hard moves up further to preserve the gap. Story keeps its
+  classic numbers exactly and stays the accessible on-ramp.
+  Healing-potion availability is unchanged on every difficulty
+  (Story 3, Normal 2, Hard 1), and the rules of combat, statuses,
+  armor, targeting, and the boss ward are identical everywhere —
+  only the scaling table in `core/difficulty.py` moved. The
+  difficulty menu now marks Normal "(recommended)" instead of
+  "(classic balance)", and its description reads "The intended
+  challenge; early floors bite."
+
+  | Knob | Story (unchanged) | Normal before → after | Hard before → after |
+  | --- | --- | --- | --- |
+  | Enemy HP base bonus (from level 1) | +0 | +0 → **+2** | +0 → **+4** |
+  | Enemy attack base bonus (from level 1) | +0 | +0 → **+1** | +0 → **+2** |
+  | Enemy HP per level beyond 1 | +2 | +3 → **+4** | +4 → **+5** |
+  | Enemy attack growth per level beyond 1 | 1/3 | 1/2 → **2/3** | 2/3 → **1/1** |
+  | Extra spawns from level | 5 | 3 → **2** | 2 → **1** |
+  | Descend healing | 8 HP | 5 → **3 HP** | 3 → **2 HP** |
+  | Boss HP per floor beyond the first | +5 | +8 → **+10** | +12 → **+14** |
+  | Boss attack base bonus | +0 | +0 → **+1** | +1 → **+2** |
+  | Guaranteed healing potions | 3 | 2 (unchanged) | 1 (unchanged) |
+
+  Validated with the new deterministic simulation harness
+  `tools/balance_sim.py` (asserted in `tests/test_balance.py`):
+  it generates the real floor composition for 40 seeds at depths
+  1/2/3/5 under each difficulty table (including classic
+  pre-0.13.0 Normal as the "before" baseline) and runs a scripted
+  greedy hero through sequential duels, recording mean gross
+  damage taken with no healing — a comparison metric, not a
+  prediction of a human run. New Normal's mean gross damage is
+  16.3 at depth 1 vs classic Normal's 11.2, and 34.5 at depth 2
+  vs classic's 20.6 (the extra spawns arriving a level earlier
+  are most of the depth-2 jump), and simulated damage orders
+  Story < Normal < Hard at every depth measured. Re-run it with
+  `.venv/bin/python tools/balance_sim.py --seeds 40`.
+- Save format remains version 1 with additive optional fields
+  (shrine `effect`/`ward_turns`), so 0.12.0 saves still load —
+  their shrines load as healing shrines. The saved `difficulty`
+  key is unchanged: a 0.12.0 Normal/Hard save loads into the new
+  balance for newly generated floors and newly scaled enemies,
+  while already-spawned enemies keep the stats they were saved
+  with. Venom vipers and the death share line need no new save
+  fields (the line is derived from run state).
+
 ## [0.12.0] - 2026-12-19
 
 ### Added
