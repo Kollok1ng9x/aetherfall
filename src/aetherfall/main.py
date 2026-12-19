@@ -40,11 +40,13 @@ from aetherfall.core.palette import (
     PALETTES,
     default_settings_path,
     load_large_text_preference,
+    load_muted_preference,
     load_palette_preference,
     next_palette,
     normalize_palette,
     palette_label,
     save_large_text_preference,
+    save_muted_preference,
     save_palette_preference,
     semantic_color,
 )
@@ -52,8 +54,12 @@ from aetherfall.core.pathfinding import astar
 from aetherfall.core.ranged import can_ranged_attack, distance
 from aetherfall.core.records import (
     BestRecord,
+    PastRun,
+    append_history,
     best_text,
+    default_history_path,
     default_records_path,
+    load_history,
     load_records,
     new_best_note,
     update_record,
@@ -432,6 +438,8 @@ class Game:
         palette: str = PALETTE_DEFAULT,
         palette_path: Path | None = None,
         large_text: bool = False,
+        muted: bool = False,
+        history_path: Path | None = None,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -451,6 +459,17 @@ class Game:
         self.records: dict[str, BestRecord] = (
             load_records(records_path) if records_path is not None else {}
         )
+        # Past-runs history, beside the best-run records: when only a
+        # records file is given, the history lives next to it as
+        # history.json; the front end may name it explicitly (the
+        # $AETHERFALL_HISTORY override). No path at all (direct
+        # construction) disables history persistence, like records.
+        if history_path is None and records_path is not None:
+            history_path = records_path.with_name("history.json")
+        self.history_path = history_path
+        self.history: list[PastRun] = (
+            load_history(history_path) if history_path is not None else []
+        )
         # Accessibility palette (front-end preference, never saved in
         # the run): the front end passes the saved preference and the
         # settings file so toggling persists; direct construction
@@ -460,15 +479,22 @@ class Game:
         # Large-text HUD preference; shares the settings file (and
         # palette_path) with the palette, likewise never saved.
         self.large_text = bool(large_text)
+        # Mute preference; shares the settings file too. _play checks
+        # it directly, so sounds attached later are silenced as well.
+        self.muted = bool(muted)
         self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
         self.choosing_difficulty = choosing_difficulty
         self.entering_seed = False
         self.seed_entry = ""
-        # Free-action overlay ("inventory" / "help" / None); transient
-        # UI, never saved, and opening/closing never spends a turn.
+        # Free-action overlay ("inventory" / "help" / "inspect" /
+        # "records" / None); transient UI, never saved, and
+        # opening/closing never spends a turn.
         self.overlay: str | None = None
+        # Enemy shown by the inspect overlay; transient, and only
+        # ever a currently visible enemy (see inspect_lines).
+        self.inspected: Fighter | None = None
         self.level = 1
         self.player = Fighter(
             name="Hero",
@@ -554,19 +580,52 @@ class Game:
         self.log.append(message)
         return self.large_text
 
+    @property
+    def sound_label(self) -> str:
+        return "off" if self.muted else "on"
+
+    def toggle_mute(self) -> bool:
+        """Flip sound on/off; a free action, persisted like palette.
+
+        Reachable from the difficulty menu (M) and in game (the
+        remappable ``mute`` action, default M), or at launch with
+        ``--mute``. Silences the procedural sound effects; never
+        spends a turn or wastes a stunned/frozen recovery.
+        """
+        self.muted = not self.muted
+        if self.sounds is not None:
+            self.sounds.set_muted(self.muted)
+        message = "Sound: off (muted)." if self.muted else "Sound: on."
+        if self.palette_path is not None and not save_muted_preference(
+            self.muted, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.muted
+
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
 
-    # -- inventory / help overlays (free actions) ------------------------
+    # -- inventory / help / inspect / records overlays (free) -----------
 
     def toggle_overlay(self, name: str) -> str | None:
-        """Open ``name`` ("inventory"/"help"), switch to it, or close it.
+        """Open ``name``, switch to it, or close it if already open.
 
-        A free action like the palette/large-text toggles: it never
-        spends a turn, ticks a status, or wastes a stunned/frozen
-        recovery, on the difficulty menu or in game.
+        ``name`` is "inventory", "help", "inspect", or "records". A
+        free action like the palette/large-text/mute toggles: it
+        never spends a turn, ticks a status, or wastes a
+        stunned/frozen recovery, on the difficulty menu or in game.
+        Opening inspect selects the first visible enemy; pressing
+        inspect again while it is open cycles instead of closing
+        (see ``cycle_inspect`` and ``handle_key``).
         """
-        self.overlay = None if self.overlay == name else name
+        if self.overlay == name:
+            self.overlay = None
+        else:
+            self.overlay = name
+            if name == "inspect":
+                visible = self.visible_enemies()
+                self.inspected = visible[0] if visible else None
         return self.overlay
 
     def close_overlay(self) -> bool:
@@ -581,6 +640,10 @@ class Game:
             return self.inventory_lines()
         if self.overlay == "help":
             return self.help_lines()
+        if self.overlay == "inspect":
+            return self.inspect_lines()
+        if self.overlay == "records":
+            return self.records_lines()
         return []
 
     def _overlay_footer(self, action: str) -> str:
@@ -774,9 +837,12 @@ class Game:
                 f"Inventory {self._key_text('inventory')}; help "
                 f"{self._key_text('help')}; palette "
                 f"{self._key_text('palette')}; large text "
-                f"{self._key_text('large_text')}."
+                f"{self._key_text('large_text')}. "
+                f"Sound {self._key_text('mute')}."
             ),
             (
+                f"Inspect {self._key_text('inspect')} (cycles visible "
+                f"enemies); past runs {self._key_text('records')}. "
                 f"Cancel {self._key_text('cancel')}; save "
                 f"{self._key_text('save')}; load "
                 f"{self._key_text('load')}; restart "
@@ -784,8 +850,9 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "C palette, T large text, I inventory, F1 help."
+                "C palette, T large text, M sound,"
             ),
+            "I inventory, L inspect, P past runs, F1 help.",
             "Goal: find the stairs (>) and descend as deep as you can.",
             (
                 "Every 5th level the Aether Warden's ward seals the "
@@ -823,10 +890,169 @@ class Game:
             ),
             (
                 "Free actions: targeting/cancel, palette, large text, "
-                "inventory, and help."
+                "mute, and overlays."
             ),
             self._overlay_footer("help"),
         ]
+
+    def visible_enemies(self) -> list[Fighter]:
+        """Living enemies in the field of view, in inspect order.
+
+        Aiming enemies first (they are about to fire), then nearest,
+        then position/name/key, so the order is deterministic and
+        never depends on spawn order. Enemies outside the field of
+        view — explored or not — are never included, so inspection
+        cannot reveal anything the hero cannot already see.
+        """
+        return sorted(
+            (
+                enemy
+                for enemy in self.enemies
+                if enemy.is_alive and enemy.position in self.visible
+            ),
+            key=lambda enemy: (
+                not enemy.aiming,
+                distance(self.player.position, enemy.position),
+                enemy.position,
+                enemy.name,
+                enemy.key,
+            ),
+        )
+
+    def cycle_inspect(self) -> Fighter | None:
+        """Show the next visible enemy in the inspect overlay.
+
+        Free action; wraps around. With no enemy in sight the
+        overlay stays open saying so. If the shown enemy died or
+        left the field of view, cycling restarts from the first
+        currently visible enemy.
+        """
+        visible = self.visible_enemies()
+        if not visible:
+            self.inspected = None
+            return None
+        if self.inspected in visible:
+            index = visible.index(self.inspected)
+            self.inspected = visible[(index + 1) % len(visible)]
+        else:
+            self.inspected = visible[0]
+        return self.inspected
+
+    def inspect_lines(self) -> list[str]:
+        """Inspect overlay text for one visible enemy (free to read).
+
+        Kept as data like ``inventory_lines``. Stats are the enemy's
+        live values (difficulty/elite scaling included); tier and
+        the status-on-hit profile come from ``data/enemies.json`` /
+        ``data/status_effects.json`` where available. Only a
+        currently visible living enemy is ever named.
+        """
+        visible = self.visible_enemies()
+        footer = (
+            f"{self._key_text('inspect')} cycles visible enemies; "
+            "Esc closes; inspecting is free."
+        )
+        if not visible:
+            return [
+                "Inspect — no enemy in sight",
+                "Only enemies you can see can be inspected.",
+                footer,
+            ]
+        enemy = self.inspected if self.inspected in visible else visible[0]
+        template = load_enemy_templates().get(enemy.key, {})
+        status_templates = load_status_templates()
+        position = visible.index(enemy) + 1
+        title = f"Inspect — {enemy.name} ({position} of {len(visible)} visible)"
+        if enemy.is_boss:
+            title += " — BOSS"
+        elif enemy.is_elite:
+            title += " — ELITE"
+        lines = [title]
+        tier = template.get("tier")
+        tier_text = f"Tier {tier}. " if isinstance(tier, int) else ""
+        tiles = distance(self.player.position, enemy.position)
+        lines.append(
+            f"{tier_text}HP {enemy.hp}/{enemy.max_hp}. "
+            f"Attack {enemy.effective_attack}. "
+            f"Defense {enemy.effective_defense}. "
+            f"Speed {enemy.speed}. {tiles:.1f} tiles away."
+        )
+        if enemy.ranged_range:
+            lines.append(
+                f"Ranged: range {enemy.ranged_range}, attack "
+                f"{enemy.effective_ranged_attack}; aims a turn first, "
+                "then fires."
+            )
+        else:
+            lines.append("Melee only; no ranged attack.")
+        inflicts = enemy.inflicts_status
+        if inflicts is not None:
+            detail = self._status_detail(
+                status_templates.get(inflicts.key, {})
+            )
+            lines.append(
+                f"Hits inflict {inflicts.name} ({detail})."
+            )
+        else:
+            lines.append("Hits inflict no status.")
+        if enemy.is_boss:
+            lines.append(
+                "Boss: its ward seals the stairs until it falls."
+            )
+        if enemy.is_elite:
+            drop = load_item_templates().get(enemy.elite_drop, {})
+            drop_name = drop.get("name", "a health potion")
+            lines.append(
+                f"Elite: tougher than its kind; drops a {drop_name}."
+            )
+        if enemy.aiming:
+            lines.append(
+                "Aiming at you: it fires next turn if the shot "
+                "stays legal."
+            )
+        entries = [
+            (
+                f"{status.name} ({status.turns_remaining} "
+                f"{'turn' if status.turns_remaining == 1 else 'turns'} left)"
+            )
+            for status in enemy.statuses
+        ]
+        if enemy.stun_immunity > 0:
+            entries.append("Steadied (next stun/freeze will not take hold)")
+        if not entries:
+            lines.append("Active statuses: none.")
+        else:
+            for index in range(0, len(entries), 2):
+                prefix = "Active statuses: " if index == 0 else "  "
+                lines.append(prefix + "; ".join(entries[index:index + 2]))
+        lines.append(footer)
+        return lines
+
+    def records_lines(self) -> list[str]:
+        """Records overlay text: best runs plus recent past runs.
+
+        Kept as data like ``inventory_lines``; reading it is a free
+        action. Shows at most the ten newest history entries (the
+        file keeps twenty) so the panel fits in large-text mode.
+        """
+        lines = ["Records — best runs and recent history (free to read)"]
+        for key in DIFFICULTY_ORDER:
+            label = DIFFICULTIES[key].label
+            lines.append(f"{label}: {best_text(self.records, key)}")
+        if not self.history:
+            lines.append("No finished runs yet. Your history starts")
+            lines.append("with your first fall; good luck down there.")
+        else:
+            shown = self.history[:10]
+            lines.append(
+                f"Recent runs (newest first, {len(shown)} of "
+                f"{len(self.history)} kept):"
+            )
+            for run in shown:
+                label = DIFFICULTIES[run.difficulty].label
+                lines.append(run.describe(label))
+        lines.append(self._overlay_footer("records"))
+        return lines
 
     def _opening_log(self) -> list[str]:
         lines = [
@@ -861,13 +1087,21 @@ class Game:
                     f"Palette: {self.palette_label}. Press "
                     f"{self._key_text('palette')} to switch palettes "
                     "(colorblind-friendly included); "
-                    f"{self._key_text('large_text')} toggles large text."
+                    f"{self._key_text('large_text')} toggles large text; "
+                    f"sound is {self.sound_label} "
+                    f"({self._key_text('mute')} toggles)."
                 ),
                 (
                     f"Press {self._key_text('inventory')} to inspect "
                     f"your inventory and {self._key_text('help')} for "
                     "help; both are free. Frost wraiths freeze with "
                     "telegraphed shots — break their line of sight!"
+                ),
+                (
+                    f"{self._key_text('inspect')} inspects visible "
+                    f"enemies (press again to cycle); "
+                    f"{self._key_text('records')} shows best and "
+                    "recent runs. Both are free."
                 ),
                 (
                     "From level 2, a locked door guards loot: find the "
@@ -899,6 +1133,7 @@ class Game:
         self.entering_seed = False
         self.seed_entry = ""
         self.overlay = None
+        self.inspected = None
         self._new_record_note = ""
         self.level = 1
         self.turn_count = 0
@@ -964,7 +1199,14 @@ class Game:
             + ("on" if self.large_text else "off")
             + " (T toggles; --large-text also works)"
         )
-        lines.append("I inventory. F1 help. (Free; Esc closes.)")
+        lines.append(
+            f"Sound: {self.sound_label} "
+            "(M toggles; --mute also works)"
+        )
+        lines.append(
+            "I inventory. L inspect. P past runs. F1 help. "
+            "(Free; Esc closes.)"
+        )
         if self.entering_seed:
             lines.append(
                 f"Enter seed: {self.seed_entry}_ "
@@ -973,7 +1215,7 @@ class Game:
         else:
             lines.append(
                 "Press 1, 2, or 3. Enter/Esc starts on Normal. "
-                "S enters a seed. C toggles palette. T toggles large text."
+                "S enters a seed."
             )
         return lines
 
@@ -1057,16 +1299,20 @@ class Game:
         game.entering_seed = False
         game.seed_entry = ""
         game.overlay = None
+        game.inspected = None
         game.seed_message = None
-        # Records are front-end state; handle_key reattaches the
-        # records file after a load, like keybindings and sounds.
+        # Records/history are front-end state; handle_key reattaches
+        # the files after a load, like keybindings and sounds.
         game.records_path = None
         game.records = {}
+        game.history_path = None
+        game.history = []
         # Palette is a front-end preference, not run state;
         # handle_key reattaches the current palette after a load.
         game.palette = PALETTE_DEFAULT
         game.palette_path = None
         game.large_text = False
+        game.muted = False
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
             raise SaveError("Save field 'new_record_note' must be text.")
@@ -1272,7 +1518,10 @@ class Game:
         return cls.from_save_data(data)
 
     def _play(self, name: str) -> None:
-        if self.sounds is not None:
+        # The mute preference gates playback here as well as in the
+        # SoundBank, so a bank attached after toggling (load/restart)
+        # can never leak sound while muted.
+        if self.sounds is not None and not self.muted:
             self.sounds.play(name)
 
     # -- level setup -----------------------------------------------------
@@ -1321,6 +1570,7 @@ class Game:
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
         self._counted_kills = set()
+        self.inspected = None
         self.cancel_targeting(log=False)
         self._update_fov()
         self._spot_traps()
@@ -2434,6 +2684,22 @@ class Game:
                     self._new_record_note = new_best_note(
                         update, self.difficulty_label
                     )
+            if self.history_path is not None:
+                # Every finished run joins the past-runs history.
+                # This runs inside the _death_announced guard, so a
+                # run is recorded exactly once however often the
+                # summary is redrawn or the menu re-entered; a
+                # corrupt/unwritable history file never crashes
+                # death handling (the in-memory list still updates).
+                self.history, _saved = append_history(
+                    self.history_path,
+                    self.difficulty,
+                    depth=self.level,
+                    kills=self.enemies_defeated,
+                    turns=self.turn_count,
+                    seed=self.seed,
+                    outcome="fallen",
+                )
             self.log.append(
                 f"You have fallen on level {self.level}. "
                 f"Press {self._key_text('restart')} to try again."
@@ -2659,7 +2925,9 @@ class Game:
                 (
                     f"{effects_text}  Palette: {self.palette_label} "
                     f"({self._key_text('palette')})  "
-                    f"Large text ({self._key_text('large_text')})"
+                    f"Large text ({self._key_text('large_text')})  "
+                    f"Sound: {self.sound_label} "
+                    f"({self._key_text('mute')})"
                 ),
                 (
                     f"{move_keys_text(self.keybindings)} move  "
@@ -2679,6 +2947,8 @@ class Game:
                     f"{self._key_text('restart')} restart  "
                     f"{self._key_text('cancel')} cancel  "
                     f"{self._key_text('inventory')} items  "
+                    f"{self._key_text('inspect')} inspect  "
+                    f"{self._key_text('records')} past  "
                     f"{self._key_text('help')} help"
                 ),
             ]
@@ -2704,7 +2974,11 @@ class Game:
                 effects_text
                 + f"   Palette: {self.palette_label} "
                 f"({self._key_text('palette')})   "
+                f"Sound: {self.sound_label} "
+                f"({self._key_text('mute')})   "
                 f"{self._key_text('inventory')} inventory   "
+                f"{self._key_text('inspect')} inspect   "
+                f"{self._key_text('records')} past runs   "
                 f"{self._key_text('help')} help"
             ),
             controls_text(self.keybindings),
@@ -2833,6 +3107,25 @@ def draw(
             screen, color_target, (center[0], center[1] + 6), (center[0], center[1] + 14), 2
         )
         label = font.render("TARGET", True, color_target)
+        screen.blit(
+            label,
+            (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
+        )
+    inspected = game.inspected
+    if (
+        game.overlay == "inspect"
+        and inspected is not None
+        and inspected.is_alive
+        and inspected.position in game.visible
+    ):
+        # Ring plus text label, like TARGET: never color alone, and
+        # only ever on a currently visible enemy.
+        center = (
+            inspected.position[0] * TILE_SIZE + TILE_SIZE // 2,
+            inspected.position[1] * TILE_SIZE + TILE_SIZE // 2,
+        )
+        pygame.draw.circle(screen, color_target, center, TILE_SIZE // 2, 2)
+        label = font.render("INSPECT", True, color_target)
         screen.blit(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
@@ -2972,7 +3265,7 @@ def _draw_overlay(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
     palette: str = PALETTE_DEFAULT,
 ) -> None:
-    """Inventory/help overlay: shared panel, title first, footer last.
+    """Overlay panel (inventory/help/inspect/records), title first.
 
     High contrast in large-text mode (bold white on black, like the
     HUD); the title uses the target color in both modes so the
@@ -3033,26 +3326,37 @@ def handle_key(
 
     Returns the game to continue with (a fresh game on restart, the
     loaded game on load, otherwise the same object). While an
-    inventory/help overlay is open, its own key, the other overlay
-    key (switch), Esc, or the cancel key closes/switches it and
-    every other key waits — overlays are free actions and never
-    spend a turn or waste a stunned/frozen recovery. While the
+    overlay is open, its own key, another overlay key (switch),
+    Esc, or the cancel key closes/switches it and every other key
+    waits — except inspect, whose key cycles visible enemies
+    instead of closing. Overlays are free actions and never spend
+    a turn or waste a stunned/frozen recovery. While the
     difficulty menu is open, 1/2/3 choose, Enter/Esc start on
     Normal, S opens seed entry (digits, Backspace, Enter to
     confirm, Esc to cancel), C toggles the palette, T toggles
-    large text, and I/F1 open the inventory/help overlays (the
-    remapped inventory/help actions work too unless they collide
-    with a fixed menu key); menu keys take precedence over
-    bindings so a remapped action can never soft-lock run start.
+    large text, M toggles sound, and I/L/P/F1 open the
+    inventory/inspect/records/help overlays (the remapped overlay
+    actions work too unless they collide with a fixed menu key);
+    menu keys take precedence over bindings so a remapped action
+    can never soft-lock run start.
     """
     if game.overlay is not None:
         action = action_for_key(game.keybindings, key)
         if key == pygame.K_ESCAPE or action == "cancel":
             game.close_overlay()
-        elif action in ("inventory", "help"):
+        elif game.overlay == "inspect" and (
+            action == "inspect"
+            or (game.choosing_difficulty and key == pygame.K_l)
+        ):
+            game.cycle_inspect()
+        elif action in ("inventory", "help", "inspect", "records"):
             game.toggle_overlay(action)
         elif game.choosing_difficulty and key == pygame.K_i:
             game.toggle_overlay("inventory")
+        elif game.choosing_difficulty and key == pygame.K_l:
+            game.toggle_overlay("inspect")
+        elif game.choosing_difficulty and key == pygame.K_p:
+            game.toggle_overlay("records")
         elif game.choosing_difficulty and key == pygame.K_F1:
             game.toggle_overlay("help")
         return game
@@ -3063,6 +3367,12 @@ def handle_key(
                 return game
             if key == pygame.K_i:
                 game.toggle_overlay("inventory")
+                return game
+            if key == pygame.K_l:
+                game.toggle_overlay("inspect")
+                return game
+            if key == pygame.K_p:
+                game.toggle_overlay("records")
                 return game
             digit_keys = {
                 pygame.K_0: "0", pygame.K_1: "1", pygame.K_2: "2",
@@ -3085,7 +3395,7 @@ def handle_key(
             return game
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
         fixed_menu_keys = {
-            *menu_keys, pygame.K_s, pygame.K_c, pygame.K_t,
+            *menu_keys, pygame.K_s, pygame.K_c, pygame.K_t, pygame.K_m,
             pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE,
         }
         menu_action = action_for_key(game.keybindings, key)
@@ -3097,6 +3407,14 @@ def handle_key(
             menu_action == "inventory" and key not in fixed_menu_keys
         ):
             game.toggle_overlay("inventory")
+        elif key == pygame.K_l or (
+            menu_action == "inspect" and key not in fixed_menu_keys
+        ):
+            game.toggle_overlay("inspect")
+        elif key == pygame.K_p or (
+            menu_action == "records" and key not in fixed_menu_keys
+        ):
+            game.toggle_overlay("records")
         elif key in menu_keys:
             game.choose_difficulty(menu_keys[key])
         elif key == pygame.K_s:
@@ -3106,6 +3424,8 @@ def handle_key(
             game.toggle_palette()
         elif key == pygame.K_t:
             game.toggle_large_text()
+        elif key == pygame.K_m:
+            game.toggle_mute()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -3129,7 +3449,9 @@ def handle_key(
         game.toggle_palette()
     elif action == "large_text":
         game.toggle_large_text()
-    elif action in ("inventory", "help"):
+    elif action == "mute":
+        game.toggle_mute()
+    elif action in ("inventory", "help", "inspect", "records"):
         game.toggle_overlay(action)
     elif action == "frost":
         game.throw_frost_bomb()
@@ -3154,9 +3476,14 @@ def handle_key(
             loaded.palette = game.palette
             loaded.palette_path = game.palette_path
             loaded.large_text = game.large_text
+            loaded.muted = game.muted
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
+            loaded.history_path = game.history_path
+            loaded.history = list(game.history)
             loaded.sounds = sounds
+            if sounds is not None:
+                sounds.set_muted(game.muted)
             loaded.log.append("Game loaded.")
             return loaded
         except (SaveError, OSError) as error:
@@ -3171,8 +3498,15 @@ def handle_key(
             palette=game.palette,
             palette_path=game.palette_path,
             large_text=game.large_text,
+            muted=game.muted,
+            history_path=game.history_path,
         )
+        # Keep the in-memory history too: it may hold a run whose
+        # history write failed, which a reload would lose.
+        fresh.history = list(game.history)
         fresh.sounds = sounds
+        if sounds is not None:
+            sounds.set_muted(game.muted)
         return fresh
     return game
 
@@ -3217,6 +3551,16 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--mute",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "mute the procedural sound effects. Overrides the saved "
+            "preference and is saved for future launches; --no-mute "
+            "turns sound back on. Pressing M in game toggles too."
+        ),
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
@@ -3232,7 +3576,6 @@ def main(argv: list[str] | None = None) -> None:
     pygame.display.set_caption("Aetherfall")
     font = pygame.font.SysFont(None, 20)
     clock = pygame.time.Clock()
-    sounds = SoundBank()
     keybindings, binding_errors = load_keybindings()
     settings_path = default_settings_path()
     # --palette wins over the saved preference and becomes the new
@@ -3248,6 +3591,14 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.large_text is not None:
         save_large_text_preference(large_text, settings_path)
+    muted = (
+        args.mute
+        if args.mute is not None
+        else load_muted_preference(settings_path)
+    )
+    if args.mute is not None:
+        save_muted_preference(muted, settings_path)
+    sounds = SoundBank(muted=muted)
     game = Game(
         seed=seed,
         keybindings=keybindings,
@@ -3257,6 +3608,8 @@ def main(argv: list[str] | None = None) -> None:
         palette=palette,
         palette_path=settings_path,
         large_text=large_text,
+        muted=muted,
+        history_path=default_history_path(),
     )
     game.sounds = sounds
     for error in binding_errors:

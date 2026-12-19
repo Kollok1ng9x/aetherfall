@@ -3,7 +3,9 @@
 Sounds are small WAV files in assets/sfx/, generated procedurally by
 tools/generate_sfx.py — no external audio assets. Playback degrades
 gracefully: if the mixer cannot initialize (no audio device, headless
-CI) or a file is missing, the game simply runs silent.
+CI) or a file is missing, the game simply runs silent. A muted bank
+(the **M** toggle, persisted in the settings file) plays nothing;
+unmuting resumes playback without reloading.
 """
 
 from __future__ import annotations
@@ -32,7 +34,10 @@ SOUND_NAMES = (
 class SoundBank:
     """Loads and plays named sound effects, silently if unavailable."""
 
-    def __init__(self, sfx_dir: Path | None = None) -> None:
+    def __init__(
+        self, sfx_dir: Path | None = None, *, muted: bool = False
+    ) -> None:
+        self.muted = bool(muted)
         self._sounds: dict[str, pygame.mixer.Sound] = {}
         if sfx_dir is None:
             sfx_dir = Path(__file__).resolve().parents[2] / "assets" / "sfx"
@@ -53,7 +58,14 @@ class SoundBank:
     def loaded(self) -> list[str]:
         return sorted(self._sounds)
 
+    def set_muted(self, muted: bool) -> bool:
+        """Silence or restore playback; returns the new state."""
+        self.muted = bool(muted)
+        return self.muted
+
     def play(self, name: str) -> None:
+        if self.muted:
+            return
         sound = self._sounds.get(name)
         if sound is not None:
             sound.play()
