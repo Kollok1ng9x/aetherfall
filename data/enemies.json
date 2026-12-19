@@ -1,1 +1,80 @@
-{"goblin_skirmisher":{"attack":4,"color":[80,200,80],"defense":0,"hp":10,"name":"Goblin Skirmisher","speed":12},"obsidian_golem":{"attack":7,"color":[120,90,180],"defense":3,"hp":30,"name":"Obsidian Golem","speed":6}}
+{
+  "cave_bat": {
+    "name": "Cave Bat",
+    "hp": 6,
+    "attack": 3,
+    "defense": 0,
+    "speed": 16,
+    "tier": 1,
+    "color": [
+      150,
+      130,
+      200
+    ]
+  },
+  "goblin_skirmisher": {
+    "name": "Goblin Skirmisher",
+    "hp": 10,
+    "attack": 4,
+    "defense": 0,
+    "speed": 12,
+    "tier": 1,
+    "color": [
+      80,
+      200,
+      80
+    ]
+  },
+  "slime": {
+    "name": "Slime",
+    "hp": 14,
+    "attack": 3,
+    "defense": 1,
+    "speed": 5,
+    "tier": 1,
+    "color": [
+      90,
+      220,
+      190
+    ]
+  },
+  "skeleton_archer": {
+    "name": "Skeleton Archer",
+    "hp": 12,
+    "attack": 6,
+    "defense": 1,
+    "speed": 9,
+    "tier": 2,
+    "color": [
+      225,
+      220,
+      200
+    ]
+  },
+  "cultist": {
+    "name": "Cultist",
+    "hp": 16,
+    "attack": 7,
+    "defense": 1,
+    "speed": 8,
+    "tier": 2,
+    "color": [
+      200,
+      70,
+      90
+    ]
+  },
+  "obsidian_golem": {
+    "name": "Obsidian Golem",
+    "hp": 30,
+    "attack": 7,
+    "defense": 3,
+    "speed": 6,
+    "tier": 3,
+    "color": [
+      120,
+      90,
+      180
+    ]
+  }
+}

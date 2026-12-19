@@ -1,0 +1,32 @@
+{
+    "elixir_of_vigor": {
+        "color": [
+            240,
+            220,
+            90
+        ],
+        "heal": 999,
+        "kind": "potion",
+        "name": "Elixir of Vigor"
+    },
+    "greater_health_potion": {
+        "color": [
+            240,
+            140,
+            60
+        ],
+        "heal": 30,
+        "kind": "potion",
+        "name": "Greater Health Potion"
+    },
+    "health_potion": {
+        "color": [
+            220,
+            80,
+            80
+        ],
+        "heal": 15,
+        "kind": "potion",
+        "name": "Health Potion"
+    }
+}
