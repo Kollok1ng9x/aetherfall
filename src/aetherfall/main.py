@@ -42,15 +42,19 @@ from aetherfall.core.palette import (
     default_settings_path,
     load_fullscreen_preference,
     load_large_text_preference,
+    load_lighting_preference,
     load_muted_preference,
     load_palette_preference,
+    load_reduced_motion_preference,
     next_palette,
     normalize_palette,
     palette_label,
     save_fullscreen_preference,
     save_large_text_preference,
+    save_lighting_preference,
     save_muted_preference,
     save_palette_preference,
+    save_reduced_motion_preference,
     semantic_color,
 )
 from aetherfall.core.pathfinding import astar
@@ -109,6 +113,7 @@ from aetherfall.core.status import (
     tick_statuses,
 )
 from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
+from aetherfall.core.visuals import VisualEffects, torch_brightness
 from aetherfall.keybindings import (
     DEFAULT_KEYBINDINGS,
     MOVE_DELTAS,
@@ -120,14 +125,18 @@ from aetherfall.keybindings import (
 )
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
+    RENDERER_SPRITES,
+    draw_death_ghost,
     draw_door,
     draw_fighter,
+    draw_floater,
     draw_item,
     draw_minimap,
     draw_shrine,
     draw_stairs,
     draw_tile,
     draw_trap,
+    draw_vignette,
     minimap_rect,
     resolve_renderer,
 )
@@ -473,6 +482,8 @@ class Game:
         history_path: Path | None = None,
         daily: bool = False,
         fullscreen: bool = False,
+        lighting: bool = True,
+        reduced_motion: bool = False,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -527,6 +538,15 @@ class Game:
         # game only records/toggles/persists it, which keeps the
         # toggle testable headlessly.
         self.fullscreen = bool(fullscreen)
+        # Pseudo-3D presentation preferences (0.15.0); share the
+        # settings file too, never saved in the run. Lighting is the
+        # torch falloff/vignette; reduced motion stills the sprite
+        # animation. Both are rendering-only (core/visuals.py).
+        self.lighting = bool(lighting)
+        self.reduced_motion = bool(reduced_motion)
+        # Transient animation observer: baselines/effects only,
+        # reset on every new floor, never saved, never read by rules.
+        self.visual_effects = VisualEffects()
         self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
@@ -688,6 +708,60 @@ class Game:
             message += " (Could not save the preference.)"
         self.log.append(message)
         return self.fullscreen
+
+    @property
+    def lighting_label(self) -> str:
+        return "on" if self.lighting else "off"
+
+    def toggle_lighting(self) -> bool:
+        """Flip torch lighting/vignette; a free action, persisted.
+
+        Reachable from the difficulty menu (fixed **F2**) and in
+        game (the remappable ``lighting`` action, default F2), or
+        at launch with ``--lighting`` / ``--no-lighting``.
+        Rendering only: field of view, explored memory, and every
+        rule are identical either way, and markers draw above the
+        lighting so readability never depends on it.
+        """
+        self.lighting = not self.lighting
+        message = (
+            "Torch lighting: on (F2 toggles)."
+            if self.lighting
+            else "Torch lighting: off (F2 toggles)."
+        )
+        if self.palette_path is not None and not save_lighting_preference(
+            self.lighting, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.lighting
+
+    @property
+    def motion_label(self) -> str:
+        return "reduced" if self.reduced_motion else "full"
+
+    def toggle_reduced_motion(self) -> bool:
+        """Flip reduced motion; a free action, persisted.
+
+        Reachable from the difficulty menu (fixed **F3**) and in
+        game (the remappable ``reduced_motion`` action, default
+        F3), or at launch with ``--reduced-motion``. Reduced motion
+        stills the idle bob, lunges/recoil, and rising damage
+        numbers/death ghosts; the shapes renderer is always static.
+        Animation never delays input either way.
+        """
+        self.reduced_motion = not self.reduced_motion
+        message = (
+            "Reduced motion: on (F3 toggles)."
+            if self.reduced_motion
+            else "Reduced motion: off, full animation (F3 toggles)."
+        )
+        if self.palette_path is not None and not save_reduced_motion_preference(
+            self.reduced_motion, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.reduced_motion
 
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
@@ -942,7 +1016,9 @@ class Game:
                 f"{self._key_text('help')}; palette "
                 f"{self._key_text('palette')}; large text "
                 f"{self._key_text('large_text')}. "
-                f"Sound {self._key_text('mute')}."
+                f"Sound {self._key_text('mute')}; torch lighting "
+                f"{self._key_text('lighting')}; reduced motion "
+                f"{self._key_text('reduced_motion')}."
             ),
             (
                 f"Inspect {self._key_text('inspect')} (cycles visible "
@@ -958,7 +1034,7 @@ class Game:
             ),
             (
                 "I inventory, L inspect, P past runs, F1 help, "
-                "F11 fullscreen."
+                "F2 lighting, F3 reduced motion, F11 fullscreen."
             ),
             "Goal: find the stairs (>) and descend as deep as you can.",
             (
@@ -1003,7 +1079,7 @@ class Game:
             ),
             (
                 "Free actions: targeting/cancel, palette, large text, "
-                "mute, fullscreen (F11), and overlays."
+                "mute, lighting, motion, F11, overlays."
             ),
             self._overlay_footer("help"),
         ]
@@ -1220,7 +1296,10 @@ class Game:
                     f"sound is {self.sound_label} "
                     f"({self._key_text('mute')} toggles); "
                     f"fullscreen is {self.fullscreen_label} "
-                    "(F11 toggles)."
+                    "(F11 toggles); torch lighting "
+                    f"{self.lighting_label} ({self._key_text('lighting')}); "
+                    f"motion {self.motion_label} "
+                    f"({self._key_text('reduced_motion')})."
                 ),
                 (
                     f"Press {self._key_text('inventory')} to inspect "
@@ -1369,6 +1448,12 @@ class Game:
             "(F11 toggles; --fullscreen also works)"
         )
         lines.append(
+            f"Torch lighting: {self.lighting_label} "
+            "(F2 toggles; --no-lighting also works)  "
+            f"Motion: {self.motion_label} "
+            "(F3 toggles; --reduced-motion also works)"
+        )
+        lines.append(
             "I inventory. L inspect. P past runs. F1 help. "
             "(Free; Esc closes.)"
         )
@@ -1497,6 +1582,9 @@ class Game:
         game.large_text = False
         game.muted = False
         game.fullscreen = False
+        game.lighting = True
+        game.reduced_motion = False
+        game.visual_effects = VisualEffects()
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
             raise SaveError("Save field 'new_record_note' must be text.")
@@ -1756,6 +1844,8 @@ class Game:
         self._boss_reward_claimed = False
         self._counted_kills = set()
         self.inspected = None
+        # A new floor never ghosts/flashes the previous one.
+        self.visual_effects.reset()
         self.cancel_targeting(log=False)
         self._update_fov()
         self._spot_traps()
@@ -3377,6 +3467,7 @@ def draw(
     font: pygame.font.Font,
     renderer: str | None = None,
     palette: str | None = None,
+    now_ms: int = 0,
 ) -> None:
     """Render one frame. ``renderer`` is "sprites" (default) or "shapes";
 
@@ -3384,25 +3475,75 @@ def draw(
     "default" or "colorblind"; when omitted, the game's palette
     decides. Sprite failures fall back to shapes per tile (see
     sprites.py), never crash the frame.
+
+    Pseudo-3D depth (sprites only): extruded walls, beveled floors,
+    drop shadows, depth-sorted entities, torch lighting with a
+    vignette (``game.lighting``, F2), and sprite animation —
+    idle bob, lunge/recoil, hit flash, floating numbers, death
+    ghosts (``game.reduced_motion``, F3, stills it). ``now_ms`` is
+    the animation clock; the main loop passes real ticks and tests
+    pass fixed values, so a given frame renders deterministically.
+    Lighting/animation are rendering-only: explored memory is never
+    brightened, and telegraphs/markers/labels draw above the
+    lighting. The shapes fallback stays flat and static.
     """
     mode = resolve_renderer(renderer)
     palette = normalize_palette(palette if palette is not None else game.palette)
     color_target = semantic_color(palette, "target")
     color_boss = semantic_color(palette, "boss")
+    sprites_mode = mode == RENDERER_SPRITES
+    lit = sprites_mode and game.lighting
+    # Animation observer: baselines first, effects from HP/death
+    # changes since the last frame. Unseen changes stay silent.
+    game.visual_effects.observe(
+        [(game.player, True, True)]
+        + [
+            (enemy, False, enemy.position in game.visible)
+            for enemy in game.enemies
+        ],
+        now_ms,
+    )
     screen.fill(COLOR_BACKGROUND)
+    hero_x, hero_y = game.player.position
     for y, row in enumerate(game.grid):
         for x, tile_value in enumerate(row):
+            visible = (x, y) in game.visible
+            brightness = 1.0
+            if lit and visible:
+                brightness = torch_brightness(
+                    ((x - hero_x) ** 2 + (y - hero_y) ** 2) ** 0.5
+                )
             draw_tile(
                 screen,
                 x,
                 y,
                 tile_value,
-                visible=(x, y) in game.visible,
+                visible=visible,
                 explored=(x, y) in game.explored,
                 tile=TILE_SIZE,
                 mode=mode,
                 palette=palette,
+                brightness=brightness,
+                # Front face only above a known (explored) floor
+                # tile, so extrusion never reveals unseen layout.
+                front_face=(
+                    tile_value != FLOOR
+                    and y + 1 < GRID_HEIGHT
+                    and (x, y + 1) in game.explored
+                    and game.grid[y + 1][x] == FLOOR
+                ),
             )
+    if lit:
+        # Vignette over tiles, under everything that must stay
+        # readable (entities, telegraphs, markers, HUD).
+        draw_vignette(
+            screen, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE, mode=mode,
+            center=(
+                hero_x * TILE_SIZE + TILE_SIZE // 2,
+                hero_y * TILE_SIZE + TILE_SIZE // 2,
+            ),
+            radius=8 * TILE_SIZE,
+        )
     if game.stairs in game.explored:
         draw_stairs(
             screen,
@@ -3432,22 +3573,76 @@ def draw(
                 screen, door, font, tile=TILE_SIZE, mode=mode,
                 dimmed=door.position not in game.visible, palette=palette,
             )
-    for shrine in game.shrines:
-        # Explored shrines stay drawn from memory (dimmed), like
-        # stairs and doors; unexplored ones draw nothing.
-        if shrine.position in game.explored:
-            draw_shrine(
-                screen, shrine, font, tile=TILE_SIZE, mode=mode,
-                dimmed=shrine.position not in game.visible,
-                palette=palette,
+    # Depth-sorted entities: shrines, items, enemies, and the hero
+    # draw back-to-front (by row, then column), so a fighter lower
+    # on screen overlaps one above it — the pseudo-3D depth cue
+    # that replaces a flat painter order. Explored shrines stay
+    # drawn from memory (dimmed); items/enemies only when visible.
+    def fighter_draw(fighter, is_hero):
+        offset, flash = (0, 0), 0.0
+        if sprites_mode:
+            offset, flash = game.visual_effects.fighter_offset(
+                fighter, now_ms, reduced_motion=game.reduced_motion
             )
+        return lambda: draw_fighter(
+            screen, fighter, font, tile=TILE_SIZE, mode=mode,
+            is_hero=is_hero, palette=palette, offset=offset, flash=flash,
+        )
+
+    entities = []
+    for shrine in game.shrines:
+        if shrine.position in game.explored:
+            entities.append((
+                shrine.position[1], shrine.position[0], 0,
+                lambda shrine=shrine: draw_shrine(
+                    screen, shrine, font, tile=TILE_SIZE, mode=mode,
+                    dimmed=shrine.position not in game.visible,
+                    palette=palette,
+                ),
+            ))
     for item in game.items:
         if item.position in game.visible:
-            draw_item(
-                screen, item, font, tile=TILE_SIZE, mode=mode, palette=palette
-            )
+            entities.append((
+                item.position[1], item.position[0], 1,
+                lambda item=item: draw_item(
+                    screen, item, font, tile=TILE_SIZE, mode=mode,
+                    palette=palette,
+                ),
+            ))
+    for enemy in game.enemies:
+        if enemy.is_alive and enemy.position in game.visible:
+            entities.append((
+                enemy.position[1], enemy.position[0], 2,
+                fighter_draw(enemy, False),
+            ))
+    if game.player.is_alive:
+        entities.append((
+            game.player.position[1], game.player.position[0], 3,
+            fighter_draw(game.player, True),
+        ))
+    for _row, _col, _layer, draw_entity in sorted(
+        entities, key=lambda entry: entry[:3]
+    ):
+        draw_entity()
+    # Death ghosts and floating numbers above the entities, below
+    # the target/boss/inspect markers.
+    for position, name, _is_hero, rise, alpha in game.visual_effects.ghosts(
+        now_ms, reduced_motion=game.reduced_motion
+    ):
+        draw_death_ghost(
+            screen, position, name, font, tile=TILE_SIZE, mode=mode,
+            rise=rise, alpha=alpha, palette=palette,
+        )
+    for position, text, heal, rise, alpha in game.visual_effects.floaters(
+        now_ms, reduced_motion=game.reduced_motion
+    ):
+        draw_floater(
+            screen, position, text, font, tile=TILE_SIZE, mode=mode,
+            heal=heal, rise=rise, alpha=alpha, palette=palette,
+        )
     # Telegraph aiming archers with a line to the hero plus a "!" marker,
     # so the threat is readable by shape and text, not color alone.
+    # Drawn above lighting and entities so it is never dimmed.
     for enemy in game.enemies:
         if enemy.is_alive and enemy.aiming and enemy.position in game.visible:
             start = (
@@ -3462,11 +3657,6 @@ def draw(
             pygame.draw.line(screen, aim_color, start, end, 2)
             marker = font.render("!", True, aim_color)
             screen.blit(marker, (start[0] - 3, start[1] - TILE_SIZE))
-    for enemy in game.enemies:
-        if enemy.is_alive and enemy.position in game.visible:
-            draw_fighter(
-                screen, enemy, font, tile=TILE_SIZE, mode=mode, palette=palette
-            )
     target = game.selected_target
     if (
         game.targeting_mode
@@ -3528,24 +3718,19 @@ def draw(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
         )
-    if game.player.is_alive:
-        draw_fighter(
-            screen, game.player, font, tile=TILE_SIZE, mode=mode,
-            is_hero=True, palette=palette,
+    if game.player.is_alive and game.smoke_turns > 0:
+        # Grey puffs ring the hero while smoke suppresses aim;
+        # the HUD SMOKE tag names the turns, so the state is
+        # never shape/color alone.
+        center = (
+            game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
+            game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
         )
-        if game.smoke_turns > 0:
-            # Grey puffs ring the hero while smoke suppresses aim;
-            # the HUD SMOKE tag names the turns, so the state is
-            # never shape/color alone.
-            center = (
-                game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
-                game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
+        for dx, dy in ((-10, -8), (0, -12), (10, -8), (-11, 4), (11, 4)):
+            pygame.draw.circle(
+                screen, (170, 175, 185),
+                (center[0] + dx, center[1] + dy), 5, 2,
             )
-            for dx, dy in ((-10, -8), (0, -12), (10, -8), (-11, 4), (11, 4)):
-                pygame.draw.circle(
-                    screen, (170, 175, 185),
-                    (center[0] + dx, center[1] + dy), 5, 2,
-                )
 
     hud_top = GRID_HEIGHT * TILE_SIZE
     # Large text: bigger bold font on a black panel (high contrast),
@@ -3784,7 +3969,8 @@ def handle_key(
     Normal, S opens seed entry (digits, Backspace, Enter to
     confirm, Esc to cancel), D sets the daily seed, C toggles
     the palette, T toggles
-    large text, M toggles sound, and I/L/P/F1 open the
+    large text, M toggles sound, F2 toggles torch lighting, F3
+    toggles reduced motion, and I/L/P/F1 open the
     inventory/inspect/records/help overlays (the remapped overlay
     actions work too unless they collide with a fixed menu key);
     menu keys take precedence over bindings so a remapped action
@@ -3851,7 +4037,8 @@ def handle_key(
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
         fixed_menu_keys = {
             *menu_keys, pygame.K_s, pygame.K_d, pygame.K_c, pygame.K_t,
-            pygame.K_m, pygame.K_RETURN, pygame.K_KP_ENTER,
+            pygame.K_m, pygame.K_F2, pygame.K_F3,
+            pygame.K_RETURN, pygame.K_KP_ENTER,
             pygame.K_ESCAPE,
         }
         menu_action = action_for_key(game.keybindings, key)
@@ -3886,6 +4073,10 @@ def handle_key(
             game.toggle_large_text()
         elif key == pygame.K_m:
             game.toggle_mute()
+        elif key == pygame.K_F2:
+            game.toggle_lighting()
+        elif key == pygame.K_F3:
+            game.toggle_reduced_motion()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -3913,6 +4104,10 @@ def handle_key(
         game.toggle_large_text()
     elif action == "mute":
         game.toggle_mute()
+    elif action == "lighting":
+        game.toggle_lighting()
+    elif action == "reduced_motion":
+        game.toggle_reduced_motion()
     elif action in ("inventory", "help", "inspect", "records"):
         game.toggle_overlay(action)
     elif action == "frost":
@@ -3940,6 +4135,8 @@ def handle_key(
             loaded.large_text = game.large_text
             loaded.muted = game.muted
             loaded.fullscreen = game.fullscreen
+            loaded.lighting = game.lighting
+            loaded.reduced_motion = game.reduced_motion
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
             loaded.history_path = game.history_path
@@ -3964,6 +4161,8 @@ def handle_key(
             muted=game.muted,
             history_path=game.history_path,
             fullscreen=game.fullscreen,
+            lighting=game.lighting,
+            reduced_motion=game.reduced_motion,
         )
         # Keep the in-memory history too: it may hold a run whose
         # history write failed, which a reload would lose.
@@ -4054,6 +4253,29 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="start windowed; see --fullscreen.",
     )
     parser.add_argument(
+        "--lighting",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "torch lighting and vignette in the sprites renderer. "
+            "Overrides the saved preference and is saved for future "
+            "launches; --no-lighting turns it off. Pressing F2 in "
+            "game toggles too."
+        ),
+    )
+    parser.add_argument(
+        "--reduced-motion",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "reduced motion: still the sprite animation (idle bob, "
+            "lunges, floating numbers). Overrides the saved "
+            "preference and is saved for future launches; "
+            "--no-reduced-motion restores full animation. Pressing "
+            "F3 in game toggles too."
+        ),
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
@@ -4127,6 +4349,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.fullscreen is not None:
         save_fullscreen_preference(fullscreen, settings_path)
+    lighting = (
+        args.lighting
+        if args.lighting is not None
+        else load_lighting_preference(settings_path)
+    )
+    if args.lighting is not None:
+        save_lighting_preference(lighting, settings_path)
+    reduced_motion = (
+        args.reduced_motion
+        if args.reduced_motion is not None
+        else load_reduced_motion_preference(settings_path)
+    )
+    if args.reduced_motion is not None:
+        save_reduced_motion_preference(reduced_motion, settings_path)
     pygame.init()
     screen = apply_display_mode(fullscreen)
     pygame.display.set_caption("Aetherfall")
@@ -4146,6 +4382,8 @@ def main(argv: list[str] | None = None) -> None:
         history_path=default_history_path(),
         daily=daily,
         fullscreen=fullscreen,
+        lighting=lighting,
+        reduced_motion=reduced_motion,
     )
     game.sounds = sounds
     for error in binding_errors:
@@ -4172,7 +4410,7 @@ def main(argv: list[str] | None = None) -> None:
                         game.log.append(
                             f"Could not switch display mode: {error}"
                         )
-        draw(screen, game, font)
+        draw(screen, game, font, now_ms=pygame.time.get_ticks())
         clock.tick(30)
 
     pygame.quit()
