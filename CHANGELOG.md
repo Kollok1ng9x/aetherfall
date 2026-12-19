@@ -6,6 +6,44 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- Telegraph clarity, presentation only: telegraphed ranged shots
+  now draw above torch lighting, glow, and biome tints as a dashed
+  marching trajectory with a dark underlay, corner brackets on the
+  aiming enemy and on the hero, a hatched danger zone on the
+  hero's tile, a backed `!` marker, and countdown pips showing the
+  turns until the shot fires. Shape and pattern carry the meaning
+  (palette aim color is secondary), so the marker reads identically
+  in the sprites and shapes renderers and in the default and
+  colorblind palettes; the pulse is 1Hz (under the 2Hz
+  accessibility ceiling) and F3 reduced motion makes it steady.
+  Geometry lives in pure `core/telegraph.py` with rendering in
+  `telegraph.py`.
+- Per-biome ambient atmosphere, presentation only: each depth
+  biome gets its own drifting particles — dust in the Stone Crypt
+  (unchanged from 0.21.0), spores in the Mossy Depths, rising
+  embers in the Ember Halls, sifting snow in the Frost Vault,
+  swirling aether motes in the Aether Deep — plus a subtle
+  full-board color grade per biome (neutral in the Stone Crypt),
+  alpha-capped so enemies, traps, and markers stay plainly
+  readable. Particles draw below entities/telegraphs, only on
+  visible tiles with torch lighting on, and still under F3
+  reduced motion. Math lives in pure `core/ambient.py` with
+  rendering in `ambient_render.py`. README screenshot regenerated.
+
+### Changed
+
+- Presentation only: gameplay, balance, turn order, field of view,
+  pathfinding, seed generation, spawns, and the save format are
+  unchanged from 0.21.0, and 0.21.0 saves load exactly as before
+  (telegraph/ambient state is never saved and no gameplay RNG is
+  consumed). The claimable good first issues were left untouched
+  for newcomers; no outside contributor work was merged in this
+  release.
+
 ## [0.21.0] - 2026-12-19
 
 ### Added
