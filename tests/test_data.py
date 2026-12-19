@@ -47,9 +47,11 @@ def test_items_have_required_fields():
     assert "health_potion" in items
     assert "short_bow" in items
     assert "arrows" in items
+    assert "stun_bomb" in items
+    assert any(item["kind"] == "armor" for item in items.values())
     for key, item in items.items():
         assert item["name"], key
-        assert item["kind"] in ("potion", "weapon", "ammo"), key
+        assert item["kind"] in ("potion", "weapon", "ammo", "armor", "bomb"), key
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
         if item["kind"] == "potion":
@@ -59,6 +61,11 @@ def test_items_have_required_fields():
             assert item["range"] >= 2, key
         if item["kind"] == "ammo":
             assert item["amount"] > 0, key
+        if item["kind"] == "armor":
+            assert item["defense_bonus"] > 0, key
+        if item["kind"] == "bomb":
+            assert item["range"] >= 2, key
+            assert item["status_on_hit"] in statuses, key
         if "status_on_hit" in item:
             assert item["status_on_hit"] in statuses, key
         if "cures_status" in item:
@@ -71,14 +78,25 @@ def test_status_effects_have_required_fields():
     statuses = load("status_effects.json")
     assert "poison" in statuses
     assert "regeneration" in statuses
+    assert "stun" in statuses
     for key, status in statuses.items():
         assert status["name"], key
         assert (
             status.get("damage_per_turn", 0) > 0
             or status.get("healing_per_turn", 0) > 0
+            or status.get("skips_turn")
         ), key
         assert status["duration"] > 0, key
     assert statuses["regeneration"]["healing_per_turn"] > 0
+    assert statuses["stun"]["skips_turn"] is True
+    assert statuses["stun"]["duration"] == 1
+
+
+def test_cultist_stuns_and_stun_bomb_inflicts_stun():
+    enemies = load("enemies.json")
+    items = load("items.json")
+    assert enemies["cultist"]["status_on_hit"] == "stun"
+    assert items["stun_bomb"]["status_on_hit"] == "stun"
 
 
 def test_exactly_one_boss_is_defined_with_existing_systems():

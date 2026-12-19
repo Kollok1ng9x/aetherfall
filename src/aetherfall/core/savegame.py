@@ -40,7 +40,7 @@ from aetherfall.core.status import StatusEffect
 SAVE_FORMAT = "aetherfall-save"
 SAVE_VERSION = 1
 
-_ITEM_KINDS = ("potion", "weapon", "ammo")
+_ITEM_KINDS = ("potion", "weapon", "ammo", "armor", "bomb")
 
 
 class SaveError(ValueError):
@@ -57,6 +57,7 @@ def status_to_dict(status: StatusEffect) -> dict:
         "damage_per_turn": status.damage_per_turn,
         "healing_per_turn": status.healing_per_turn,
         "turns_remaining": status.turns_remaining,
+        "skips_turn": status.skips_turn,
     }
 
 
@@ -81,6 +82,10 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         "statuses": [status_to_dict(status) for status in fighter.statuses],
         "aiming": fighter.aiming,
         "is_boss": fighter.is_boss,
+        "stun_immunity": fighter.stun_immunity,
+        "armor_bonus": fighter.armor_bonus,
+        "armor_key": fighter.armor_key,
+        "armor_name": fighter.armor_name,
     }
 
 
@@ -96,6 +101,7 @@ def item_to_dict(item: Item) -> dict:
         "status_on_hit": item.status_on_hit,
         "cures_status": item.cures_status,
         "grants_status": item.grants_status,
+        "defense_bonus": item.defense_bonus,
         "color": list(item.color),
         "position": list(item.position),
     }
@@ -174,6 +180,7 @@ def _status_from_dict(data: object, field: str) -> StatusEffect:
         healing_per_turn=_as_int(
             data.get("healing_per_turn", 0), f"{field}.healing_per_turn", minimum=0  # type: ignore[union-attr]
         ),
+        skips_turn=_as_bool(data.get("skips_turn", False), f"{field}.skips_turn"),  # type: ignore[union-attr]
     )
 
 
@@ -198,6 +205,12 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
     )
     key = data.get("key", "")  # type: ignore[union-attr]
     _require(isinstance(key, str), f"Save field '{field}.key' must be text.")
+    armor_key = data.get("armor_key", "")  # type: ignore[union-attr]
+    armor_name = data.get("armor_name", "")  # type: ignore[union-attr]
+    _require(isinstance(armor_key, str), f"Save field '{field}.armor_key' must be text.")
+    _require(
+        isinstance(armor_name, str), f"Save field '{field}.armor_name' must be text."
+    )
     return Fighter(
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
         hp=hp,
@@ -220,6 +233,14 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         statuses=statuses,
         aiming=_as_bool(data.get("aiming", False), f"{field}.aiming"),  # type: ignore[union-attr]
         is_boss=_as_bool(data.get("is_boss", False), f"{field}.is_boss"),  # type: ignore[union-attr]
+        stun_immunity=_as_int(
+            data.get("stun_immunity", 0), f"{field}.stun_immunity", minimum=0  # type: ignore[union-attr]
+        ),
+        armor_bonus=_as_int(
+            data.get("armor_bonus", 0), f"{field}.armor_bonus", minimum=0  # type: ignore[union-attr]
+        ),
+        armor_key=armor_key,
+        armor_name=armor_name,
     )
 
 
@@ -245,6 +266,10 @@ def item_from_dict(data: object, field: str) -> Item:
         amount=_as_int(data.get("amount", 1), f"{field}.amount", minimum=1),  # type: ignore[union-attr]
         status_on_hit=data.get("status_on_hit"),  # type: ignore[union-attr]
         cures_status=data.get("cures_status"),  # type: ignore[union-attr]
+        grants_status=data.get("grants_status"),  # type: ignore[union-attr]
+        defense_bonus=_as_int(
+            data.get("defense_bonus", 0), f"{field}.defense_bonus", minimum=0  # type: ignore[union-attr]
+        ),
     )
 
 

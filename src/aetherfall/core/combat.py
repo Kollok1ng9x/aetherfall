@@ -35,6 +35,18 @@ class Fighter:
     # Bosses guard the stairs on every fifth level; identity is saved so
     # stair blocking and the one-time reward survive save/load.
     is_boss: bool = False
+    # Turns of stun immunity left after recovering from stun; prevents
+    # repeated stuns from locking a fighter out of the game.
+    stun_immunity: int = 0
+    # Equipped armor (one slot): bonus added to base defense.
+    armor_bonus: int = 0
+    armor_key: str = ""
+    armor_name: str = ""
+
+    @property
+    def effective_defense(self) -> int:
+        """Base defense plus equipped armor bonus."""
+        return self.defense + self.armor_bonus
 
     @property
     def is_alive(self) -> bool:
@@ -55,7 +67,8 @@ def resolve_attack(
 ) -> str:
     """Apply one attack from ``attacker`` to ``defender``.
 
-    Damage is the attack value minus defense, with a minimum of 1 so
+    Damage is the attack value minus effective defense (base + armor),
+    with a minimum of 1 so
     heavily armored targets can always eventually be worn down. Ranged
     attacks pass ``damage_value`` (the bow's or archer's ranged attack);
     melee uses ``attacker.attack``. A status effect from the weapon or
@@ -64,7 +77,7 @@ def resolve_attack(
     message (which may contain a second sentence for the status).
     """
     attack_value = attacker.attack if damage_value is None else damage_value
-    damage = max(1, attack_value - defender.defense)
+    damage = max(1, attack_value - defender.effective_defense)
     defender.hp = max(0, defender.hp - damage)
     message = f"{attacker.name} {verb} {defender.name} for {damage} damage."
     if not defender.is_alive:

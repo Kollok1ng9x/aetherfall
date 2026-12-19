@@ -1,0 +1,470 @@
+"""Sprite tiles drawn in code, with a shapes fallback.
+
+Every sprite here is original geometry (polygons, lines, circles)
+drawn with pygame primitives — no external art assets, nothing copied.
+Each hero/enemy/item/stairs tile has a distinct silhouette or glyph so
+the board stays readable by shape, not color alone, and status/boss/
+target markers are drawn on top in both modes.
+
+Renderer modes:
+
+* ``sprites`` (default) — the code-drawn tiles below.
+* ``shapes`` — the original colored circles/rectangles plus a letter
+  glyph per item. Select it with ``AETHERFALL_RENDERER=shapes`` or by
+  passing ``renderer="shapes"`` to ``main.draw``.
+
+If sprite drawing ever raises (a bad color from a hand-edited data
+file, a future pygame change), the affected tile falls back to shapes
+for that frame instead of crashing the game.
+
+Adding a tile: write a ``_draw_<key>_sprite`` function taking
+``(screen, fighter_or_item, center, tile)`` and register it in
+``_FIGHTER_SPRITES`` / ``_ITEM_SPRITES`` under the data-file key.
+Unknown keys get a diamond glyph, so new data-file content renders
+before anyone draws it a sprite.
+"""
+
+from __future__ import annotations
+
+import os
+
+import pygame
+
+from aetherfall.core.combat import Fighter
+from aetherfall.core.items import Item
+from aetherfall.core.map_gen import FLOOR
+from aetherfall.core.status import get_status
+
+RENDERER_SPRITES = "sprites"
+RENDERER_SHAPES = "shapes"
+
+COLOR_FLOOR = (38, 38, 52)
+COLOR_WALL = (70, 66, 92)
+COLOR_UNSEEN = (5, 5, 8)
+COLOR_STAIRS = (255, 255, 255)
+COLOR_POISON = (110, 230, 110)
+COLOR_REGENERATION = (90, 220, 230)
+COLOR_STUN = (250, 230, 90)
+COLOR_OUTLINE = (15, 15, 22)
+COLOR_SKIN = (240, 205, 160)
+COLOR_STEEL = (205, 215, 230)
+COLOR_WOOD = (150, 105, 60)
+
+
+def resolve_renderer(mode: str | None = None) -> str:
+    """Pick the renderer: explicit mode, else env, else sprites."""
+    chosen = mode or os.environ.get("AETHERFALL_RENDERER") or RENDERER_SPRITES
+    return RENDERER_SHAPES if chosen == RENDERER_SHAPES else RENDERER_SPRITES
+
+
+def dim(color: tuple[int, int, int], divisor: int = 3) -> tuple[int, int, int]:
+    return tuple(channel // divisor for channel in color)  # type: ignore[return-value]
+
+
+def _center(position: tuple[int, int], tile: int) -> tuple[int, int]:
+    return (position[0] * tile + tile // 2, position[1] * tile + tile // 2)
+
+
+# -- tiles and stairs ----------------------------------------------------
+
+
+def draw_tile(
+    screen: pygame.Surface,
+    x: int,
+    y: int,
+    tile_value: int,
+    *,
+    visible: bool,
+    explored: bool,
+    tile: int,
+    mode: str,
+) -> None:
+    """One dungeon tile; explored-but-unseen tiles are dimmed memory."""
+    if visible:
+        color = COLOR_FLOOR if tile_value == FLOOR else COLOR_WALL
+    elif explored:
+        color = dim(COLOR_FLOOR if tile_value == FLOOR else COLOR_WALL)
+    else:
+        color = COLOR_UNSEEN
+    rect = (x * tile, y * tile, tile - 1, tile - 1)
+    pygame.draw.rect(screen, color, rect)
+    if mode != RENDERER_SPRITES or not (visible or explored):
+        return
+    try:
+        left, top = x * tile, y * tile
+        if tile_value == FLOOR:
+            # Deterministic speckles so floors have texture, not noise.
+            speckle = dim(color, 2)
+            offset = (x * 7 + y * 13) % 12
+            pygame.draw.rect(screen, speckle, (left + 4 + offset, top + 6, 2, 2))
+            pygame.draw.rect(
+                screen, speckle, (left + 14 - offset // 2, top + 16, 2, 2)
+            )
+        else:
+            # Brick courses on walls.
+            mortar = dim(color, 2)
+            pygame.draw.line(screen, mortar, (left, top + 8), (left + tile - 2, top + 8))
+            pygame.draw.line(
+                screen, mortar, (left, top + 16), (left + tile - 2, top + 16)
+            )
+            seam = left + (6 if (x + y) % 2 == 0 else 15)
+            pygame.draw.line(screen, mortar, (seam, top), (seam, top + 8))
+            pygame.draw.line(screen, mortar, (seam, top + 16), (seam, top + tile - 2))
+    except Exception:  # noqa: BLE001, S110 - texture must never crash a frame
+        pass  # Texture is decoration; the plain tile is already drawn.
+
+
+def draw_stairs(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+) -> None:
+    """Stairs: descending steps plus the ``>`` glyph, dimmed from memory."""
+    left, top = position[0] * tile, position[1] * tile
+    color = dim(COLOR_STAIRS, 2) if dimmed else COLOR_STAIRS
+    if mode == RENDERER_SPRITES:
+        try:
+            for step in range(3):
+                width = tile - 6 - step * 5
+                pygame.draw.rect(
+                    screen,
+                    color,
+                    (left + 3, top + 5 + step * 6, width, 3),
+                )
+            glyph = font.render(">", True, color)
+            screen.blit(glyph, (left + tile - 9, top + 2))
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    glyph = font.render(">", True, color)
+    screen.blit(glyph, (left + 7, top + 3))
+
+
+# -- items ---------------------------------------------------------------
+
+
+def _flask(screen, center, color, *, mark: str) -> None:
+    x, y = center
+    pygame.draw.rect(screen, COLOR_WOOD, (x - 2, y - 10, 4, 3))  # cork
+    pygame.draw.polygon(
+        screen,
+        color,
+        [(x - 2, y - 7), (x + 2, y - 7), (x + 6, y + 2), (x + 5, y + 8),
+         (x - 5, y + 8), (x - 6, y + 2)],
+    )
+    pygame.draw.polygon(
+        screen,
+        COLOR_OUTLINE,
+        [(x - 2, y - 7), (x + 2, y - 7), (x + 6, y + 2), (x + 5, y + 8),
+         (x - 5, y + 8), (x - 6, y + 2)],
+        1,
+    )
+    if mark == "cross":
+        pygame.draw.line(screen, COLOR_OUTLINE, (x - 3, y + 2), (x + 3, y + 2), 2)
+        pygame.draw.line(screen, COLOR_OUTLINE, (x, y - 1), (x, y + 5), 2)
+    elif mark == "plus":
+        pygame.draw.line(screen, COLOR_OUTLINE, (x - 4, y + 2), (x + 4, y + 2), 2)
+        pygame.draw.line(screen, COLOR_OUTLINE, (x, y - 2), (x, y + 6), 2)
+    elif mark == "star":
+        for dx, dy in ((0, -4), (0, 6), (-4, 1), (4, 1)):
+            pygame.draw.line(screen, COLOR_OUTLINE, (x, y + 1), (x + dx, y + dy), 2)
+
+
+def _draw_item_sprite(screen, item: Item, center, tile: int) -> None:
+    x, y = center
+    if item.kind == "potion":
+        mark = (
+            "plus"
+            if item.grants_status == "regeneration"
+            else "star"
+            if item.heal >= 999
+            else "cross"
+        )
+        _flask(screen, center, item.color, mark=mark)
+    elif item.kind == "ammo":
+        for offset in (-5, 0, 5):
+            pygame.draw.line(
+                screen, COLOR_WOOD, (x + offset - 4, y + 8), (x + offset + 4, y - 6), 2
+            )
+            pygame.draw.polygon(
+                screen,
+                COLOR_STEEL,
+                [(x + offset + 4, y - 9), (x + offset + 7, y - 4),
+                 (x + offset + 2, y - 5)],
+            )
+            pygame.draw.line(
+                screen, item.color, (x + offset - 4, y + 8), (x + offset - 7, y + 4), 2
+            )
+    elif item.kind == "armor":
+        # Breastplate/shield silhouette; pips show the defense bonus.
+        pygame.draw.polygon(
+            screen,
+            item.color,
+            [(x - 7, y - 8), (x + 7, y - 8), (x + 6, y + 2), (x, y + 9),
+             (x - 6, y + 2)],
+        )
+        pygame.draw.polygon(
+            screen,
+            COLOR_OUTLINE,
+            [(x - 7, y - 8), (x + 7, y - 8), (x + 6, y + 2), (x, y + 9),
+             (x - 6, y + 2)],
+            2,
+        )
+        pygame.draw.line(screen, COLOR_OUTLINE, (x, y - 8), (x, y + 7), 1)
+        for pip in range(min(3, item.defense_bonus)):
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (x - 4 + pip * 4, y - 4), 1
+            )
+    elif item.kind == "bomb":
+        pygame.draw.circle(screen, (45, 45, 60), (x, y + 2), 7)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 2), 7, 1)
+        pygame.draw.rect(screen, COLOR_WOOD, (x - 2, y - 8, 4, 3))
+        # Fuse spark + starburst: a stun bomb, readable by shape.
+        for dx, dy in ((0, -12), (-5, -10), (5, -10)):
+            pygame.draw.line(screen, COLOR_STUN, (x, y - 8), (x + dx, y + dy), 2)
+        pygame.draw.line(screen, COLOR_STUN, (x - 3, y + 2), (x + 3, y + 2), 2)
+        pygame.draw.line(screen, COLOR_STUN, (x, y - 1), (x, y + 5), 2)
+    elif item.kind == "weapon":
+        pygame.draw.arc(
+            screen, COLOR_WOOD, (x - 8, y - 10, 14, 20), -1.2, 1.2, 3
+        )
+        pygame.draw.line(screen, COLOR_STEEL, (x + 3, y - 9), (x + 3, y + 9), 1)
+        pygame.draw.line(screen, COLOR_WOOD, (x - 7, y), (x + 6, y), 2)
+    else:
+        _draw_unknown_glyph(screen, center, item.color)
+
+
+def _draw_unknown_glyph(screen, center, color) -> None:
+    x, y = center
+    pygame.draw.polygon(
+        screen, color, [(x, y - 9), (x + 8, y), (x, y + 9), (x - 8, y)]
+    )
+    pygame.draw.polygon(
+        screen, COLOR_OUTLINE, [(x, y - 9), (x + 8, y), (x, y + 9), (x - 8, y)], 1
+    )
+    pygame.draw.circle(screen, COLOR_OUTLINE, center, 2)
+
+
+_ITEM_GLYPHS = {"potion": "P", "ammo": "A", "armor": "S", "bomb": "*", "weapon": "B"}
+
+
+def draw_item(
+    screen: pygame.Surface,
+    item: Item,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+) -> None:
+    center = _center(item.position, tile)
+    if mode == RENDERER_SPRITES:
+        try:
+            _draw_item_sprite(screen, item, center, tile)
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to shapes below
+            pass
+    rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
+    pygame.draw.rect(screen, item.color, rect)
+    glyph = font.render(_ITEM_GLYPHS.get(item.kind, "?"), True, COLOR_OUTLINE)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2, center[1] - glyph.get_height() // 2),
+    )
+
+
+# -- fighters ------------------------------------------------------------
+
+
+def _draw_hero_sprite(screen, fighter: Fighter, center, tile: int) -> None:
+    x, y = center
+    # Cloak, head, sword; a chest plate appears when armor is worn.
+    pygame.draw.polygon(
+        screen,
+        (70, 90, 200),
+        [(x, y - 4), (x + 8, y + 10), (x - 8, y + 10)],
+    )
+    pygame.draw.circle(screen, COLOR_SKIN, (x, y - 7), 4)
+    pygame.draw.arc(screen, fighter.color, (x - 5, y - 12, 10, 8), 0, 3.2, 3)
+    if fighter.armor_bonus > 0:
+        plate = (
+            (170, 120, 70)
+            if fighter.armor_bonus == 1
+            else (180, 190, 205)
+            if fighter.armor_bonus == 2
+            else (220, 225, 240)
+        )
+        pygame.draw.polygon(
+            screen, plate, [(x - 5, y - 2), (x + 5, y - 2), (x, y + 7)]
+        )
+        pygame.draw.polygon(
+            screen, COLOR_OUTLINE, [(x - 5, y - 2), (x + 5, y - 2), (x, y + 7)], 1
+        )
+    pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 11, y - 5), 2)
+    pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+
+
+def _draw_bat_sprite(screen, fighter, center, tile):
+    x, y = center
+    for side in (-1, 1):
+        pygame.draw.polygon(
+            screen,
+            fighter.color,
+            [(x, y - 2), (x + side * 12, y - 8), (x + side * 9, y + 1),
+             (x + side * 12, y + 4), (x, y + 4)],
+        )
+    pygame.draw.circle(screen, dim(fighter.color, 2), center, 5)
+    for side in (-1, 1):
+        pygame.draw.polygon(
+            screen,
+            fighter.color,
+            [(x + side * 2, y - 4), (x + side * 5, y - 10), (x + side * 6, y - 3)],
+        )
+        pygame.draw.circle(screen, (255, 80, 80), (x + side * 2, y - 1), 1)
+
+
+def _draw_goblin_sprite(screen, fighter, center, tile):
+    x, y = center
+    for side in (-1, 1):  # long ears
+        pygame.draw.polygon(
+            screen,
+            fighter.color,
+            [(x + side * 4, y - 6), (x + side * 12, y - 10), (x + side * 5, y - 2)],
+        )
+    pygame.draw.circle(screen, fighter.color, (x, y - 4), 5)
+    pygame.draw.polygon(
+        screen, dim(fighter.color, 2), [(x - 6, y + 10), (x, y), (x + 6, y + 10)]
+    )
+    pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 6), (x + 11, y), 2)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y - 5), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y - 5), 1)
+
+
+def _draw_slime_sprite(screen, fighter, center, tile):
+    x, y = center
+    pygame.draw.ellipse(screen, fighter.color, (x - 10, y - 4, 20, 14))
+    pygame.draw.ellipse(screen, dim(fighter.color, 2), (x - 6, y - 9, 12, 10))
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 3, y), 2)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 3, y), 2)
+    pygame.draw.arc(screen, COLOR_OUTLINE, (x - 4, y, 8, 6), 3.4, 6.0, 1)
+
+
+def _draw_archer_sprite(screen, fighter, center, tile):
+    x, y = center
+    pygame.draw.polygon(
+        screen, (90, 90, 110), [(x - 6, y + 10), (x, y - 2), (x + 6, y + 10)]
+    )
+    pygame.draw.circle(screen, fighter.color, (x, y - 6), 5)  # skull
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y - 7), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y - 7), 1)
+    pygame.draw.line(screen, COLOR_OUTLINE, (x - 2, y - 2), (x + 2, y - 2), 1)
+    pygame.draw.arc(screen, COLOR_WOOD, (x + 2, y - 10, 12, 20), -1.2, 1.2, 2)
+    pygame.draw.line(screen, COLOR_STEEL, (x + 9, y - 9), (x + 9, y + 9), 1)
+
+
+def _draw_cultist_sprite(screen, fighter, center, tile):
+    x, y = center
+    pygame.draw.polygon(
+        screen, fighter.color, [(x, y - 12), (x + 8, y + 10), (x - 8, y + 10)]
+    )
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 4), 4)  # hooded face
+    pygame.draw.circle(screen, COLOR_STUN, (x - 2, y - 5), 1)
+    pygame.draw.circle(screen, COLOR_STUN, (x + 2, y - 5), 1)
+    pygame.draw.line(screen, COLOR_WOOD, (x + 9, y + 10), (x + 9, y - 8), 2)
+    pygame.draw.circle(screen, COLOR_STUN, (x + 9, y - 10), 3)  # stun orb
+
+
+def _draw_golem_sprite(screen, fighter, center, tile):
+    x, y = center
+    pygame.draw.rect(screen, fighter.color, (x - 9, y - 2, 18, 12))
+    pygame.draw.rect(screen, dim(fighter.color, 2), (x - 6, y - 10, 12, 9))
+    pygame.draw.polygon(
+        screen, (200, 160, 255), [(x, y - 14), (x + 4, y - 7), (x - 4, y - 7)]
+    )
+    pygame.draw.circle(screen, (255, 120, 255), (x - 3, y - 6), 1)
+    pygame.draw.circle(screen, (255, 120, 255), (x + 3, y - 6), 1)
+    pygame.draw.line(screen, COLOR_OUTLINE, (x - 9, y + 4), (x + 9, y + 4), 2)
+
+
+def _draw_warden_sprite(screen, fighter, center, tile):
+    x, y = center
+    pygame.draw.polygon(
+        screen, dim(fighter.color, 2), [(x, y - 6), (x + 10, y + 11), (x - 10, y + 11)]
+    )
+    pygame.draw.circle(screen, fighter.color, (x, y - 7), 5)
+    for side in (-1, 1):  # crown horns
+        pygame.draw.polygon(
+            screen,
+            COLOR_STUN,
+            [(x + side * 3, y - 11), (x + side * 9, y - 15), (x + side * 7, y - 8)],
+        )
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y - 8), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y - 8), 1)
+    pygame.draw.circle(screen, COLOR_STUN, (x, y + 3), 3)  # aether orb
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 3), 3, 1)
+
+
+_FIGHTER_SPRITES = {
+    "cave_bat": _draw_bat_sprite,
+    "goblin_skirmisher": _draw_goblin_sprite,
+    "slime": _draw_slime_sprite,
+    "skeleton_archer": _draw_archer_sprite,
+    "cultist": _draw_cultist_sprite,
+    "obsidian_golem": _draw_golem_sprite,
+    "aether_warden": _draw_warden_sprite,
+}
+
+
+def draw_status_markers(screen: pygame.Surface, fighter: Fighter, center) -> None:
+    """Poison/regen/stun markers: rings plus shape glyphs, both modes."""
+    x, y = center
+    if get_status(fighter, "poison") is not None:
+        pygame.draw.circle(screen, COLOR_POISON, center, 11, 2)
+        pygame.draw.polygon(
+            screen, COLOR_POISON, [(x - 10, y - 8), (x - 7, y - 13), (x - 4, y - 8)]
+        )
+    if get_status(fighter, "regeneration") is not None:
+        pygame.draw.circle(screen, COLOR_REGENERATION, center, 8, 2)
+        pygame.draw.line(screen, COLOR_REGENERATION, (x + 6, y - 12), (x + 12, y - 12), 2)
+        pygame.draw.line(screen, COLOR_REGENERATION, (x + 9, y - 15), (x + 9, y - 9), 2)
+    if get_status(fighter, "stun") is not None:
+        pygame.draw.circle(screen, COLOR_STUN, center, 11, 2)
+        points = [(x - 7, y - 13), (x - 2, y - 18), (x + 1, y - 13), (x + 6, y - 18)]
+        pygame.draw.lines(screen, COLOR_STUN, False, points, 2)
+
+
+def draw_fighter(
+    screen: pygame.Surface,
+    fighter: Fighter,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    is_hero: bool = False,
+) -> None:
+    center = _center(fighter.position, tile)
+    drawn = False
+    if mode == RENDERER_SPRITES:
+        try:
+            if is_hero:
+                _draw_hero_sprite(screen, fighter, center, tile)
+            elif fighter.key in _FIGHTER_SPRITES:
+                _FIGHTER_SPRITES[fighter.key](screen, fighter, center, tile)
+            else:
+                _draw_unknown_glyph(screen, center, fighter.color)
+            drawn = True
+        except Exception:  # noqa: BLE001 - fall back to shapes below
+            drawn = False
+    if not drawn:
+        pygame.draw.circle(screen, fighter.color, center, tile // 2 - 2)
+        glyph_text = "H" if is_hero else (fighter.name[:1].upper() or "?")
+        glyph = font.render(glyph_text, True, COLOR_OUTLINE)
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+    draw_status_markers(screen, fighter, center)

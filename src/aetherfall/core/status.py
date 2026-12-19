@@ -1,4 +1,4 @@
-"""Data-driven status effects (poison, regeneration).
+"""Data-driven status effects (poison, regeneration, stun).
 
 A status definition lives in ``data/status_effects.json``. The front end
 turns a definition into a :class:`StatusEffect` template; applying it copies
@@ -16,6 +16,12 @@ Rules are intentionally small and predictable:
 * Poison damage ignores defense and regeneration never exceeds max HP.
   If a tick defeats the fighter, later statuses do not tick and the
   fighter does not act that turn.
+* Stun (``skips_turn``) is not decremented by :func:`tick_statuses`.
+  After regeneration/poison tick, the game layer calls
+  :func:`consume_stun`; a stunned fighter loses exactly that action.
+  Recovering grants one turn of stun immunity, so repeated applications
+  cannot lock a fighter out forever: stun, one free action, then stun
+  may land again.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ class StatusEffect:
     damage_per_turn: int
     turns_remaining: int
     healing_per_turn: int = 0
+    skips_turn: bool = False
 
     def copy(self) -> StatusEffect:
         return replace(self)
@@ -49,6 +56,7 @@ def status_from_template(key: str, template: dict) -> StatusEffect:
         damage_per_turn=int(template.get("damage_per_turn", 0)),
         turns_remaining=int(template["duration"]),
         healing_per_turn=int(template.get("healing_per_turn", 0)),
+        skips_turn=bool(template.get("skips_turn", False)),
     )
 
 
@@ -72,9 +80,13 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     """
     if not fighter.is_alive:
         return None
+    if template.skips_turn and getattr(fighter, "stun_immunity", 0) > 0:
+        return f"{fighter.name} shakes off the {template.name.lower()}!"
     existing = get_status(fighter, template.key)
     if existing is None:
         fighter.statuses.append(template.copy())
+        if template.skips_turn:
+            return f"{fighter.name} is stunned!"
         if template.healing_per_turn > 0 and template.damage_per_turn == 0:
             return f"{fighter.name} gains {template.name.lower()}!"
         return f"{fighter.name} is {template.name.lower()}ed!"
@@ -84,10 +96,36 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     existing.healing_per_turn = max(
         existing.healing_per_turn, template.healing_per_turn
     )
+    existing.skips_turn = existing.skips_turn or template.skips_turn
     existing.turns_remaining = max(
         existing.turns_remaining, template.turns_remaining
     )
     return f"{fighter.name}'s {template.name.lower()} is refreshed!"
+
+
+def is_stunned(fighter: Fighter) -> bool:
+    """True while a turn-skipping status (stun) is active."""
+    return any(status.skips_turn for status in fighter.statuses)
+
+
+def consume_stun(fighter: Fighter) -> bool:
+    """Spend one stunned action. Returns True if the fighter was stunned.
+
+    Call after :func:`tick_statuses` so regeneration and poison resolve
+    first. When the last stunned turn is spent the fighter gains one
+    turn of stun immunity (see module docstring), preventing lockouts.
+    """
+    if not fighter.is_alive:
+        return False
+    for status in list(fighter.statuses):
+        if not status.skips_turn:
+            continue
+        status.turns_remaining -= 1
+        if status.turns_remaining <= 0:
+            fighter.statuses.remove(status)
+            fighter.stun_immunity = max(fighter.stun_immunity, 1)
+        return True
+    return False
 
 
 def cure_status(fighter: Fighter, key: str) -> bool:
@@ -108,8 +146,11 @@ def tick_statuses(fighter: Fighter) -> list[str]:
     messages: list[str] = []
     if not fighter.is_alive:
         return messages
+    # Stun is consumed separately (consume_stun) after these ticks, so
+    # it is carried through untouched here.
+    carried = [status for status in fighter.statuses if status.skips_turn]
     ordered = sorted(
-        fighter.statuses,
+        (status for status in fighter.statuses if not status.skips_turn),
         key=lambda status: status.damage_per_turn > 0,
     )
     remaining: list[StatusEffect] = []
@@ -145,5 +186,7 @@ def tick_statuses(fighter: Fighter) -> list[str]:
             remaining.append(status)
         else:
             messages.append(f"The {status.name.lower()} wears off {fighter.name}.")
-    fighter.statuses = remaining
+    fighter.statuses = remaining + carried
+    if fighter.is_alive and fighter.stun_immunity > 0:
+        fighter.stun_immunity -= 1
     return messages

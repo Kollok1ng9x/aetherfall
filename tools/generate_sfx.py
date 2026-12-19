@@ -80,6 +80,12 @@ SOUNDS = {
     # Low warning pulse for the boss ward.
     "boss": lambda: _tone(98, 73, 0.28, volume=0.58, noise=0.08, seed=5)
     + _tone(98, 73, 0.28, volume=0.58, noise=0.08, seed=6),
+    # Electric crackle-pop for a stun bomb / stun landing.
+    "stun": lambda: _tone(1400, 300, 0.16, volume=0.42, noise=0.55, seed=7)
+    + _tone(900, 180, 0.14, volume=0.36, noise=0.45, seed=8),
+    # Metallic clink-clunk for equipping armor.
+    "equip": lambda: _tone(1180, 1180, 0.06, volume=0.34, noise=0.3, seed=9)
+    + _tone(740, 520, 0.12, volume=0.4, noise=0.2, seed=10),
     # Deep descending tones for going down the stairs.
     "descend": lambda: _tone(330, 330, 0.12, volume=0.45)
     + _tone(247, 247, 0.12, volume=0.45)

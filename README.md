@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.4.0). Descend floor by floor, fight what
+> Status: early development (v0.5.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -28,17 +28,33 @@ engine code.
   quick shot; **Tab** enters manual targeting (aiming enemies suggested
   first), Tab cycles, F confirms, and Esc cancels for free. Arrows are
   limited; bundles drop in the dungeon
-- Poison and regeneration status effects (`data/status_effects.json`):
-  slime bites and poison-tipped arrows inflict poison; regeneration
-  potions (**E**) heal over time. Regeneration ticks before poison, the
-  HUD names both effects and remaining turns, and health potions cure
-  poison
+- Poison, regeneration, and stun status effects
+  (`data/status_effects.json`): slime bites and poison-tipped arrows
+  inflict poison; regeneration potions (**E**) heal over time;
+  cultist hits and stun bombs (**G**, Tab-targetable) make the victim
+  lose exactly its next action and drop any held aim. Regeneration
+  ticks before poison, stun is consumed after both, and recovering
+  from stun grants one turn of stun immunity so nobody can be
+  stun-locked. The HUD names every effect and remaining turns, and
+  health potions cure poison
 - Health potions and stronger brews defined in `data/items.json`;
   pick them up by walking over them, drink healing potions with **Q**
   and regeneration potions with **E**
+- Data-driven armor (leather, chainmail, plate): walk over armor to
+  equip it in the single armor slot when it beats what you wear —
+  equal or worse armor stays on the floor, and replaced armor drops
+  where you stand. The bonus adds to base defense against melee and
+  ranged hits (minimum 1 damage); the HUD shows armor and total
+  defense
+- Sprite tiles drawn in code (original geometry, no art assets):
+  hero, every enemy, the boss, items, and stairs have distinct
+  silhouettes, with target/boss/status markers on top. Set
+  `AETHERFALL_RENDERER=shapes` for the original colored-shapes look;
+  sprite failures fall back to shapes automatically
 - Every fifth level, the **Aether Warden** boss guards the stairs near
   their room. Its ward seals the stairs until it falls; defeating it
-  grants a greater health potion, a regeneration potion, and arrows
+  grants a greater health potion, a regeneration potion, a stun bomb,
+  and arrows
 - Save/load a run with **F5**/**F9** (versioned JSON at
   `~/.aetherfall/savegame.json`, or `$AETHERFALL_SAVE_PATH`)
 - A* pathfinding for enemy movement, with an aggro range so the whole
@@ -69,6 +85,7 @@ aetherfall
 | Tab | Enter/cycle manual bow targeting (free) |
 | F | Shoot bow: quick shot, or confirm selected target (turn + arrow) |
 | Esc | Cancel targeting (free) |
+| G | Throw a stun bomb: selected target, or first suggested (turn + bomb) |
 | Q or H | Drink a health potion, curing poison (costs a turn) |
 | E | Drink a regeneration potion (costs a turn) |
 | Space | Wait one turn |
@@ -78,19 +95,22 @@ aetherfall
 | Close window | Quit |
 
 Survive as deep as you can: each level's enemies hit harder and have
-more HP, but stronger potions start appearing too. Descending restores
-a little HP.
+more HP, but stronger potions and armor start appearing too.
+Descending restores a little HP. While stunned, your next
+turn-spending action is lost (the HUD warns you; Space recovers);
+free actions like cancelling targeting or saving never waste it.
 
 ## Project layout
 
 ```
 data/enemies.json          Enemy definitions (edit these to add enemies)
-data/items.json            Item definitions (potions, bow, arrows)
-data/status_effects.json   Status definitions (poison, regeneration)
+data/items.json            Item definitions (potions, bow, arrows, armor, bombs)
+data/status_effects.json   Status definitions (poison, regeneration, stun)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
-src/aetherfall/main.py     pygame front end: game loop, rendering, input
+src/aetherfall/main.py     pygame front end: game loop, input, HUD
+src/aetherfall/sprites.py  Code-drawn sprite tiles + shapes fallback
 src/aetherfall/sound.py    Sound playback (silent if no audio device)
 src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   map_gen.py               Seeded dungeon generation
@@ -98,7 +118,7 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   combat.py                Fighter stats and attack resolution
   fov.py                   Field-of-view (recursive shadowcasting)
   ranged.py                Arrow range and line-of-sight rules
-  status.py                Status effects (poison/regen ticks, refresh, cure)
+  status.py                Status effects (ticks, refresh, cure, stun)
   items.py                 Item effects
   savegame.py              Versioned JSON save format and validation
 tests/                     Unit tests for the core, data files and game flow
@@ -114,13 +134,14 @@ ruff check src tests tools
 ## Roadmap
 
 - [x] Ranged attacks for skeleton archers and a hero bow (0.3.0)
-- [x] Status effects: poison (0.3.0), regeneration (0.4.0); stun still open
+- [x] Status effects: poison (0.3.0), regeneration (0.4.0), stun (0.5.0)
 - [x] Save/load a run in progress (0.3.0)
 - [x] Manual target selection for the bow (0.4.0)
 - [x] A boss guarding the stairs every fifth level (0.4.0)
-- [ ] Equipment: weapons and armor as data-driven items
-- [ ] Sprite tiles instead of colored shapes
+- [x] Equipment: data-driven armor (0.5.0); weapons still open
+- [x] Sprite tiles instead of colored shapes (0.5.0, shapes fallback kept)
 - [ ] Remappable controls and difficulty settings
+- [ ] Minimap of explored tiles
 
 ## Contributing
 

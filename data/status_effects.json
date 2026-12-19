@@ -8,5 +8,10 @@
     "name": "Regeneration",
     "healing_per_turn": 2,
     "duration": 5
+  },
+  "stun": {
+    "name": "Stun",
+    "duration": 1,
+    "skips_turn": true
   }
 }

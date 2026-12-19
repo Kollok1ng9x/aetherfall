@@ -64,5 +64,46 @@
       210,
       160
     ]
+  },
+  "stun_bomb": {
+    "name": "Stun Bomb",
+    "kind": "bomb",
+    "range": 6,
+    "status_on_hit": "stun",
+    "color": [
+      250,
+      230,
+      90
+    ]
+  },
+  "leather_armor": {
+    "name": "Leather Armor",
+    "kind": "armor",
+    "defense_bonus": 1,
+    "color": [
+      170,
+      120,
+      70
+    ]
+  },
+  "chainmail": {
+    "name": "Chainmail",
+    "kind": "armor",
+    "defense_bonus": 2,
+    "color": [
+      180,
+      190,
+      205
+    ]
+  },
+  "plate_armor": {
+    "name": "Plate Armor",
+    "kind": "armor",
+    "defense_bonus": 3,
+    "color": [
+      220,
+      225,
+      240
+    ]
   }
 }

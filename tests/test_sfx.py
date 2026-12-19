@@ -16,6 +16,8 @@ EXPECTED = {
     "target",
     "regen",
     "boss",
+    "stun",
+    "equip",
 }
 
 

@@ -14,6 +14,10 @@ Item kinds:
   status its ammunition inflicts.
 * ``ammo`` — ammunition bundles; ``amount`` is how many shots one pickup
   adds to the inventory.
+* ``armor`` — equippable in the single armor slot; ``defense_bonus`` is
+  added to the wearer's base defense (see :func:`equip_armor`).
+* ``bomb`` — throwable; ``range`` is its throw range and
+  ``status_on_hit`` names the status it inflicts (stun bombs).
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ class Item:
     status_on_hit: str | None = None
     cures_status: str | None = None
     grants_status: str | None = None
+    defense_bonus: int = 0
 
 
 def item_from_template(key: str, template: dict, position: tuple[int, int]) -> Item:
@@ -57,6 +62,7 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         status_on_hit=template.get("status_on_hit"),
         cures_status=template.get("cures_status"),
         grants_status=template.get("grants_status"),
+        defense_bonus=template.get("defense_bonus", 0),
     )
 
 
@@ -97,3 +103,38 @@ def use_item(
             message += f" {granted_message}"
         return message
     return f"{fighter.name} uses the {item.name}. Nothing happens."
+
+
+def equip_armor(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
+    """Try to equip ``item`` in ``fighter``'s single armor slot.
+
+    Only a strictly better armor replaces the current one, so a weaker
+    or equal find is never silently swapped in and the better armor is
+    never destroyed. Returns ``(equipped, message, replaced_key)``;
+    ``replaced_key`` names the armor taken off ("" if none), which the
+    game layer drops back on the floor.
+    """
+    if item.kind != "armor" or item.defense_bonus <= 0:
+        return False, f"The {item.name} cannot be worn as armor.", ""
+    if item.defense_bonus <= fighter.armor_bonus:
+        worn = fighter.armor_name or "current armor"
+        return (
+            False,
+            (
+                f"You leave the {item.name} (+{item.defense_bonus} defense); "
+                f"your {worn} (+{fighter.armor_bonus}) is as good or better."
+            ),
+            "",
+        )
+    replaced_key = fighter.armor_key
+    replaced_name = fighter.armor_name
+    fighter.armor_bonus = item.defense_bonus
+    fighter.armor_key = item.key
+    fighter.armor_name = item.name
+    message = (
+        f"You equip the {item.name} (+{item.defense_bonus} defense; "
+        f"total defense {fighter.effective_defense})."
+    )
+    if replaced_name:
+        message += f" You drop the {replaced_name}."
+    return True, message, replaced_key

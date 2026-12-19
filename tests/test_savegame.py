@@ -124,3 +124,19 @@ def test_version_1_save_without_new_optional_fields_still_loads():
     loaded = Game.from_save_data(data)
     assert loaded.level == data["level"]
     assert loaded.player.hp == data["player"]["hp"]
+
+
+def test_floor_item_grants_status_survives_save_load():
+    """Regression: item_from_dict used to drop grants_status on load."""
+    game = played_game()
+    game.level = 2
+    game._generate_level()
+    regen = [item for item in game.items if item.key == "regeneration_potion"]
+    assert regen and regen[0].grants_status == "regeneration"
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    loaded_regen = [
+        item for item in loaded.items if item.key == "regeneration_potion"
+    ]
+    assert loaded_regen
+    assert loaded_regen[0].grants_status == "regeneration"
+    assert loaded.items == game.items

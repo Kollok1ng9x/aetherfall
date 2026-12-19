@@ -6,6 +6,49 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
+### Added
+
+- Stun status effect (#7): data-driven (`skips_turn`) in
+  `data/status_effects.json`. Cultist melee hits stun the hero; stun
+  bombs spawn from level 2 (and drop from the boss) and are thrown
+  with G at the Tab-selected or first suggested target. A stunned
+  combatant loses exactly its next action and drops any held aim;
+  regeneration and poison tick before the stun is consumed, and
+  recovering grants one turn of stun immunity so repeated stuns
+  cannot lock anyone out. HUD/log/markers name the stun; free actions
+  never waste the recovery turn.
+- Data-driven armor equipment (#8): leather armor, chainmail, and
+  plate armor in `data/items.json`, one guaranteed spawn per floor
+  (better armor deeper). Walking over armor equips it only when it
+  beats the worn piece; equal/worse armor stays on the floor and
+  replaced armor drops in place. The bonus adds to base defense
+  against melee and ranged damage (minimum 1); HUD shows armor and
+  total defense; save/load preserves it.
+- Sprite tiles with a shapes fallback (#9): original code-drawn
+  silhouettes in `src/aetherfall/sprites.py` for the hero (chest
+  plate when armored), every enemy, the boss, all item kinds, stairs,
+  and textured floor/wall tiles. Target crosshair, boss label, and
+  poison/regeneration/stun markers remain readable in both modes;
+  explored tiles stay dimmed. `AETHERFALL_RENDERER=shapes` selects
+  the original shapes, and sprite failures fall back per tile.
+- Procedural stun and equip sound effects.
+
+### Fixed
+
+- Floor items loaded from a save no longer lose `grants_status`
+  (a regeneration potion on the floor stayed a regeneration potion).
+
+### Changed
+
+- Save format remains version 1 with additive optional fields
+  (`skips_turn`, `stun_immunity`, armor fields, `defense_bonus`), so
+  0.4.0 saves still load.
+- Item spawning guarantees regeneration, stun bomb, armor, and arrows
+  via round-robin room placement instead of truncating the plan on
+  floors with few rooms.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

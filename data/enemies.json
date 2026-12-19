@@ -65,7 +65,8 @@
       200,
       70,
       90
-    ]
+    ],
+    "status_on_hit": "stun"
   },
   "aether_warden": {
     "name": "Aether Warden",

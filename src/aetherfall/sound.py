@@ -24,6 +24,8 @@ SOUND_NAMES = (
     "target",
     "regen",
     "boss",
+    "stun",
+    "equip",
 )
 
 
