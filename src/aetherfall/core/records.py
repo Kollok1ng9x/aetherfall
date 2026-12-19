@@ -18,10 +18,18 @@ a missing, corrupt, or hand-edited file yields whatever valid entries
 it contains (possibly none), so a bad records file can never crash
 the game or block a run. Writes are atomic (temp file, then replace)
 and happen only when a record is actually beaten.
+
+Beside it, ``~/.aetherfall/history.json`` (or ``$AETHERFALL_HISTORY``)
+keeps a short past-runs history: every finished run (difficulty,
+depth, kills, turns, seed, date, outcome), newest first, capped at
+``HISTORY_LIMIT`` entries. It follows the same rules — loading never
+raises, invalid entries are skipped, writes are atomic — and it is
+independent of the best-run records, which it never changes.
 """
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 from dataclasses import dataclass
@@ -31,6 +39,14 @@ from aetherfall.core.difficulty import DIFFICULTIES
 
 RECORDS_FORMAT = "aetherfall-records"
 RECORDS_VERSION = 1
+
+HISTORY_FORMAT = "aetherfall-history"
+HISTORY_VERSION = 1
+HISTORY_LIMIT = 20
+# Outcomes a finished run can have. Only "fallen" happens today;
+# the others are accepted so a future victory/abandon flow (or a
+# hand-edited file) needs no format change.
+HISTORY_OUTCOMES = ("fallen", "victory", "abandoned")
 
 
 @dataclass(frozen=True)
@@ -198,3 +214,165 @@ def best_text(records: dict[str, BestRecord], difficulty: str) -> str:
     if record is None:
         return "no best yet"
     return f"best: {record.describe()}"
+
+# -- past-runs history ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PastRun:
+    """One finished run in the past-runs history."""
+
+    difficulty: str
+    depth: int
+    kills: int
+    turns: int = 0
+    seed: int | None = None
+    date: str = ""
+    outcome: str = "fallen"
+
+    def describe(self, difficulty_label: str) -> str:
+        """One-line history entry for the records overlay."""
+        enemy_word = "kill" if self.kills == 1 else "kills"
+        seed_text = "seed ?" if self.seed is None else f"seed {self.seed}"
+        date_text = f"{self.date} " if self.date else ""
+        return (
+            f"{date_text}{difficulty_label}: depth {self.depth}, "
+            f"{self.kills} {enemy_word}, {self.turns} turns, "
+            f"{seed_text}, {self.outcome}"
+        )
+
+
+def default_history_path() -> Path:
+    """Where the past-runs history lives, beside the best records."""
+    override = os.environ.get("AETHERFALL_HISTORY")
+    if override:
+        return Path(override)
+    return Path.home() / ".aetherfall" / "history.json"
+
+
+def _past_run_from_data(data: object) -> PastRun | None:
+    if not isinstance(data, dict):
+        return None
+    difficulty = data.get("difficulty")
+    depth = data.get("depth")
+    kills = data.get("kills")
+    turns = data.get("turns", 0)
+    seed = data.get("seed")
+    date = data.get("date", "")
+    outcome = data.get("outcome", "fallen")
+    if difficulty not in DIFFICULTIES:
+        return None
+    if not (_is_int(depth) and depth >= 1):  # type: ignore[operator]
+        return None
+    if not (_is_int(kills) and kills >= 0):  # type: ignore[operator]
+        return None
+    if not (_is_int(turns) and turns >= 0):  # type: ignore[operator]
+        return None
+    if seed is not None and not _is_int(seed):
+        return None
+    if not isinstance(date, str):
+        return None
+    if date:
+        try:
+            datetime.date.fromisoformat(date)
+        except ValueError:
+            return None
+    if outcome not in HISTORY_OUTCOMES:
+        return None
+    return PastRun(
+        difficulty=difficulty,  # type: ignore[arg-type]
+        depth=depth,  # type: ignore[arg-type]
+        kills=kills,  # type: ignore[arg-type]
+        turns=turns,  # type: ignore[arg-type]
+        seed=seed,
+        date=date,
+        outcome=outcome,  # type: ignore[arg-type]
+    )
+
+
+def load_history(path: Path | None = None) -> list[PastRun]:
+    """Past runs, newest first; missing/corrupt data yields ``[]``.
+
+    Individually invalid entries are skipped so one hand-edited run
+    cannot wipe the rest, and the result is capped at
+    ``HISTORY_LIMIT`` even if the file holds more. A bare list of
+    runs (no format wrapper) is also accepted. Never raises.
+    """
+    target = path if path is not None else default_history_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    entries = data.get("runs") if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        return []
+    runs = [
+        run
+        for run in (_past_run_from_data(entry) for entry in entries)
+        if run is not None
+    ]
+    return runs[:HISTORY_LIMIT]
+
+
+def history_to_data(runs: list[PastRun]) -> dict:
+    return {
+        "format": HISTORY_FORMAT,
+        "version": HISTORY_VERSION,
+        "runs": [
+            {
+                "difficulty": run.difficulty,
+                "depth": run.depth,
+                "kills": run.kills,
+                "turns": run.turns,
+                "seed": run.seed,
+                "date": run.date,
+                "outcome": run.outcome,
+            }
+            for run in runs[:HISTORY_LIMIT]
+        ],
+    }
+
+
+def append_history(
+    path: Path,
+    difficulty: str,
+    *,
+    depth: int,
+    kills: int,
+    turns: int = 0,
+    seed: int | None = None,
+    date: str | None = None,
+    outcome: str = "fallen",
+) -> tuple[list[PastRun], bool]:
+    """Prepend one finished run, capped, written atomically.
+
+    Returns the new history (newest first) and whether it was saved.
+    Never raises: a corrupt existing file is replaced by just this
+    run, and an unwritable target still returns the in-memory
+    history so the records overlay can show the run this session.
+    An unknown difficulty/outcome records nothing.
+    """
+    existing = load_history(path)
+    if difficulty not in DIFFICULTIES or outcome not in HISTORY_OUTCOMES:
+        return existing, False
+    run = PastRun(
+        difficulty=difficulty,
+        depth=depth,
+        kills=kills,
+        turns=turns,
+        seed=seed,
+        date=date if date is not None else datetime.date.today().isoformat(),
+        outcome=outcome,
+    )
+    runs = [run, *existing][:HISTORY_LIMIT]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(history_to_data(runs), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+    except OSError:
+        return runs, False
+    return runs, True

@@ -27,8 +27,11 @@ failed write never crashes the game (mirroring best-run records).
 
 The same settings file also carries the large-text accessibility
 preference (``large_text``: press **T** on the menu or in game, or
-launch with ``--large-text`` / ``--no-large-text``). Both preferences
-share the load/save helpers below and preserve each other's keys.
+launch with ``--large-text`` / ``--no-large-text``) and the mute
+preference (``muted``: press **M** on the menu or in game, or launch
+with ``--mute`` / ``--no-mute``). All three preferences share the
+load/save helpers below and preserve each other's keys; a corrupt
+file means the default palette, normal text, and sound on.
 """
 
 from __future__ import annotations
@@ -247,8 +250,8 @@ def _load_settings(path: Path | None) -> dict:
 def _save_settings(updates: dict, path: Path | None) -> bool:
     """Merge ``updates`` into the settings file atomically.
 
-    Other keys already in the file are preserved, so palette and
-    large-text preferences share one file. Never raises.
+    Other keys already in the file are preserved, so palette,
+    large-text, and mute preferences share one file. Never raises.
     """
     target = path if path is not None else default_settings_path()
     data = _load_settings(target)
@@ -292,3 +295,13 @@ def save_large_text_preference(
 ) -> bool:
     """Persist the large-text flag atomically; False if write failed."""
     return _save_settings({"large_text": bool(large_text)}, path)
+
+
+def load_muted_preference(path: Path | None = None) -> bool:
+    """Saved mute flag; missing/corrupt settings mean sound on."""
+    return _load_settings(path).get("muted") is True
+
+
+def save_muted_preference(muted: bool, path: Path | None = None) -> bool:
+    """Persist the mute flag atomically; False if write failed."""
+    return _save_settings({"muted": bool(muted)}, path)
