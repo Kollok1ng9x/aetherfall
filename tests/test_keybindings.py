@@ -98,13 +98,13 @@ def test_invalid_entries_report_and_keep_defaults():
             "shoot": "not_a_key",  # unknown key
             "heal": 42,  # wrong type
             "regen": [],  # empty
-            "stun": "v",  # valid override still applies
+            "stun": "n",  # valid override still applies
         }
     )
     assert bindings["shoot"] == DEFAULT_KEYBINDINGS["shoot"]
     assert bindings["heal"] == DEFAULT_KEYBINDINGS["heal"]
     assert bindings["regen"] == DEFAULT_KEYBINDINGS["regen"]
-    assert bindings["stun"] == (pygame.K_v,)
+    assert bindings["stun"] == (pygame.K_n,)
     assert len(errors) == 4
     assert any("fly" in error for error in errors)
     assert any("not_a_key" in error for error in errors)
@@ -148,28 +148,31 @@ def test_freeing_a_key_allows_reuse():
     # stun, so instead free F by moving shoot, then bind stun to F is
     # still a conflict at shoot's turn... verify the documented rule:
     # overrides are checked against the current table in action order.
-    bindings, errors = apply_keybinding_overrides({"stun": "v", "heal": "g"})
+    bindings, errors = apply_keybinding_overrides({"stun": "n", "heal": "g"})
     # heal is applied after stun, and G was freed, so this works.
     assert errors == []
-    assert bindings["stun"] == (pygame.K_v,)
+    assert bindings["stun"] == (pygame.K_n,)
     assert bindings["heal"] == (pygame.K_g,)
 
 
 def test_controls_text_uses_active_bindings():
     default_text = controls_text(dict(DEFAULT_KEYBINDINGS))
-    assert "Arrows/WASD move" in default_text
+    # Compact line (fits beside the minimap); help spells it out.
+    assert "Arrows/WASD" in default_text
     assert "Tab target" in default_text
     assert "F shoot" in default_text
-    assert "Q/H heal" in default_text
+    assert "V smoke" in default_text
+    assert "Q heal" in default_text
     assert "B blink" in default_text
-    assert "> descend" in default_text
-    assert "F5 save" in default_text
+    assert "> down" in default_text
+    assert "F5/F9 save/load" in default_text
 
     bindings, errors = apply_keybinding_overrides({"shoot": "j", "wait": "z"})
     assert errors == []
     text = controls_text(bindings)
     assert "J shoot" in text
-    assert "Z wait" in text
+    assert "Z > down" in text  # remapped wait key, compact label
+    assert "Space" not in text
     assert "F shoot" not in text
 
 

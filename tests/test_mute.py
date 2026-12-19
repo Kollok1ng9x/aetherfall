@@ -185,14 +185,14 @@ def test_mute_on_menu_and_in_game_cannot_soft_lock():
 
 def test_mute_action_is_remappable_and_menu_key_fixed():
     assert DEFAULT_KEYBINDINGS["mute"] == (pygame.K_m,)
-    bindings, errors = apply_keybinding_overrides({"mute": "v"})
+    bindings, errors = apply_keybinding_overrides({"mute": "n"})
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
     handle_key(pygame.K_m, game)  # old key no longer toggles in game
     assert not game.muted
-    handle_key(pygame.K_v, game)
+    handle_key(pygame.K_n, game)
     assert game.muted
-    assert "Sound: off (V)" in game.hud_lines()[2]
+    assert "Sound: off (N)" in game.hud_lines()[2]
     # On the menu the fixed M still toggles, so run start is safe
     # whatever the remap; a mute remap onto 1 cannot steal Story.
     menu = Game(seed=42, keybindings=bindings, choosing_difficulty=True)

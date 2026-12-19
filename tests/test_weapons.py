@@ -105,10 +105,10 @@ def test_pickup_equips_better_weapon_and_drops_old():
 
 def test_hud_shows_weapon_and_total_attack():
     game = open_game()
-    assert "Weapon: none, attack 8" in game.hud_lines()[1]
+    assert "Weapon: none, attack 8" in game.hud_lines()[0]
     game.items = [weapon_item("axe")]
     game._pick_up_items()
-    assert "Weapon: Axe (+3), attack 11" in game.hud_lines()[1]
+    assert "Weapon: Axe (+3), attack 11" in game.hud_lines()[0]
 
 
 def test_weapon_save_load_and_old_save_unarmed():

@@ -252,14 +252,14 @@ def test_palette_toggle_reachable_from_menu_and_in_game():
 
 
 def test_palette_action_is_remappable():
-    bindings, errors = apply_keybinding_overrides({"palette": "v"})
+    bindings, errors = apply_keybinding_overrides({"palette": "n"})
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
     handle_key(pygame.K_c, game)  # old key no longer toggles in game
     assert game.palette == PALETTE_DEFAULT
-    handle_key(pygame.K_v, game)
+    handle_key(pygame.K_n, game)
     assert game.palette == PALETTE_COLORBLIND
-    assert "Palette: Colorblind-friendly (V)" in game.hud_lines()[2]
+    assert "Palette: Colorblind-friendly (N)" in game.hud_lines()[2]
 
 
 def test_palette_survives_restart_and_load(tmp_path, monkeypatch):

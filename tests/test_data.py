@@ -51,13 +51,14 @@ def test_items_have_required_fields():
     assert "blink_scroll" in items
     assert "frost_bomb" in items
     assert "brass_key" in items
+    assert "smoke_bomb" in items
     assert any(item["kind"] == "armor" for item in items.values())
     assert any(item["kind"] == "melee_weapon" for item in items.values())
     for key, item in items.items():
         assert item["name"], key
         assert item["kind"] in (
             "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon",
-            "scroll", "key",
+            "scroll", "key", "smoke",
         ), key
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
@@ -74,6 +75,8 @@ def test_items_have_required_fields():
             assert item["attack_bonus"] > 0, key
         if item["kind"] == "scroll":
             assert item["effect"], key
+        if item["kind"] == "smoke":
+            assert item["smoke_turns"] > 0, key
         if item["kind"] == "bomb":
             assert item["range"] >= 2, key
             assert item["status_on_hit"] in statuses, key

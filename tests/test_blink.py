@@ -183,6 +183,12 @@ def test_blink_never_lands_on_blocked_tiles_in_real_floors():
         game.inventory["blink_scroll"] = 30
         game.player.hp = game.player.max_hp = 999  # survive enemy turns
         for attempt in range(20):
+            # Destination legality is the point here, not status
+            # luck: a cultist/frost hit between blinks must not
+            # turn the next attempt into a lost stunned action.
+            game.player.statuses = [
+                s for s in game.player.statuses if not s.skips_turn
+            ]
             was_visible = set(game.visible)
             assert game.use_blink_scroll(random.Random(attempt)) is True
             position = game.player.position
@@ -269,14 +275,14 @@ def test_blink_keybinding_default_and_remappable():
     assert game.blink_scroll_count() == 0
     assert game.turn_count == 1
 
-    bindings, errors = apply_keybinding_overrides({"blink": "v"})
+    bindings, errors = apply_keybinding_overrides({"blink": "n"})
     assert errors == []
-    assert "V blink" in controls_text(bindings)
+    assert "N blink" in controls_text(bindings)
     game = Game(seed=42, keybindings=bindings)
     game.inventory["blink_scroll"] = 1
     handle_key(pygame.K_b, game)  # old key no longer blinks
     assert game.blink_scroll_count() == 1
-    handle_key(pygame.K_v, game)
+    handle_key(pygame.K_n, game)
     assert game.blink_scroll_count() == 0
 
 

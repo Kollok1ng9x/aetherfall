@@ -148,7 +148,7 @@ def test_help_lines_list_controls_and_core_rules():
     text = "\n".join(game.help_lines())
     for expected in (
         "Move Arrows/WASD",
-        "Target Tab; shoot F; stun bomb G; frost bomb X.",
+        "Target Tab; shoot F; stun bomb G; frost bomb X; smoke bomb V.",
         "Heal Q/H; regeneration E; blink scroll B; descend >.",
         "Inventory I; help F1; palette C; large text T.",
         "Cancel Esc; save F5; load F9; restart R.",
