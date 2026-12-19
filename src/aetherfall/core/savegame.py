@@ -20,6 +20,8 @@ Layout (version 1)::
       "enemies": [ ...fighter... ],
       "items": [ ...item... ],
       "traps": [ ...trap... ],   // additive; older saves load with none
+      // fighter "is_elite"/"elite_drop"/"elite_drop_claimed" and item
+      // "effect" (scrolls) are likewise additive optional fields
       "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
       "explored": [[x, y], ...],
       "log": ["..."],
@@ -42,7 +44,9 @@ from aetherfall.core.traps import Trap
 SAVE_FORMAT = "aetherfall-save"
 SAVE_VERSION = 1
 
-_ITEM_KINDS = ("potion", "weapon", "ammo", "armor", "bomb", "melee_weapon")
+_ITEM_KINDS = (
+    "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon", "scroll",
+)
 
 
 class SaveError(ValueError):
@@ -84,6 +88,9 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         "statuses": [status_to_dict(status) for status in fighter.statuses],
         "aiming": fighter.aiming,
         "is_boss": fighter.is_boss,
+        "is_elite": fighter.is_elite,
+        "elite_drop": fighter.elite_drop,
+        "elite_drop_claimed": fighter.elite_drop_claimed,
         "stun_immunity": fighter.stun_immunity,
         "armor_bonus": fighter.armor_bonus,
         "armor_key": fighter.armor_key,
@@ -108,6 +115,7 @@ def item_to_dict(item: Item) -> dict:
         "grants_status": item.grants_status,
         "defense_bonus": item.defense_bonus,
         "attack_bonus": item.attack_bonus,
+        "effect": item.effect,
         "color": list(item.color),
         "position": list(item.position),
     }
@@ -231,6 +239,14 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
     _require(
         isinstance(armor_name, str), f"Save field '{field}.armor_name' must be text."
     )
+    elite_drop = data.get("elite_drop", "")  # type: ignore[union-attr]
+    _require(isinstance(elite_drop, str), f"Save field '{field}.elite_drop' must be text.")
+    is_boss = _as_bool(data.get("is_boss", False), f"{field}.is_boss")  # type: ignore[union-attr]
+    is_elite = _as_bool(data.get("is_elite", False), f"{field}.is_elite")  # type: ignore[union-attr]
+    _require(
+        not (is_boss and is_elite),
+        f"Save field '{field}' is both boss and elite.",
+    )
     weapon_key = data.get("weapon_key", "")  # type: ignore[union-attr]
     weapon_name = data.get("weapon_name", "")  # type: ignore[union-attr]
     _require(isinstance(weapon_key, str), f"Save field '{field}.weapon_key' must be text.")
@@ -258,7 +274,12 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         ),
         statuses=statuses,
         aiming=_as_bool(data.get("aiming", False), f"{field}.aiming"),  # type: ignore[union-attr]
-        is_boss=_as_bool(data.get("is_boss", False), f"{field}.is_boss"),  # type: ignore[union-attr]
+        is_boss=is_boss,
+        is_elite=is_elite,
+        elite_drop=elite_drop,
+        elite_drop_claimed=_as_bool(
+            data.get("elite_drop_claimed", False), f"{field}.elite_drop_claimed"  # type: ignore[union-attr]
+        ),
         stun_immunity=_as_int(
             data.get("stun_immunity", 0), f"{field}.stun_immunity", minimum=0  # type: ignore[union-attr]
         ),
@@ -285,6 +306,8 @@ def item_from_dict(data: object, field: str) -> Item:
             value is None or (isinstance(value, str) and bool(value)),
             f"Save field '{field}.{optional}' must be text or null.",
         )
+    effect = data.get("effect", "")  # type: ignore[union-attr]
+    _require(isinstance(effect, str), f"Save field '{field}.effect' must be text.")
     return Item(
         key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
@@ -304,6 +327,7 @@ def item_from_dict(data: object, field: str) -> Item:
         attack_bonus=_as_int(
             data.get("attack_bonus", 0), f"{field}.attack_bonus", minimum=0  # type: ignore[union-attr]
         ),
+        effect=effect,
     )
 
 

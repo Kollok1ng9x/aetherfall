@@ -1,0 +1,248 @@
+"""Color palettes: the default look and a colorblind-friendly one.
+
+The palette is a *presentation* choice, but the definitions live in the
+headless core so selection, persistence, and the color tables can be
+unit-tested without a display; ``sprites.py``/``main.py`` only render
+what this module resolves.
+
+Two palettes exist:
+
+* ``default`` — each fighter/item/trap keeps the color from its data
+  file (or the front end's constants), exactly as before 0.9.0.
+* ``colorblind`` — semantic colors are remapped to an Okabe–Ito style
+  set chosen to stay distinguishable under the common forms of color
+  vision deficiency (deuteranopia/protanopia/tritanopia): hero, each
+  enemy type, item kinds, traps, status markers, the boss, the target
+  marker, and minimap markers differ by hue *and* brightness, and the
+  existing silhouettes/glyphs/labels (hero ``H``, trap glyphs, status
+  shapes, ``BOSS``/``TARGET``/elite star) remain as non-color signals.
+
+Selection is reachable without editing code: press **C** on the
+difficulty menu (or in game, remappable as the ``palette`` action), or
+launch with ``--palette colorblind``. The choice persists in
+``~/.aetherfall/settings.json`` (or ``$AETHERFALL_SETTINGS``) as plain
+JSON; a missing/corrupt file simply means the default palette, and a
+failed write never crashes the game (mirroring best-run records).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+PALETTE_DEFAULT = "default"
+PALETTE_COLORBLIND = "colorblind"
+PALETTES = (PALETTE_DEFAULT, PALETTE_COLORBLIND)
+
+SETTINGS_FORMAT = "aetherfall-settings"
+SETTINGS_VERSION = 1
+
+Color = tuple[int, int, int]
+
+# Okabe–Ito inspired hues (brightened for the dark dungeon background).
+_ORANGE: Color = (230, 159, 0)
+_SKY_BLUE: Color = (86, 180, 233)
+_BLUISH_GREEN: Color = (0, 190, 140)
+_YELLOW: Color = (240, 228, 66)
+_BLUE: Color = (0, 130, 200)
+_VERMILLION: Color = (240, 110, 30)
+_REDDISH_PURPLE: Color = (230, 140, 190)
+_WHITE: Color = (245, 245, 245)
+
+# Colorblind remaps, keyed the same way the data files are. Anything not
+# listed (a brand-new enemy/item/trap from a data file) falls back to a
+# kind-based or generic color below, so new content is never invisible.
+_COLORBLIND_HERO: Color = _YELLOW
+_COLORBLIND_ENEMIES: dict[str, Color] = {
+    "cave_bat": _SKY_BLUE,
+    "goblin_skirmisher": _BLUISH_GREEN,
+    "slime": (120, 230, 200),
+    "skeleton_archer": _WHITE,
+    "cultist": _VERMILLION,
+    "ember_imp": _ORANGE,
+    "obsidian_golem": _BLUE,
+    "aether_warden": _REDDISH_PURPLE,
+}
+_COLORBLIND_ENEMY_FALLBACK: Color = _VERMILLION
+_COLORBLIND_ITEMS: dict[str, Color] = {
+    "health_potion": _VERMILLION,
+    "greater_health_potion": _ORANGE,
+    "elixir_of_vigor": _YELLOW,
+    "regeneration_potion": _SKY_BLUE,
+    "blink_scroll": _REDDISH_PURPLE,
+}
+_COLORBLIND_ITEM_KINDS: dict[str, Color] = {
+    "potion": _VERMILLION,
+    "scroll": _REDDISH_PURPLE,
+    "bomb": _WHITE,
+    "ammo": (190, 150, 100),
+    "armor": _BLUE,
+    "melee_weapon": (140, 200, 255),
+    "weapon": _BLUISH_GREEN,
+}
+_COLORBLIND_TRAPS: dict[str, Color] = {
+    "spike_trap": _WHITE,
+    "snare_trap": _ORANGE,
+}
+_COLORBLIND_STATUSES: dict[str, Color] = {
+    "poison": _BLUISH_GREEN,
+    "regeneration": _SKY_BLUE,
+    "stun": _YELLOW,
+}
+
+# Front-end semantic colors that are not tied to a data entry. The
+# default values mirror the constants in main.py/sprites.py; the
+# colorblind values keep the same meaning readable by hue+brightness.
+_SEMANTIC: dict[str, dict[str, Color]] = {
+    PALETTE_DEFAULT: {
+        "hero": (240, 220, 120),
+        "boss": (230, 80, 220),
+        "elite": (255, 210, 60),
+        "target": (255, 240, 140),
+        "aim": (240, 90, 90),
+        "stairs": (255, 255, 255),
+        "floor": (38, 38, 52),
+        "wall": (70, 66, 92),
+        "minimap_hero": (255, 225, 120),
+        "minimap_stairs": (255, 255, 255),
+        "minimap_boss": (255, 90, 240),
+        "minimap_trap": (255, 150, 60),
+        "minimap_trap_spent": (130, 130, 140),
+    },
+    PALETTE_COLORBLIND: {
+        "hero": _COLORBLIND_HERO,
+        "boss": _REDDISH_PURPLE,
+        "elite": _WHITE,
+        "target": _SKY_BLUE,
+        "aim": _VERMILLION,
+        "stairs": _WHITE,
+        "floor": (30, 34, 52),
+        "wall": (86, 96, 140),
+        "minimap_hero": _YELLOW,
+        "minimap_stairs": _WHITE,
+        "minimap_boss": _REDDISH_PURPLE,
+        "minimap_trap": _ORANGE,
+        "minimap_trap_spent": (150, 150, 160),
+    },
+}
+
+
+def normalize_palette(value: object) -> str:
+    """A valid palette name for any input; unknown means ``default``."""
+    return value if value in PALETTES else PALETTE_DEFAULT  # type: ignore[return-value]
+
+
+def palette_label(palette: str) -> str:
+    """Human label for menus/HUD, e.g. ``Colorblind-friendly``."""
+    if normalize_palette(palette) == PALETTE_COLORBLIND:
+        return "Colorblind-friendly"
+    return "Default"
+
+
+def next_palette(palette: str) -> str:
+    """The other palette (the C toggle flips between the two)."""
+    if normalize_palette(palette) == PALETTE_COLORBLIND:
+        return PALETTE_DEFAULT
+    return PALETTE_COLORBLIND
+
+
+def semantic_color(palette: str, name: str) -> Color:
+    """A front-end semantic color (``hero``, ``boss``, ``target``...)."""
+    table = _SEMANTIC[normalize_palette(palette)]
+    return table[name]
+
+
+def fighter_color(
+    palette: str, *, key: str, default_color: Color, is_hero: bool = False
+) -> Color:
+    """Display color for a fighter under ``palette``.
+
+    The default palette keeps the data-file/front-end color untouched;
+    the colorblind palette remaps by enemy key (hero separately), with
+    a vermillion fallback for enemies added purely through data.
+    """
+    if normalize_palette(palette) != PALETTE_COLORBLIND:
+        return default_color
+    if is_hero:
+        return _COLORBLIND_HERO
+    return _COLORBLIND_ENEMIES.get(key, _COLORBLIND_ENEMY_FALLBACK)
+
+
+def item_color(
+    palette: str, *, key: str, kind: str, default_color: Color
+) -> Color:
+    """Display color for a floor item under ``palette`` (by key, then kind)."""
+    if normalize_palette(palette) != PALETTE_COLORBLIND:
+        return default_color
+    if key in _COLORBLIND_ITEMS:
+        return _COLORBLIND_ITEMS[key]
+    return _COLORBLIND_ITEM_KINDS.get(kind, _WHITE)
+
+
+def trap_color(palette: str, *, key: str, default_color: Color) -> Color:
+    """Display color for a revealed trap under ``palette``."""
+    if normalize_palette(palette) != PALETTE_COLORBLIND:
+        return default_color
+    return _COLORBLIND_TRAPS.get(key, _ORANGE)
+
+
+def status_color(palette: str, status_key: str, default_color: Color) -> Color:
+    """Display color for a status marker under ``palette``."""
+    if normalize_palette(palette) != PALETTE_COLORBLIND:
+        return default_color
+    return _COLORBLIND_STATUSES.get(status_key, default_color)
+
+
+def default_settings_path() -> Path:
+    """Where the palette preference lives, overridable for tests."""
+    override = os.environ.get("AETHERFALL_SETTINGS")
+    if override:
+        return Path(override)
+    return Path.home() / ".aetherfall" / "settings.json"
+
+
+def load_palette_preference(path: Path | None = None) -> str:
+    """Saved palette, or ``default`` for missing/corrupt settings.
+
+    Never raises: a bad settings file can never block a run. A bare
+    ``{"palette": "colorblind"}`` mapping is accepted alongside the
+    versioned wrapper this module writes.
+    """
+    target = path if path is not None else default_settings_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return PALETTE_DEFAULT
+    if not isinstance(data, dict):
+        return PALETTE_DEFAULT
+    return normalize_palette(data.get("palette"))
+
+
+def save_palette_preference(palette: str, path: Path | None = None) -> bool:
+    """Persist ``palette`` atomically; False if the write failed.
+
+    Other keys already in the settings file are preserved, so future
+    settings can share the file. Never raises for an unwritable target.
+    """
+    target = path if path is not None else default_settings_path()
+    data: dict = {}
+    try:
+        existing = json.loads(target.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            data = existing
+    except (OSError, ValueError):
+        data = {}
+    data["format"] = SETTINGS_FORMAT
+    data["version"] = SETTINGS_VERSION
+    data["palette"] = normalize_palette(palette)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(target.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(data, indent=2) + "\n", encoding="utf-8"
+        )
+        temporary.replace(target)
+    except OSError:
+        return False
+    return True

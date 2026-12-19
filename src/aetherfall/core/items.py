@@ -22,6 +22,10 @@ Item kinds:
   ranged-weapon lookup can never mistake a sword for a bow.
 * ``bomb`` — throwable; ``range`` is its throw range and
   ``status_on_hit`` names the status it inflicts (stun bombs).
+* ``scroll`` — readable consumable; ``effect`` names what reading it
+  does (``blink`` teleports the hero — destination rules live in
+  ``core/blink.py`` and the game layer applies them, since they need
+  the map). Scrolls are carried and counted like potions/bombs.
 """
 
 from __future__ import annotations
@@ -50,6 +54,8 @@ class Item:
     grants_status: str | None = None
     defense_bonus: int = 0
     attack_bonus: int = 0
+    # Scroll effect key ("blink"); empty for every other kind.
+    effect: str = ""
 
 
 def item_from_template(key: str, template: dict, position: tuple[int, int]) -> Item:
@@ -69,6 +75,7 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         grants_status=template.get("grants_status"),
         defense_bonus=template.get("defense_bonus", 0),
         attack_bonus=template.get("attack_bonus", 0),
+        effect=template.get("effect", ""),
     )
 
 

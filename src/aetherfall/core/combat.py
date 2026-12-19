@@ -35,6 +35,14 @@ class Fighter:
     # Bosses guard the stairs on every fifth level; identity is saved so
     # stair blocking and the one-time reward survive save/load.
     is_boss: bool = False
+    # Elite variant (see core/elites.py): scaled stats, prefixed name,
+    # star marker, and a guaranteed drop. ``elite_drop`` names the item
+    # key dropped on death; ``elite_drop_claimed`` makes the drop
+    # exactly-once across save/load. A fighter is never both boss and
+    # elite.
+    is_elite: bool = False
+    elite_drop: str = ""
+    elite_drop_claimed: bool = False
     # Turns of stun immunity left after recovering from stun; prevents
     # repeated stuns from locking a fighter out of the game.
     stun_immunity: int = 0
