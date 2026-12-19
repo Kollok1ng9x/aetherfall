@@ -145,6 +145,24 @@ def test_traps_have_required_fields():
     assert traps["snare_trap"]["status_on_hit"] == "stun"
 
 
+def test_shrines_have_required_fields():
+    shrines = load("shrines.json")
+    assert "healing_shrine" in shrines
+    for key, shrine in shrines.items():
+        assert shrine["name"], key
+        assert 0 < shrine["heal_fraction"] <= 1, key
+        assert shrine["min_level"] >= 1, key
+        assert 0 <= shrine["chance"] <= 1, key
+        assert len(shrine["glyph"]) == 1, key
+        assert len(shrine["color"]) == 3, key
+        assert all(0 <= channel <= 255 for channel in shrine["color"]), key
+    healing = shrines["healing_shrine"]
+    assert healing["heal_fraction"] == 0.4
+    assert healing["min_level"] == 2
+    assert healing["chance"] == 0.5
+    assert healing["glyph"] == "&"
+
+
 def test_melee_weapons_improve_by_tier():
     items = load("items.json")
     assert items["dagger"]["attack_bonus"] == 1
