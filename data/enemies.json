@@ -129,5 +129,19 @@
       90,
       180
     ]
+  },
+  "venom_viper": {
+    "name": "Venom Viper",
+    "hp": 11,
+    "attack": 5,
+    "defense": 0,
+    "speed": 14,
+    "tier": 2,
+    "color": [
+      170,
+      230,
+      60
+    ],
+    "status_on_hit": "poison"
   }
 }

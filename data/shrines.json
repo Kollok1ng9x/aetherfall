@@ -11,5 +11,19 @@
       170
     ],
     "description": "Step onto it while hurt to restore 40% of max HP once; at full HP it stays ready, and a spent shrine is ordinary floor."
+  },
+  "ward_shrine": {
+    "name": "Ward Shrine",
+    "effect": "ward",
+    "ward_turns": 3,
+    "min_level": 2,
+    "chance": 0.35,
+    "glyph": "§",
+    "color": [
+      150,
+      140,
+      255
+    ],
+    "description": "Step onto it to clear poison, stun, and frozen and steady yourself against stun/freeze for 3 turns, once; with nothing to clear while already steadied it stays ready, and a spent shrine is ordinary floor."
   }
 }
