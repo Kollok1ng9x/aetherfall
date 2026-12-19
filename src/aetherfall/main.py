@@ -763,9 +763,10 @@ class Game:
         Reachable from the difficulty menu (fixed **F3**) and in
         game (the remappable ``reduced_motion`` action, default
         F3), or at launch with ``--reduced-motion``. Reduced motion
-        stills the idle bob, lunges/recoil, and rising damage
-        numbers/death ghosts; the shapes renderer is always static.
-        Animation never delays input either way.
+        stills tile slides, the idle bob, lunges/recoil, the
+        hero-damage board shake, and rising damage numbers/death
+        ghosts (numbers still appear statically and fade, and the
+        hit flash remains). Animation never delays input either way.
         """
         self.reduced_motion = not self.reduced_motion
         message = (
@@ -3510,12 +3511,15 @@ def draw(
     ghosts (``game.reduced_motion``, F3, stills it), plus (0.16.0)
     deterministic torch flicker with a warm tint near the hero,
     decorative wall torches with local light pools, and particle
-    bursts on death/shrine use/descending. ``now_ms`` is
+    bursts on death/shrine use/descending, plus (0.19.0) smooth
+    tile slides for hero/enemies, a brief board-only shake on hero
+    damage, and capped floating combat numbers. ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
     Lighting/animation are rendering-only: explored memory is never
     brightened, and telegraphs/markers/labels draw above the
-    lighting. The shapes fallback stays flat and static.
+    lighting. The shapes fallback keeps flat tiles and no lighting,
+    but shares the slide/lunge/flash/floating numbers.
     """
     mode = resolve_renderer(renderer)
     palette = normalize_palette(palette if palette is not None else game.palette)
@@ -3538,6 +3542,17 @@ def draw(
         ],
     )
     screen.fill(COLOR_BACKGROUND)
+    # Hero-damage shake shifts the board only: draw it to a scratch
+    # surface and blit it offset, so the HUD/log/minimap (drawn
+    # after, on ``screen``) never move or get obscured. No shake
+    # (the common case) draws straight to the screen as before.
+    shake = game.visual_effects.screen_shake(
+        now_ms, reduced_motion=game.reduced_motion
+    )
+    board = screen
+    if shake != (0, 0):
+        board = pygame.Surface(screen.get_size())
+        board.fill(COLOR_BACKGROUND)
     hero_x, hero_y = game.player.position
     # Decorative wall torches (own seed stream, decoration only):
     # never on a door tile, drawn only once explored, and their
@@ -3580,7 +3595,7 @@ def draw(
                                 warmth, torch_warmth(pool_distance, 3.5)
                             )
             draw_tile(
-                screen,
+                board,
                 x,
                 y,
                 tile_value,
@@ -3605,7 +3620,7 @@ def draw(
         # Vignette over tiles, under everything that must stay
         # readable (entities, telegraphs, markers, HUD).
         draw_vignette(
-            screen, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE, mode=mode,
+            board, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE, mode=mode,
             center=(
                 hero_x * TILE_SIZE + TILE_SIZE // 2,
                 hero_y * TILE_SIZE + TILE_SIZE // 2,
@@ -3615,14 +3630,14 @@ def draw(
     for torch_position in wall_torches:
         if torch_position in game.explored:
             draw_wall_torch(
-                screen, torch_position, font, tile=TILE_SIZE, mode=mode,
+                board, torch_position, font, tile=TILE_SIZE, mode=mode,
                 dimmed=torch_position not in game.visible,
                 palette=palette, now_ms=now_ms,
                 reduced_motion=game.reduced_motion,
             )
     if game.stairs in game.explored:
         draw_stairs(
-            screen,
+            board,
             game.stairs,
             font,
             tile=TILE_SIZE,
@@ -3635,7 +3650,7 @@ def draw(
         # memory (dimmed) once explored, like the stairs.
         if trap.revealed and trap.position in game.explored:
             draw_trap(
-                screen,
+                board,
                 trap,
                 font,
                 tile=TILE_SIZE,
@@ -3646,7 +3661,7 @@ def draw(
     for door in game.doors:
         if door.position in game.explored:
             draw_door(
-                screen, door, font, tile=TILE_SIZE, mode=mode,
+                board, door, font, tile=TILE_SIZE, mode=mode,
                 dimmed=door.position not in game.visible, palette=palette,
             )
     # Depth-sorted entities: shrines, items, enemies, and the hero
@@ -3655,14 +3670,20 @@ def draw(
     # that replaces a flat painter order. Explored shrines stay
     # drawn from memory (dimmed); items/enemies only when visible.
     def fighter_draw(fighter, is_hero):
-        offset, flash = (0, 0), 0.0
-        if sprites_mode:
-            offset, flash = game.visual_effects.fighter_offset(
-                fighter, now_ms, reduced_motion=game.reduced_motion
-            )
+        # Same slide/bob/lunge/flash in both renderers (0.19.0);
+        # reduced motion zeroes the offsets inside fighter_offset.
+        offset, flash = game.visual_effects.fighter_offset(
+            fighter, now_ms, tile_size=TILE_SIZE,
+            reduced_motion=game.reduced_motion,
+        )
+        shadow_offset = game.visual_effects.slide_offset(
+            fighter, now_ms, tile_size=TILE_SIZE,
+            reduced_motion=game.reduced_motion,
+        )
         return lambda: draw_fighter(
-            screen, fighter, font, tile=TILE_SIZE, mode=mode,
+            board, fighter, font, tile=TILE_SIZE, mode=mode,
             is_hero=is_hero, palette=palette, offset=offset, flash=flash,
+            shadow_offset=shadow_offset,
         )
 
     entities = []
@@ -3671,7 +3692,7 @@ def draw(
             entities.append((
                 shrine.position[1], shrine.position[0], 0,
                 lambda shrine=shrine: draw_shrine(
-                    screen, shrine, font, tile=TILE_SIZE, mode=mode,
+                    board, shrine, font, tile=TILE_SIZE, mode=mode,
                     dimmed=shrine.position not in game.visible,
                     palette=palette,
                 ),
@@ -3681,7 +3702,7 @@ def draw(
             entities.append((
                 item.position[1], item.position[0], 1,
                 lambda item=item: draw_item(
-                    screen, item, font, tile=TILE_SIZE, mode=mode,
+                    board, item, font, tile=TILE_SIZE, mode=mode,
                     palette=palette,
                 ),
             ))
@@ -3705,7 +3726,7 @@ def draw(
     # telegraph, status marker, or floating number.
     if sprites_mode:
         draw_particles(
-            screen,
+            board,
             game.visual_effects.particles(
                 now_ms, reduced_motion=game.reduced_motion
             ),
@@ -3717,14 +3738,17 @@ def draw(
         now_ms, reduced_motion=game.reduced_motion
     ):
         draw_death_ghost(
-            screen, position, name, font, tile=TILE_SIZE, mode=mode,
+            board, position, name, font, tile=TILE_SIZE, mode=mode,
             rise=rise, alpha=alpha, palette=palette,
         )
+    floater_font = (
+        pygame.font.SysFont(None, 24, bold=True) if game.large_text else font
+    )
     for position, text, heal, rise, alpha in game.visual_effects.floaters(
         now_ms, reduced_motion=game.reduced_motion
     ):
         draw_floater(
-            screen, position, text, font, tile=TILE_SIZE, mode=mode,
+            board, position, text, floater_font, tile=TILE_SIZE, mode=mode,
             heal=heal, rise=rise, alpha=alpha, palette=palette,
         )
     # Telegraph aiming archers with a line to the hero plus a "!" marker,
@@ -3741,9 +3765,9 @@ def draw(
                 game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
             )
             aim_color = semantic_color(palette, "aim")
-            pygame.draw.line(screen, aim_color, start, end, 2)
+            pygame.draw.line(board, aim_color, start, end, 2)
             marker = font.render("!", True, aim_color)
-            screen.blit(marker, (start[0] - 3, start[1] - TILE_SIZE))
+            board.blit(marker, (start[0] - 3, start[1] - TILE_SIZE))
     target = game.selected_target
     if (
         game.targeting_mode
@@ -3756,21 +3780,21 @@ def draw(
             target.position[1] * TILE_SIZE + TILE_SIZE // 2,
         )
         # Crosshair plus text label: selection is never color alone.
-        pygame.draw.circle(screen, color_target, center, TILE_SIZE // 2, 2)
+        pygame.draw.circle(board, color_target, center, TILE_SIZE // 2, 2)
         pygame.draw.line(
-            screen, color_target, (center[0] - 14, center[1]), (center[0] - 6, center[1]), 2
+            board, color_target, (center[0] - 14, center[1]), (center[0] - 6, center[1]), 2
         )
         pygame.draw.line(
-            screen, color_target, (center[0] + 6, center[1]), (center[0] + 14, center[1]), 2
+            board, color_target, (center[0] + 6, center[1]), (center[0] + 14, center[1]), 2
         )
         pygame.draw.line(
-            screen, color_target, (center[0], center[1] - 14), (center[0], center[1] - 6), 2
+            board, color_target, (center[0], center[1] - 14), (center[0], center[1] - 6), 2
         )
         pygame.draw.line(
-            screen, color_target, (center[0], center[1] + 6), (center[0], center[1] + 14), 2
+            board, color_target, (center[0], center[1] + 6), (center[0], center[1] + 14), 2
         )
         label = font.render("TARGET", True, color_target)
-        screen.blit(
+        board.blit(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
         )
@@ -3787,9 +3811,9 @@ def draw(
             inspected.position[0] * TILE_SIZE + TILE_SIZE // 2,
             inspected.position[1] * TILE_SIZE + TILE_SIZE // 2,
         )
-        pygame.draw.circle(screen, color_target, center, TILE_SIZE // 2, 2)
+        pygame.draw.circle(board, color_target, center, TILE_SIZE // 2, 2)
         label = font.render("INSPECT", True, color_target)
-        screen.blit(
+        board.blit(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
         )
@@ -3799,9 +3823,9 @@ def draw(
             boss.position[0] * TILE_SIZE + TILE_SIZE // 2,
             boss.position[1] * TILE_SIZE + TILE_SIZE // 2,
         )
-        pygame.draw.circle(screen, color_boss, center, TILE_SIZE // 2, 3)
+        pygame.draw.circle(board, color_boss, center, TILE_SIZE // 2, 3)
         label = font.render("BOSS", True, color_boss)
-        screen.blit(
+        board.blit(
             label,
             (center[0] - label.get_width() // 2, max(0, center[1] - 34)),
         )
@@ -3815,9 +3839,18 @@ def draw(
         )
         for dx, dy in ((-10, -8), (0, -12), (10, -8), (-11, 4), (11, 4)):
             pygame.draw.circle(
-                screen, (170, 175, 185),
+                board, (170, 175, 185),
                 (center[0] + dx, center[1] + dy), 5, 2,
             )
+
+    if board is not screen:
+        # Shifted board region only; the HUD rect drawn next covers
+        # any spill into the HUD strip.
+        screen.blit(
+            board,
+            shake,
+            area=(0, 0, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
+        )
 
     hud_top = GRID_HEIGHT * TILE_SIZE
     # Large text: bigger bold font on a black panel (high contrast),

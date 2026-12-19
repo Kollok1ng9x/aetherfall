@@ -29,8 +29,11 @@ cast a soft drop shadow offset down-right from one upper-left
 light. Torch lighting dims visible tiles toward the view edge
 under a vignette (markers are drawn above it in ``main.draw``),
 and fighters bob/lunge/flash with floating damage numbers and a
-death ghost — all rendering-only, all off in the shapes fallback,
-which stays flat and static. Depth biomes (0.18.0, core/biomes.py)
+death ghost — all rendering-only. Since 0.19.0 fighters also slide
+between tiles and hero damage shakes the board (math in
+core/motion.py); the shapes fallback keeps flat tiles and no
+lighting/biome tint, but gets the same slide/lunge/flash/floating
+numbers so combat reads identically. Depth biomes (0.18.0, core/biomes.py)
 tint floor/wall tiles per two-floor band in the sprites renderer
 only; the biome is named in the log/help, never color alone, and
 fighter/item/marker colors are never tinted. Compare before/after by toggling
@@ -125,16 +128,20 @@ def draw_shadow(
     tile: int,
     mode: str,
     scale: float = 1.0,
+    offset: tuple[int, int] = (0, 0),
 ) -> None:
     """Soft drop shadow under a fighter/item/shrine (sprites only).
 
     Offset down-right, matching the upper-left light that shades
-    the wall faces. The shadow stays on the ground tile while the
-    sprite bobs/lunges above it, which is what sells the height.
+    the wall faces. The shadow stays on the ground while the
+    sprite bobs/lunges above it, which is what sells the height;
+    ``offset`` carries the tile-slide so the shadow travels with a
+    sliding fighter instead of detaching from it.
     """
     if mode != RENDERER_SPRITES:
         return
-    center = _center(position, tile)
+    base = _center(position, tile)
+    center = (base[0] + offset[0], base[1] + offset[1])
     width = max(6, round(tile * 0.72 * scale))
     height = max(3, round(tile * 0.26 * scale))
     shadow = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -225,12 +232,17 @@ def draw_floater(
     alpha: int = 255,
     palette: str = PALETTE_DEFAULT,
 ) -> None:
-    """Floating damage/heal number above a fighter (sprites only).
+    """Floating damage/heal number above a fighter (both renderers).
 
     The sign carries the meaning (``-4`` / ``+6``), never color
-    alone; heal uses the regeneration color, damage the aim color.
+    alone; heal uses the regeneration color, damage the aim color,
+    in either palette. A dark outline keeps the small text readable
+    over lit floors, walls, and sprites at 24px tiles; the caller
+    passes a larger font in large-text mode. Drawn below the
+    telegraph/marker layer by the caller, short-lived and capped
+    (core/motion.MAX_FLOATERS), so it never hides a threat.
     """
-    if mode != RENDERER_SPRITES or alpha <= 0:
+    if alpha <= 0:
         return
     center = _center(position, tile)
     color = (
@@ -239,11 +251,14 @@ def draw_floater(
         else semantic_color(palette, "aim")
     )
     label = font.render(text, True, color)
+    outline = font.render(text, True, COLOR_OUTLINE)
     label.set_alpha(alpha)
-    screen.blit(
-        label,
-        (center[0] - label.get_width() // 2, center[1] - tile - rise),
-    )
+    outline.set_alpha(alpha)
+    left = center[0] - label.get_width() // 2
+    top = center[1] - tile - rise
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        screen.blit(outline, (left + dx, top + dy))
+    screen.blit(label, (left, top))
 
 
 def draw_particles(
@@ -254,7 +269,7 @@ def draw_particles(
     mode: str,
     palette: str = PALETTE_DEFAULT,
 ) -> None:
-    """Particle bursts (sprites only; shapes stays static).
+    """Particle bursts (sprites only; shapes has no particles).
 
     ``particles`` comes from ``VisualEffects.particles``: small
     fading sparks on death (aim color), shrine use (shrine color),
@@ -1343,10 +1358,11 @@ def draw_fighter(
     palette: str = PALETTE_DEFAULT,
     offset: tuple[int, int] = (0, 0),
     flash: float = 0.0,
+    shadow_offset: tuple[int, int] = (0, 0),
 ) -> None:
     draw_shadow(
         screen, fighter.position, tile=tile, mode=mode,
-        scale=1.15 if fighter.is_boss else 1.0,
+        scale=1.15 if fighter.is_boss else 1.0, offset=shadow_offset,
     )
     base_center = _center(fighter.position, tile)
     center = (base_center[0] + offset[0], base_center[1] + offset[1])
@@ -1381,13 +1397,24 @@ def draw_fighter(
             (center[0] - glyph.get_width() // 2,
              center[1] - glyph.get_height() // 2),
         )
-    if flash > 0 and mode == RENDERER_SPRITES:
-        # Hit flash: a brief translucent wash over the sprite; the
-        # floating number and log carry the actual damage value.
+    if flash > 0:
+        # Hit flash in both renderers and both palettes: a bright
+        # wash plus a pale ring with a dark edge, so the cue is a
+        # shape change, never color alone — and the floating number
+        # and log carry the actual damage value.
+        strength = max(0.0, min(1.0, flash))
         wash = pygame.Surface((tile, tile), pygame.SRCALPHA)
         pygame.draw.circle(
-            wash, (255, 240, 220, round(170 * max(0.0, min(1.0, flash)))),
+            wash, (255, 240, 220, round(170 * strength)),
             (tile // 2, tile // 2), tile // 2 - 1,
+        )
+        pygame.draw.circle(
+            wash, (*COLOR_OUTLINE, round(220 * strength)),
+            (tile // 2, tile // 2), tile // 2 - 1, 3,
+        )
+        pygame.draw.circle(
+            wash, (255, 252, 240, round(255 * strength)),
+            (tile // 2, tile // 2), tile // 2 - 2, 2,
         )
         screen.blit(wash, (center[0] - tile // 2, center[1] - tile // 2))
     if fighter.is_elite:
