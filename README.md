@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.14.0). Descend floor by floor, fight what
+> Status: early development (v0.15.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -95,6 +95,26 @@ engine code.
   the choice persists in `~/.aetherfall/settings.json` alongside the
   palette, large-text, and mute settings (each preserves the
   others; a corrupt settings file means windowed)
+- **Pseudo-3D depth, torch lighting, and animation:** the sprites
+  renderer extrudes walls inside their tile (lit top face, brick
+  front face above known floor, shaded side), bevels floors, and
+  casts soft drop shadows under fighters, items, and shrines, with
+  entities depth-sorted back-to-front — rooms read as raised
+  blocks under one upper-left light, at the same 24px tile size.
+  A radial torch falloff brightens tiles near the hero and dims
+  toward the field-of-view edge under a subtle vignette (explored
+  memory is never brightened; telegraphs and markers draw above
+  the lighting); press **F2** (remappable `lighting` action) or
+  launch with `--no-lighting` to turn it off. Fighters bob gently,
+  lunge/recoil with a hit flash and floating damage/heal numbers,
+  and leave a brief fading ghost on death; press **F3**
+  (remappable `reduced_motion` action) or launch with
+  `--reduced-motion` to still the animation. Both choices persist
+  in `~/.aetherfall/settings.json`, both are free actions named on
+  the menu, and everything is rendering-only — rules, field of
+  view, saves, and seed determinism are unchanged, and the shapes
+  fallback (`AETHERFALL_RENDERER=shapes`) stays flat and static
+  for before/after comparison
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -130,7 +150,7 @@ engine code.
 - Run summary on death: difficulty, depth reached, turns survived,
   enemies defeated, and the run seed (share it to reproduce the run),
   shown in the log and HUD, plus one copy-friendly line —
-  `Aetherfall 0.14.0 | Normal | seed 1234 | depth 4 | 9 kills |
+  `Aetherfall 0.15.0 | Normal | seed 1234 | depth 4 | 9 kills |
   37 turns | fallen` — as the last log line, the HUD effects line,
   and the middle of a centered death banner, matching the
   past-runs history entry field for field
@@ -274,6 +294,8 @@ aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 aetherfall --large-text          # large-text high-contrast HUD (saved)
 aetherfall --mute                # silence sound effects (saved)
 aetherfall --fullscreen          # fullscreen, scaled (saved; F11 toggles)
+aetherfall --no-lighting         # torch lighting off (saved; F2 toggles)
+aetherfall --reduced-motion      # still sprite animation (saved; F3 toggles)
 ```
 
 ## Controls
@@ -294,6 +316,8 @@ aetherfall --fullscreen          # fullscreen, scaled (saved; F11 toggles)
 | T | Toggle large-text high-contrast HUD (free) |
 | M | Toggle sound on/off (free) |
 | F11 | Toggle fullscreen/windowed (free, fixed key, works everywhere) |
+| F2 | Toggle torch lighting/vignette (free) |
+| F3 | Toggle reduced motion (free) |
 | I | Inventory overlay: items, equipment, statuses (free) |
 | L | Inspect a visible enemy; press again to cycle (free, Esc closes) |
 | P | Records overlay: best runs and past-runs history (free) |
@@ -309,6 +333,8 @@ aetherfall --fullscreen          # fullscreen, scaled (saved; F11 toggles)
 | T (at run start) | Toggle large text |
 | M (at run start) | Toggle sound on/off |
 | F11 (at run start) | Toggle fullscreen/windowed |
+| F2 (at run start) | Toggle torch lighting |
+| F3 (at run start) | Toggle reduced motion |
 | I (at run start) | Inventory overlay (free) |
 | L (at run start) | Inspect overlay (free) |
 | P (at run start) | Records overlay (free) |
@@ -318,13 +344,14 @@ aetherfall --fullscreen          # fullscreen, scaled (saved; F11 toggles)
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
 (actions: `move_up/down/left/right`, `target`, `shoot`, `stun`,
 `frost`, `smoke`, `heal`, `regen`, `blink`, `palette`, `large_text`,
-`mute`,
+`mute`, `lighting`, `reduced_motion`,
 `inventory`, `help`, `inspect`, `records`, `wait`,
 `descend`, `cancel`, `save`, `load`, `restart`; values are key names
 like `"j"`, `"tab"`, `"space"`, `"f5"`, or a list of them). The
 difficulty menu keys (1/2/3, Enter/Esc for Normal, S for seed entry,
 D for the daily seed, C for palette, T for large text, M for sound,
-F11 for fullscreen, I for inventory,
+F2 for lighting, F3 for reduced motion, F11 for fullscreen,
+I for inventory,
 L for inspect, P for past runs, F1 for help) are
 fixed so a remap can never lock run start. While an overlay is open,
 other keys wait until it is closed (Esc or the same key; the inspect
@@ -366,7 +393,8 @@ src/aetherfall/core/       Headless simulation (no pygame imports allowed)
   records.py               Best-run records + past-runs history (JSON)
   seeds.py                 Run-seed parsing, validation, and the daily seed
   traps.py                 Trap placement and reveal rules
-  palette.py               Palettes + saved settings (palette, large text, mute, fullscreen)
+  palette.py               Palettes + saved settings (palette, large text, mute, fullscreen, lighting, motion)
+  visuals.py               Pseudo-3D shading, torch falloff, animation effects (pure)
   doors.py                 Locked-door loot alcove placement rules
   blink.py                 Blink scroll destination rules
   smoke.py                 Smoke bomb aim-suppression rules
@@ -419,6 +447,9 @@ ruff check src tests tools
 - [x] Daily-run seed: D on the menu / `--daily`, YYYYMMDD (0.14.0)
 - [x] Smoke bomb: clears aim, suppresses ranged aim 3 turns (0.14.0)
 - [x] Fullscreen toggle: F11, saved, scaled layout (0.14.0)
+- [x] Pseudo-3D depth: extruded walls, beveled floors, drop shadows (0.15.0)
+- [x] Torch lighting + vignette, F2 toggle, saved (0.15.0)
+- [x] Sprite animation: bob/lunge/flash/floaters/death ghost, F3 reduced motion (0.15.0)
 
 ## Contributing
 

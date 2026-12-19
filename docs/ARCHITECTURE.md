@@ -185,7 +185,7 @@ Data tests validate these files, including that status references exist.
 
 ## Rendering (`sprites.py`)
 
-`main.draw(..., renderer=None, palette=None)` resolves the mode via
+`main.draw(..., renderer=None, palette=None, now_ms=0)` resolves the mode via
 `AETHERFALL_RENDERER` (`sprites` default, `shapes` for the original
 colored circles/rectangles with letter glyphs) and the palette from
 the game unless overridden. Sprite drawing is
@@ -198,10 +198,31 @@ drawn in both modes; explored-but-unseen tiles and remembered
 stairs/doors/shrines are dimmed in both modes. Headless tests render
 both modes with dummy SDL drivers and compare pixel signatures.
 
+Pseudo-3D depth (0.15.0, math in pure `core/visuals.py`): sprites
+walls extrude inside the tile (lit top face; brick front + shaded
+side only above a known/explored floor tile, so unseen layout is
+never revealed and buried walls stay one top surface), floors are
+beveled, fighters/items/shrines cast drop shadows, and entities
+draw depth-sorted by (row, column, layer). Torch lighting scales
+visible tile colors by `torch_brightness(distance)` (1.25 → 0.68,
+monotonic, floored) under a radial vignette drawn over tiles but
+under entities/telegraphs/markers/HUD; `lit_color` refuses to
+brighten explored memory. Animation is a frame observer
+(`VisualEffects.observe`): HP drops become attacker lunge + victim
+recoil + flash + floating `-N`, heals `+N`, deaths a fading ghost;
+unseen changes are silent, baselines reset per floor, and nothing
+is saved or read by rules. `now_ms` is injectable so frames render
+deterministically in tests; the loop passes `pygame.time.get_ticks()`.
+Lighting (F2 / `lighting` action / `--no-lighting`, default on) and
+reduced motion (F3 / `reduced_motion` / `--reduced-motion`,
+default off) persist in the settings file like the other
+preferences; shapes mode ignores both and stays flat/static.
+
 ## Controls (`keybindings.py`)
 
 Every action (move ×4, target, shoot, stun, frost, smoke, heal,
-regen, blink, palette, large_text, mute, inventory, help, inspect,
+regen, blink, palette, large_text, mute, lighting, reduced_motion,
+inventory, help, inspect,
 records, wait, descend, cancel, save, load, restart) has a
 defaults-table entry;
 `main.handle_key` dispatches through the active bindings, and HUD/log
@@ -215,7 +236,8 @@ the current table are reported and ignored with defaults kept, so
 the result is always complete and duplicate-free. Note the ordering
 consequence: to reuse a key, free it with an earlier action's
 override first. The difficulty menu keys (1/2/3, Enter/Esc, S for
-seed entry, C for palette, T for large text, M for sound, I for
+seed entry, C for palette, T for large text, M for sound, F2 for
+lighting, F3 for reduced motion, I for
 inventory, L for inspect, P for past runs, F1 for help) are fixed
 and take precedence while the menu is open.
 Defaults avoid stealing classic keys: help is F1 because H is

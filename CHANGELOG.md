@@ -6,6 +6,57 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-19
+
+### Added
+
+- Pseudo-3D depth phase 1 (#37): in the sprites renderer, walls
+  are extruded inside their 24px tile — a lit top face, a brick
+  front face with a shaded right side where a known floor tile
+  lies below, and a plain top surface where a wall is buried in
+  wall mass (so thick walls do not stripe and unseen layout is
+  never revealed) — floors are beveled with a faint deterministic
+  checker, and fighters, items, and shrines cast soft drop
+  shadows offset down-right from one upper-left light. Entities
+  (shrines, items, enemies, hero) draw depth-sorted back-to-front.
+  Explored memory tiles keep the same extrusion, dimmed. The
+  shapes fallback stays flat; compare before/after with
+  `AETHERFALL_RENDERER=shapes`.
+- Torch lighting phase 2 (#38): a radial falloff centred on the
+  hero (pure `core/visuals.torch_brightness`: 1.25 beside the
+  hero easing to 0.68 at the view edge, never darker) plus a
+  subtle radial vignette, drawn over tiles but under entities,
+  telegraphs, status/target/boss markers, and the HUD, so every
+  marker stays at full strength. Explored-but-unseen tiles are
+  never brightened. Press **F2** on the menu or in game
+  (remappable `lighting` action) or launch with `--lighting` /
+  `--no-lighting`; the choice persists in
+  `~/.aetherfall/settings.json` (on by default, including for
+  pre-0.15.0 settings files) alongside the other preferences.
+- Sprite animation phase 3 (#39): a gentle 1px idle bob (out of
+  phase per fighter), an attacker lunge and victim recoil with a
+  hit flash and floating `-N` / `+N` damage/heal numbers, and a
+  brief fading, rising ghost where a fighter falls — observed
+  frame-to-frame by the pure, headless `core/visuals.VisualEffects`
+  tracker. Animation never delays or blocks input, never hides
+  telegraphs/status markers, and unseen HP changes/deaths stay
+  silent. Press **F3** on the menu or in game (remappable
+  `reduced_motion` action) or launch with `--reduced-motion` /
+  `--no-reduced-motion` to still bobbing, lunges, and rising
+  text/ghosts; the choice persists like lighting (off by
+  default). The shapes fallback stays static.
+
+### Changed
+
+- Rendering only: gameplay, field of view, explored memory,
+  minimap, HUD layout, balance, and seed generation are unchanged
+  from 0.14.0, and the save format is untouched (lighting and
+  reduced motion are front-end preferences, not run state), so
+  0.14.0 saves load exactly as before. Note: **F2**/**F3** were
+  previously unbound, so a keybindings file that remapped another
+  action onto F2 or F3 now reports a duplicate and keeps that
+  action's default, like any duplicate.
+
 ## [0.14.0] - 2026-12-19
 
 ### Added

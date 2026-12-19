@@ -27,7 +27,8 @@ pip install -e ".[dev]"
   and smoke bombs, blink scrolls, and brass keys), status effects
   (including stun and frozen), traps, locked doors, elite enemies,
   healing and ward shrines, the colorblind-friendly palette, large
-  text, mute, fullscreen, inventory/help/inspect/records overlays,
+  text, mute, fullscreen, pseudo-3D depth/torch lighting/animation
+  (F2/F3), inventory/help/inspect/records overlays,
   targeting, boss floors, sprite tiles, remappable controls,
   difficulty scaling, best-run records and past-runs history, seeded
   and daily run entry, the minimap,
@@ -51,7 +52,10 @@ pip install -e ".[dev]"
 - A new enemy also wants a sprite in `src/aetherfall/sprites.py`
   and a distinct colorblind color in `src/aetherfall/core/palette.py`
   (the frost wraith in 0.11.0 is the worked example).
-- Pick up an issue labeled `good first issue`.
+- Pick up an issue labeled `good first issue`. Comment to claim
+  one and it is reserved for you for 7 days — automated
+  development cycles will not implement, close, or duplicate a
+  claimed issue during the reservation.
 - Improve the README, this guide, or `docs/ARCHITECTURE.md`.
 
 ## Reporting bugs
