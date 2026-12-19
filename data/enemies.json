@@ -85,6 +85,22 @@
     "status_on_hit": "poison",
     "boss": true
   },
+  "ember_imp": {
+    "name": "Ember Imp",
+    "hp": 11,
+    "attack": 5,
+    "defense": 0,
+    "speed": 11,
+    "tier": 2,
+    "color": [
+      255,
+      120,
+      60
+    ],
+    "ranged_range": 5,
+    "ranged_attack": 5,
+    "status_on_hit": "poison"
+  },
   "obsidian_golem": {
     "name": "Obsidian Golem",
     "hp": 30,

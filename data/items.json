@@ -105,5 +105,35 @@
       225,
       240
     ]
+  },
+  "dagger": {
+    "name": "Dagger",
+    "kind": "melee_weapon",
+    "attack_bonus": 1,
+    "color": [
+      200,
+      205,
+      220
+    ]
+  },
+  "sword": {
+    "name": "Sword",
+    "kind": "melee_weapon",
+    "attack_bonus": 2,
+    "color": [
+      170,
+      200,
+      240
+    ]
+  },
+  "axe": {
+    "name": "Axe",
+    "kind": "melee_weapon",
+    "attack_bonus": 3,
+    "color": [
+      240,
+      170,
+      90
+    ]
   }
 }
