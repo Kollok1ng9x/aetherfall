@@ -4,7 +4,16 @@ import wave
 from pathlib import Path
 
 SFX_DIR = Path(__file__).resolve().parents[1] / "assets" / "sfx"
-EXPECTED = {"hit", "player_hurt", "enemy_death", "pickup", "potion", "descend"}
+EXPECTED = {
+    "hit",
+    "player_hurt",
+    "enemy_death",
+    "pickup",
+    "potion",
+    "descend",
+    "shoot",
+    "aim",
+}
 
 
 def test_all_sound_effects_present_and_valid():

@@ -12,6 +12,7 @@ def load(name):
 
 def test_enemies_have_required_fields():
     enemies = load("enemies.json")
+    statuses = load("status_effects.json")
     assert len(enemies) >= 6
     for key, enemy in enemies.items():
         assert enemy["name"], key
@@ -22,6 +23,11 @@ def test_enemies_have_required_fields():
         assert enemy["tier"] in (1, 2, 3), key
         assert len(enemy["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in enemy["color"]), key
+        if "ranged_range" in enemy:
+            assert enemy["ranged_range"] >= 2, key
+            assert enemy.get("ranged_attack", enemy["attack"]) > 0, key
+        if "status_on_hit" in enemy:
+            assert enemy["status_on_hit"] in statuses, key
 
 
 def test_enemy_tiers_cover_early_and_late_game():
@@ -29,11 +35,40 @@ def test_enemy_tiers_cover_early_and_late_game():
     assert tiers == {1, 2, 3}
 
 
+def test_skeleton_archer_is_ranged_and_slime_poisons():
+    enemies = load("enemies.json")
+    assert enemies["skeleton_archer"]["ranged_range"] >= 2
+    assert enemies["slime"]["status_on_hit"] == "poison"
+
+
 def test_items_have_required_fields():
     items = load("items.json")
+    statuses = load("status_effects.json")
     assert "health_potion" in items
+    assert "short_bow" in items
+    assert "arrows" in items
     for key, item in items.items():
         assert item["name"], key
-        assert item["kind"] == "potion", key
-        assert item["heal"] > 0, key
+        assert item["kind"] in ("potion", "weapon", "ammo"), key
         assert len(item["color"]) == 3, key
+        assert all(0 <= channel <= 255 for channel in item["color"]), key
+        if item["kind"] == "potion":
+            assert item["heal"] > 0, key
+        if item["kind"] == "weapon":
+            assert item["damage"] > 0, key
+            assert item["range"] >= 2, key
+        if item["kind"] == "ammo":
+            assert item["amount"] > 0, key
+        if "status_on_hit" in item:
+            assert item["status_on_hit"] in statuses, key
+        if "cures_status" in item:
+            assert item["cures_status"] in statuses, key
+
+
+def test_status_effects_have_required_fields():
+    statuses = load("status_effects.json")
+    assert "poison" in statuses
+    for key, status in statuses.items():
+        assert status["name"], key
+        assert status["damage_per_turn"] > 0, key
+        assert status["duration"] > 0, key
