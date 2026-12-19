@@ -276,6 +276,21 @@ with corner rivets in sprites mode (flat in shapes), and
 bar under the minimap beside the numeric HP text, with quarter
 ticks so the level reads by position in both palettes.
 
+Ambient depth (0.21.0, math in pure `core/visuals.py`):
+`ao_edges(...)`/`ao_strip_alpha(step)` drive gradient strips in
+`sprites.draw_tile` that darken a floor tile toward neighbouring
+walls, deeper where two walls meet in a corner. `main.draw` passes
+an edge only when that neighbour is a wall *and* explored, so
+occlusion can never reveal unseen layout; alpha is capped under
+half black so wall-adjacent traps/doors/items stay readable, and
+memory tiles occlude like the rest of their dimmed texture.
+`dust_motes(now_ms, hero, reduced_motion=...)` is a pure
+golden-angle scatter (no RNG stream) of faint specks in a disc
+around the hero, alpha fading at the disc edge; `main.draw` draws
+only motes on visible tiles and only while torch lighting is on
+(sprites only, below entities/markers), and reduced motion stills
+them in place. Nothing is saved and no gameplay RNG is consumed.
+
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
 Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
