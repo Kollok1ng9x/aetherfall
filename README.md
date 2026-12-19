@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.6.0). Descend floor by floor, fight what
+> Status: early development (v0.7.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ## Features
@@ -19,9 +19,9 @@ engine code.
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face
   tougher, higher-tier enemies the deeper you go
-- Seven enemy types — cave bats, goblins, slimes, skeleton archers,
-  cultists, obsidian golems and the Aether Warden boss — defined in
-  `data/enemies.json`
+- Eight enemy types — cave bats, goblins, slimes, skeleton archers,
+  cultists, ember imps (telegraphed ranged poison), obsidian golems
+  and the Aether Warden boss — defined in `data/enemies.json`
 - Ranged combat with line of sight: skeleton archers **aim for a turn**
   (line, `!` marker, log warning) before firing, so you can break their
   line of sight, close in, or shoot first with your own bow. **F** is a
@@ -46,6 +46,15 @@ engine code.
   where you stand. The bonus adds to base defense against melee and
   ranged hits (minimum 1 damage); the HUD shows armor and total
   defense
+- Data-driven melee weapons (dagger, sword, axe): walk over a weapon
+  to equip it in the single weapon slot when it beats what you wield —
+  equal or worse weapons stay on the floor, and replaced weapons drop
+  where you stand. The bonus adds to melee attack only (bow damage is
+  unchanged); the HUD shows weapon and total attack, and the hero
+  sprite shows the equipped tier
+- Run summary on death: difficulty, depth reached, turns survived,
+  enemies defeated, and the run seed (share it to reproduce the run),
+  shown in the log and HUD
 - Sprite tiles drawn in code (original geometry, no art assets):
   hero, every enemy, the boss, items, and stairs have distinct
   silhouettes, with target/boss/status markers on top. Set
@@ -120,7 +129,7 @@ Every key above can be remapped in `~/.aetherfall/keybindings.json`
 Enter/Esc for Normal) are fixed so a remap can never lock run start.
 
 Survive as deep as you can: each level's enemies hit harder and have
-more HP, but stronger potions and armor start appearing too.
+more HP, but stronger potions, armor, and weapons start appearing too.
 Descending restores a little HP. While stunned, your next
 turn-spending action is lost (the HUD warns you; Space recovers);
 free actions like cancelling targeting or saving never waste it.
@@ -129,7 +138,7 @@ free actions like cancelling targeting or saving never waste it.
 
 ```
 data/enemies.json          Enemy definitions (edit these to add enemies)
-data/items.json            Item definitions (potions, bow, arrows, armor, bombs)
+data/items.json            Item definitions (potions, bow, arrows, armor, weapons, bombs)
 data/status_effects.json   Status definitions (poison, regeneration, stun)
 docs/ARCHITECTURE.md       How the game is put together, by task
 assets/sfx/                Generated sound effects (.wav)
@@ -165,12 +174,12 @@ ruff check src tests tools
 - [x] Save/load a run in progress (0.3.0)
 - [x] Manual target selection for the bow (0.4.0)
 - [x] A boss guarding the stairs every fifth level (0.4.0)
-- [x] Equipment: data-driven armor (0.5.0); weapons still open
+- [x] Equipment: data-driven armor (0.5.0) and melee weapons (0.7.0)
 - [x] Sprite tiles instead of colored shapes (0.5.0, shapes fallback kept)
 - [x] Remappable controls and difficulty settings (0.6.0)
 - [x] Minimap of explored tiles (0.6.0)
-- [ ] Data-driven weapons: melee weapon equipment
-- [ ] Enemy variety: a ranged/status enemy from data alone
+- [x] Enemy variety: ember imp, a ranged/status enemy from data (0.7.0)
+- [x] Run summary on death (0.7.0)
 
 ## Contributing
 

@@ -6,6 +6,35 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- Data-driven melee weapons (#13): dagger, sword, and axe in
+  `data/items.json` (`melee_weapon` kind, `attack_bonus`), one
+  guaranteed spawn per floor (better weapons deeper). Walking over a
+  weapon equips it in the single weapon slot only when it beats the
+  wielded one; equal/worse weapons stay on the floor and replaced
+  weapons drop in place. The bonus adds to melee attack only — bow
+  damage is unchanged. HUD shows weapon and total attack; the hero
+  sprite shows the equipped tier; save/load preserves equipped and
+  floor weapons (older saves load unarmed).
+- Ember Imp enemy (#14): a tier-2 ranged poisoner defined purely in
+  `data/enemies.json` (telegraphed shots like the archer, poison on
+  hit), spawning through the normal tiered pool with its own sprite.
+  Eight enemy types total.
+- Run summary on death (#15): difficulty, depth, turns survived,
+  enemies defeated, and seed, as its own final log line and in the
+  HUD. Kills are counted exactly once across melee, bow, poison, and
+  boss kills, accumulate across floors, and survive save/load
+  (older saves default to 0; dead enemies in a save are never
+  recounted).
+
+### Changed
+
+- Save format remains version 1 with additive optional weapon and
+  `enemies_defeated` fields, so 0.6.0 saves still load.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

@@ -23,7 +23,7 @@ pip install -e ".[dev]"
   `attack`, `defense`, `speed`, `tier`, and `color` (an `[r, g, b]` list);
   optional `ranged_range`/`ranged_attack`, `status_on_hit`, and `boss`
   fields are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-  which also covers items (including armor and stun bombs), status
+  which also covers items (including armor, melee weapons, and stun bombs), status
   effects (including stun), targeting, boss floors, sprite tiles,
   remappable controls, difficulty scaling, the minimap, turn flow,
   and the save format.
