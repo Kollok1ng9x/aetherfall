@@ -566,8 +566,13 @@ class _Effect:
     # explicitly noted attacker tile and the damage dealt.
     attacker_position: tuple[int, int] | None = None
     amount: int = 0
-    # Death dissolve: data-file color (palette remaps at draw).
+    # Death dissolve: data-file color (palette remaps at draw),
+    # plus tier/biome snapshotted at death for the mote burst
+    # and elite/boss ring (core/death_dissolve.py).
     color: tuple[int, int, int] = (255, 255, 255)
+    is_elite: bool = False
+    is_boss: bool = False
+    biome_key: str = "stone_crypt"
     # Attack arc: explicitly noted attacker identity (kind="attack";
     # ``position`` is the victim tile, ``attacker_position`` the
     # attacker's, ``fighter_key``/``name``/``is_hero``/``color``
@@ -813,8 +818,8 @@ class VisualEffects:
         flip only sets the baseline.
 
         ``biome_key`` names the floor's ground material for
-        footprint trails (``core/footprints.py``); it only tints
-        prints, never rules.
+        footprint trails (``core/footprints.py``) and tints the
+        death-dissolve motes; presentation only, never rules.
 
         The return value lists ``(damage, is_hero, killed)`` for
         each visible hit observed, so the front end can trigger
@@ -971,6 +976,13 @@ class VisualEffects:
                         color=tuple(
                             getattr(fighter, "color", (255, 255, 255))
                         ),
+                        is_elite=bool(
+                            getattr(fighter, "is_elite", False)
+                        ),
+                        is_boss=bool(
+                            getattr(fighter, "is_boss", False)
+                        ),
+                        biome_key=biome_key,
                     )
                 )
                 self._effects.append(
@@ -1638,18 +1650,24 @@ class VisualEffects:
         *,
         intensity: int = 100,
         reduced_motion: bool = False,
+        visible=None,
     ) -> tuple[DissolveState, ...]:
         """Active death dissolves (see ``core/death_dissolve.py``).
 
         Same deaths :meth:`ghosts` reports, resolved richer:
-        block breakup, shrink/rise, and chunk particles scaled
-        by the raw effects ``intensity``; reduced motion is a
-        short plain fade with no particles. Unseen deaths never
-        appear (the observer only records visible transitions).
+        block breakup, shrink/rise, chunk particles and biome
+        motes (elite/boss ring included) scaled by the raw
+        effects ``intensity``; reduced motion is a short plain
+        fade with a few static motes. Unseen deaths never appear
+        (the observer only records visible transitions), and when
+        ``visible`` (the current visible-tile set) is given, a
+        dissolve whose tile has left view drops out too.
         """
         result = []
         for effect in self._effects:
             if effect.kind != "death":
+                continue
+            if visible is not None and effect.position not in visible:
                 continue
             state = resolve_dissolve(
                 effect.position,
@@ -1661,6 +1679,9 @@ class VisualEffects:
                 now_ms,
                 intensity=intensity,
                 reduced_motion=reduced_motion,
+                biome_key=effect.biome_key,
+                is_elite=effect.is_elite,
+                is_boss=effect.is_boss,
             )
             if state is not None:
                 result.append(state)

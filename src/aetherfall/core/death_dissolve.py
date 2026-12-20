@@ -9,14 +9,21 @@ fighter's key/name/tile, never an RNG stream, so a frame
 renders identically in tests and in play and no gameplay
 randomness (layout, spawns, combat) can ever shift.
 
+On top of the species chunks, an enemy also sheds biome motes
+(ash / spore / ember / frost / aether, by the floor's biome key)
+that drift up and fade; elites and bosses shed a bigger burst
+plus an expanding ring (double for a boss). The hero keeps the
+plain silhouette dissolve — the mote layer is enemy-only.
+
 Accessibility contract:
 
-* Reduced motion: no rise, no shrink, no particles, and a
-  shorter plain fade — the death still registers (with the
-  floating number and log), nothing travels.
-* Effects intensity scales the particle count (pure juice:
-  0 means no chunks); the fading silhouette itself always
-  plays, like the ghost it replaces.
+* Reduced motion: no rise, no shrink, no chunks, and a shorter
+  plain fade with only a few static motes fading in place — the
+  death still registers (with the floating number and log),
+  nothing travels.
+* Effects intensity scales the particle/mote count (pure juice:
+  0 means no chunks, motes, or ring); the fading silhouette
+  itself always plays, like the ghost it replaces.
 * Meaning is never color alone: the species glyph rides the
   dissolving silhouette and the log/floater name the kill; the
   renderer derives chunk color from the palette fighter color.
@@ -42,6 +49,48 @@ MAX_DISSOLVE_PARTICLES = 16
 # How far the silhouette rises/shrinks over the dissolve.
 RISE_PX = 8
 MIN_SCALE = 0.72
+# Biome motes at full intensity, by tier (bounded; intensity and
+# reduced motion scale down from these caps).
+MAX_MOTES = 12
+MAX_ELITE_MOTES = 20
+MAX_BOSS_MOTES = 28
+REDUCED_MAX_MOTES = 4
+
+# Biome key -> (mote kind, colors). Kind picks the renderer's
+# mote shape; colors are decorative only (the biome is named in
+# the log/help, the kill by glyph/floater/log), and the shapes
+# fallback / high-contrast palette skip motes entirely.
+BIOME_MOTE_PROFILES: dict[
+    str, tuple[str, tuple[tuple[int, int, int], ...]]
+] = {
+    "stone_crypt": ("ash", ((168, 164, 158), (128, 124, 118), (205, 200, 190))),
+    "mossy_depths": ("spore", ((140, 220, 130), (90, 180, 95), (200, 240, 170))),
+    "ember_halls": ("ember", ((255, 150, 60), (240, 90, 35), (255, 205, 110))),
+    "frost_vault": ("frost", ((170, 225, 255), (220, 245, 255), (120, 190, 240))),
+    "aether_deep": ("aether", ((190, 140, 255), (150, 100, 240), (225, 200, 255))),
+}
+DEFAULT_BIOME_KEY = "stone_crypt"
+
+
+def biome_mote_profile(
+    biome_key: str,
+) -> tuple[str, tuple[tuple[int, int, int], ...]]:
+    """(kind, colors) for a biome key; unknown keys read as ash."""
+    return BIOME_MOTE_PROFILES.get(
+        biome_key, BIOME_MOTE_PROFILES[DEFAULT_BIOME_KEY]
+    )
+
+
+@dataclass(frozen=True)
+class DissolveMote:
+    """One biome mote, resolved for a frame (tile-center offsets)."""
+
+    dx: int
+    dy: int
+    size: int
+    alpha: int
+    color_index: int  # into the biome profile's colors
+    kind: str  # ash / spore / ember / frost / aether
 
 
 @dataclass(frozen=True)
@@ -64,6 +113,13 @@ class DissolveState:
     # slime drops fall, imp embers rise, wraith snow flutters...
     particle_shape: str = "square"
     particle_motion: str = "rise"
+    # Enemy-only biome layer: tier, biome, motes, and the elite/
+    # boss ring as (radius_fraction_of_tile, alpha, width_px).
+    is_elite: bool = False
+    is_boss: bool = False
+    biome_key: str = DEFAULT_BIOME_KEY
+    motes: tuple[DissolveMote, ...] = ()
+    ring: tuple[float, int, int] | None = None
 
 
 def dissolve_seed(
@@ -244,6 +300,117 @@ def dissolve_particles(
     return tuple(particles)
 
 
+def mote_count(
+    intensity: object = 100,
+    *,
+    is_elite: bool = False,
+    is_boss: bool = False,
+    reduced_motion: bool = False,
+) -> int:
+    """Biome-mote cap for a tier/intensity (0 intensity -> none)."""
+    cap = (
+        MAX_BOSS_MOTES if is_boss
+        else MAX_ELITE_MOTES if is_elite
+        else MAX_MOTES
+    )
+    count = round(cap * normalize_effects_intensity(intensity) / 100)
+    if reduced_motion:
+        count = min(count, REDUCED_MAX_MOTES)
+    return count
+
+
+def dissolve_motes(
+    seed: int,
+    progress: float,
+    *,
+    biome_key: str = DEFAULT_BIOME_KEY,
+    intensity: object = 100,
+    reduced_motion: bool = False,
+    is_elite: bool = False,
+    is_boss: bool = False,
+) -> tuple[DissolveMote, ...]:
+    """Biome motes drifting up and fading (pure hash math).
+
+    Each mote is born staggered over the first third of the
+    dissolve inside the silhouette, then rises (boss/elite motes
+    travel farther) with a slight outward drift while fading.
+    Reduced motion keeps a few motes exactly where they were born
+    and only fades them. Intensity 0, progress 0, and progress 1
+    all mean no motes; the count never exceeds the tier cap.
+    """
+    count = mote_count(
+        intensity, is_elite=is_elite, is_boss=is_boss,
+        reduced_motion=reduced_motion,
+    )
+    if count <= 0 or progress <= 0.0 or progress >= 1.0:
+        return ()
+    kind, colors = biome_mote_profile(biome_key)
+    reach = 20.0 if is_boss else 16.0 if is_elite else 12.0
+    motes = []
+    for index in range(count):
+        birth = 0.35 * _hash01(seed, 5000 + index)
+        if progress <= birth:
+            continue
+        local = min(1.0, (progress - birth) / (1.0 - birth))
+        # Born scattered over the body: x across the tile, y
+        # biased low so the rise crosses the silhouette.
+        base_dx = (_hash01(seed, 6000 + index) - 0.5) * 16.0
+        base_dy = (_hash01(seed, 7000 + index) - 0.35) * 14.0
+        if reduced_motion:
+            dx, dy = round(base_dx), round(base_dy)
+            alpha = round(200 * (1.0 - progress))
+        else:
+            eased = 1.0 - (1.0 - local) ** 2
+            sway = 2.0 * math.sin(local * 6.0 + index * 2.3)
+            dx = round(base_dx * (1.0 + 0.7 * eased) + sway)
+            dy = round(base_dy - reach * eased)
+            alpha = round(235 * (1.0 - local) ** 1.15)
+        if alpha <= 0:
+            continue
+        size = 1 + int(_hash01(seed, 8000 + index) * 3)
+        if is_boss:
+            size += 1
+        motes.append(DissolveMote(
+            dx=dx, dy=dy, size=size, alpha=alpha,
+            color_index=index % len(colors), kind=kind,
+        ))
+    return tuple(motes)
+
+
+def dissolve_ring(
+    progress: float,
+    *,
+    intensity: object = 100,
+    reduced_motion: bool = False,
+    is_elite: bool = False,
+    is_boss: bool = False,
+) -> tuple[float, int, int] | None:
+    """Elite/boss death ring ``(radius_fraction, alpha, width)``.
+
+    Normal enemies get no ring. The ring expands past the tile
+    while fading (boss wider/brighter; the renderer doubles it);
+    reduced motion holds it at a fixed radius and only fades.
+    Intensity 0 means no ring at all.
+    """
+    if not (is_elite or is_boss):
+        return None
+    if normalize_effects_intensity(intensity) <= 0:
+        return None
+    if progress <= 0.0 or progress >= 1.0:
+        return None
+    peak = 0.95 if is_boss else 0.8
+    if reduced_motion:
+        radius = peak * 0.7
+        alpha = round(190 * (1.0 - progress))
+    else:
+        eased = 1.0 - (1.0 - progress) ** 2
+        radius = 0.25 + (peak - 0.25) * eased
+        alpha = round(220 * (1.0 - progress) ** 1.2)
+    if alpha <= 0:
+        return None
+    return (radius, alpha, 3 if is_boss else 2)
+
+
 def resolve_dissolve(
     position: tuple[int, int],
     name: str,
@@ -255,8 +422,15 @@ def resolve_dissolve(
     *,
     intensity: object = 100,
     reduced_motion: bool = False,
+    biome_key: str = DEFAULT_BIOME_KEY,
+    is_elite: bool = False,
+    is_boss: bool = False,
 ) -> DissolveState | None:
-    """Full dissolve state for one death this frame, or ``None``."""
+    """Full dissolve state for one death this frame, or ``None``.
+
+    ``biome_key``/``is_elite``/``is_boss`` drive the enemy-only
+    mote burst and ring; the hero never sheds motes.
+    """
     progress = dissolve_progress(
         start_ms, now_ms, reduced_motion=reduced_motion
     )
@@ -288,4 +462,23 @@ def resolve_dissolve(
         particle_motion=death_particle_profile(
             key, is_hero=is_hero
         ).motion,
+        is_elite=is_elite and not is_hero,
+        is_boss=is_boss and not is_hero,
+        biome_key=biome_key,
+        motes=() if is_hero else dissolve_motes(
+            seed,
+            progress,
+            biome_key=biome_key,
+            intensity=intensity,
+            reduced_motion=reduced_motion,
+            is_elite=is_elite,
+            is_boss=is_boss,
+        ),
+        ring=None if is_hero else dissolve_ring(
+            progress,
+            intensity=intensity,
+            reduced_motion=reduced_motion,
+            is_elite=is_elite,
+            is_boss=is_boss,
+        ),
     )
