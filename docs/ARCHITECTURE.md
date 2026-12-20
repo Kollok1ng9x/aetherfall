@@ -291,6 +291,19 @@ only motes on visible tiles and only while torch lighting is on
 (sprites only, below entities/markers), and reduced motion stills
 them in place. Nothing is saved and no gameplay RNG is consumed.
 
+Depth & motion (0.24.0): eased tile glides (pure `core/glide.py`,
+resolved per frame by `core/visuals.VisualEffects`; logical tiles
+are the only truth rules/saves see), framed shape-marker minimap
+(pure `core/minimap.py`), room variety (pure
+`core/room_features.py`; pillars/vault/decor placed after spawns on
+their own RNG streams, connectivity-checked, decor presentation
+only), boss alternation by data `boss_cycle` (Aether Warden /
+Pyre Tyrant), shrine/boss-seal/low-HP sound cues, corrupt-save
+hardening in `core/savegame.py` (readable `SaveError`, sanity caps,
+failed loads never write), sync-tested `docs/ENEMIES.md` bestiary,
+and `tools/frame_time.py` headless benchmark with pixel-identical
+render caches. Save format stays version 1, additive.
+
 Telegraph clarity (0.22.0, math in pure `core/telegraph.py`,
 rendering in `telegraph.py`): the telegraphed-shot overlay draws
 after lighting/glow/grade so markers never wash out — dashed
@@ -779,9 +792,12 @@ never marked. The panel anchors to the HUD top-right
 
 Every fifth level spawns exactly one data-defined boss near the stairs,
 deterministically for the seed/level and never sharing a tile with the
-hero, stairs, enemies, or items. The Aether Warden reuses telegraphed
-ranged attacks and poison. While it lives, its ward seals the stairs and
-descending spends no turn. Defeating it grants a one-time reward and
+hero, stairs, enemies, or items. Bosses alternate by their data
+`boss_cycle` order — the Aether Warden (telegraphed ranged attacks and
+poison) on levels 5, 15, 25, …, the Pyre Tyrant (heavier melee,
+shorter-range telegraphed shots, stun) on levels 10, 20, 30, … — and
+never appear in the normal spawn pool or as elites. While it lives, its
+ward seals the stairs and descending spends no turn. Defeating it grants a one-time reward and
 unblocks descending. Boss identity/state and reward-claimed state are
 saved; targeting mode is transient and is not saved.
 
