@@ -52,6 +52,12 @@ facets, distinguishing features per type — fangs, ribs, sigils,
 pauldrons, scale diamonds) and items carry glints and material
 shading; every shade derives from the palette color, so silhouettes
 and the colorblind remap are unchanged and shapes mode is untouched.
+motes drift in the torchlight on visible tiles only. The minimap is
+a framed panel with a biome-tinted border (biome named in its label)
+and shape-first markers — hero filled diamond (gentle pulse, steady
+under reduced motion), stairs ``>`` chevron, door square, shrine
+triangles, boss hollow star — with the marker/layout math in
+``core/minimap.py``.
 Compare before/after by toggling
 lighting (F2) / reduced motion (F3) or launching with
 ``AETHERFALL_RENDERER=shapes`` for the original flat look.
@@ -77,6 +83,7 @@ before anyone draws it a sprite.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 
 import pygame
 
@@ -85,6 +92,23 @@ from aetherfall.core.combat import Fighter
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR
+from aetherfall.core.minimap import COLOR_BORDER as _MINIMAP_BORDER
+from aetherfall.core.minimap import COLOR_FLOOR as _MINIMAP_FLOOR
+from aetherfall.core.minimap import COLOR_PANEL as _MINIMAP_PANEL
+from aetherfall.core.minimap import COLOR_VISIBLE_FLOOR as _MINIMAP_VISIBLE_FLOOR
+from aetherfall.core.minimap import COLOR_VISIBLE_WALL as _MINIMAP_VISIBLE_WALL
+from aetherfall.core.minimap import COLOR_WALL as _MINIMAP_WALL
+from aetherfall.core.minimap import (
+    MINIMAP_SCALE,
+    frame_colors,
+    hero_marker_radius,
+    marker_points,
+    minimap_label,
+    panel_rect,
+    tile_center,
+    tile_color,
+)
+from aetherfall.core.minimap import layout as minimap_layout
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     fighter_color,
@@ -180,6 +204,32 @@ def resolve_renderer(mode: str | None = None) -> str:
     return RENDERER_SHAPES if chosen == RENDERER_SHAPES else RENDERER_SPRITES
 
 
+# Reused alpha surfaces, keyed by their exact draw parameters.
+# Blitting never mutates the source surface, so a cached strip /
+# corner / vignette overlay renders pixel-identically to a fresh
+# one; allocating them per tile per frame was a profiled hot spot
+# (tools/frame_time.py). The vignette cache stays tiny because each
+# overlay is board-sized; it hits whenever the hero stands still.
+_AO_SURFACES: dict[tuple, pygame.Surface] = {}
+_VIGNETTE_SURFACES: dict[tuple, pygame.Surface] = {}
+
+
+def _ao_surface(kind: str, span: int, alpha: int) -> pygame.Surface:
+    key = (kind, span, alpha)
+    surface = _AO_SURFACES.get(key)
+    if surface is None:
+        if kind == "corner":
+            surface = pygame.Surface((span, span), pygame.SRCALPHA)
+        elif kind == "vertical":
+            surface = pygame.Surface((1, span), pygame.SRCALPHA)
+        else:
+            surface = pygame.Surface((span, 1), pygame.SRCALPHA)
+        surface.fill((0, 0, 0, alpha))
+        _AO_SURFACES[key] = surface
+    return surface
+
+
+@lru_cache(maxsize=1024)
 def dim(color: tuple[int, int, int], divisor: int = 3) -> tuple[int, int, int]:
     return tuple(channel // divisor for channel in color)  # type: ignore[return-value]
 
@@ -365,6 +415,11 @@ def draw_vignette(
         return
     if center is None:
         center = (width // 2, height // 2)
+    key = (width, height, center, radius)
+    overlay = _VIGNETTE_SURFACES.get(key)
+    if overlay is not None:
+        screen.blit(overlay, (0, 0))
+        return
     overlay = pygame.Surface((width, height), pygame.SRCALPHA)
     ring_width = 12
     max_radius = int((width**2 + height**2) ** 0.5) + ring_width
@@ -378,6 +433,9 @@ def draw_vignette(
                 ring_width,
             )
         ring += ring_width
+    if len(_VIGNETTE_SURFACES) >= 4:
+        _VIGNETTE_SURFACES.clear()
+    _VIGNETTE_SURFACES[key] = overlay
     screen.blit(overlay, (0, 0))
 
 
@@ -636,6 +694,13 @@ def draw_tile(
     falloff for visible tiles; memory tiles are never brightened.
     The shapes fallback stays flat.
     """
+    if not (visible or explored):
+        # Unseen tiles are one flat color; skip the palette/tint/
+        # lighting math entirely (most of the board early in a floor).
+        pygame.draw.rect(
+            screen, COLOR_UNSEEN, (x * tile, y * tile, tile - 1, tile - 1)
+        )
+        return
     base = semantic_color(palette, "floor" if tile_value == FLOOR else "wall")
     # Depth biome tint (0.18.0, core/biomes.py): sprites renderer
     # only, so the shapes fallback stays flat and unchanged. Only
@@ -647,10 +712,8 @@ def draw_tile(
         )
     if visible:
         color = lit_color(base, brightness, visible=True, warmth=warmth)
-    elif explored:
+    else:  # explored memory (unseen returned above)
         color = dim(base)
-    else:
-        color = COLOR_UNSEEN
     rect = (x * tile, y * tile, tile - 1, tile - 1)
     pygame.draw.rect(screen, color, rect)
     if mode != RENDERER_SPRITES or not (visible or explored):
@@ -754,20 +817,24 @@ def draw_tile(
                         alpha = ao_strip_alpha(step)
                         if alpha <= 0:
                             continue
-                        strip = pygame.Surface((span, 1), pygame.SRCALPHA)
-                        strip.fill((0, 0, 0, alpha))
                         if edge == "north":
-                            screen.blit(strip, (left, top + step))
+                            screen.blit(
+                                _ao_surface("horizontal", span, alpha),
+                                (left, top + step),
+                            )
                         elif edge == "south":
-                            screen.blit(strip, (left, top + span - 1 - step))
+                            screen.blit(
+                                _ao_surface("horizontal", span, alpha),
+                                (left, top + span - 1 - step),
+                            )
                         elif edge == "west":
                             screen.blit(
-                                pygame.transform.rotate(strip, 90),
+                                _ao_surface("vertical", span, alpha),
                                 (left + step, top),
                             )
                         elif edge == "east":
                             screen.blit(
-                                pygame.transform.rotate(strip, 90),
+                                _ao_surface("vertical", span, alpha),
                                 (left + span - 1 - step, top),
                             )
                 for vertical, horizontal, cx, cy in (
@@ -781,11 +848,12 @@ def draw_tile(
                     ),
                 ):
                     if vertical in ao and horizontal in ao:
-                        corner = pygame.Surface(
-                            (AO_DEPTH_PX, AO_DEPTH_PX), pygame.SRCALPHA
+                        screen.blit(
+                            _ao_surface(
+                                "corner", AO_DEPTH_PX, AO_CORNER_ALPHA
+                            ),
+                            (cx, cy),
                         )
-                        corner.fill((0, 0, 0, AO_CORNER_ALPHA))
-                        screen.blit(corner, (cx, cy))
         else:
             # Extruded wall: top face catches the light, the front
             # face (lower band, only above a known floor) is the
@@ -1020,6 +1088,145 @@ def draw_door(
             glyph,
             (center[0] - glyph.get_width() // 2,
              center[1] - glyph.get_height() // 2),
+        )
+
+
+# Decor accents: shape-distinct per kind (ellipse ripple, jagged
+# crack, diamond, crystal shards, rubble dots), so decor never
+# reads by color alone and never resembles a trap glyph.
+_DECOR_COLORS = {
+    "rubble": (150, 145, 160),
+    "puddle": (90, 160, 220),
+    "ember_crack": (255, 140, 60),
+    "ice_patch": (180, 225, 250),
+    "crystal": (190, 140, 255),
+}
+
+
+def draw_pillar(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """A solid room pillar: plinth, fluted shaft, capital.
+
+    Drawn over its wall tile; the column silhouette (narrower than
+    the tile, with floor visible at the sides) distinguishes it
+    from solid wall mass in both renderers.
+    """
+    left, top = position[0] * tile, position[1] * tile
+    base = semantic_color(palette, "wall")
+    color = dim(base, 2) if dimmed else base
+    if mode == RENDERER_SPRITES:
+        try:
+            pygame.draw.rect(
+                screen, shade(color, 0.7), (left + 3, top + tile - 5, tile - 6, 3)
+            )
+            pygame.draw.rect(
+                screen, color, (left + 6, top + 4, tile - 12, tile - 9)
+            )
+            pygame.draw.rect(
+                screen, shade(color, 1.3), (left + 4, top + 2, tile - 8, 3)
+            )
+            for offset in (9, 12, 15):  # fluting
+                pygame.draw.line(
+                    screen, shade(color, 0.65),
+                    (left + offset, top + 6), (left + offset, top + tile - 6),
+                )
+            pygame.draw.line(
+                screen, shade(color, 1.45),
+                (left + 6, top + 5), (left + 6, top + tile - 6),
+            )
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back below
+            pass
+    pygame.draw.rect(screen, color, (left + 5, top + 3, tile - 10, tile - 6), 2)
+    pygame.draw.line(
+        screen, color, (left + 5, top + 3), (left + tile - 5, top + tile - 3), 1
+    )
+    pygame.draw.line(
+        screen, color, (left + tile - 5, top + 3), (left + 5, top + tile - 3), 1
+    )
+
+
+def draw_decor(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    kind: str,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+) -> None:
+    """Walkable biome decor on a floor tile (never a hazard)."""
+    left, top = position[0] * tile, position[1] * tile
+    cx, cy = _center(position, tile)
+    base = _DECOR_COLORS.get(kind, (160, 160, 160))
+    color = dim(base, 2) if dimmed else base
+    if kind == "puddle":
+        pygame.draw.ellipse(screen, color, (left + 3, top + 8, tile - 6, 9))
+        pygame.draw.arc(
+            screen, shade(color, 1.5), (left + 7, top + 10, tile - 14, 6),
+            0.2, 2.9, 1,
+        )
+    elif kind == "ember_crack":
+        points = [
+            (left + 3, cy + 3), (left + 8, cy - 1), (left + 12, cy + 2),
+            (left + 16, cy - 3), (left + tile - 3, cy),
+        ]
+        pygame.draw.lines(screen, shade(color, 0.55), False, points, 3)
+        pygame.draw.lines(screen, color, False, points, 1)
+    elif kind == "ice_patch":
+        pygame.draw.polygon(
+            screen, color,
+            [(cx, top + 4), (left + tile - 4, cy), (cx, top + tile - 4),
+             (left + 4, cy)],
+            1,
+        )
+        pygame.draw.line(screen, color, (cx - 4, cy), (cx + 4, cy), 1)
+    elif kind == "crystal":
+        for dx, height in ((-5, 9), (0, 13), (5, 8)):
+            pygame.draw.polygon(
+                screen, color,
+                [(cx + dx - 2, top + tile - 5), (cx + dx, top + tile - 5 - height),
+                 (cx + dx + 2, top + tile - 5)],
+            )
+    else:  # rubble
+        for dx, dy, radius in ((-6, 3, 3), (0, -2, 4), (6, 4, 2), (3, 6, 2)):
+            pygame.draw.circle(screen, color, (cx + dx, cy + dy), radius)
+            pygame.draw.circle(
+                screen, shade(color, 1.35), (cx + dx - 1, cy + dy - 1), 1
+            )
+
+
+def draw_vault_trim(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+) -> None:
+    """Gold corner ticks marking vault-chamber floor."""
+    left, top = position[0] * tile, position[1] * tile
+    base = COLOR_ELITE
+    color = dim(base, 2) if dimmed else base
+    for corner_x, corner_y, dx, dy in (
+        (left + 1, top + 1, 1, 1),
+        (left + tile - 2, top + 1, -1, 1),
+        (left + 1, top + tile - 2, 1, -1),
+        (left + tile - 2, top + tile - 2, -1, -1),
+    ):
+        pygame.draw.line(
+            screen, color, (corner_x, corner_y), (corner_x + 4 * dx, corner_y), 1
+        )
+        pygame.draw.line(
+            screen, color, (corner_x, corner_y), (corner_x, corner_y + 4 * dy), 1
         )
 
 
@@ -1772,6 +1979,88 @@ def _draw_warden_sprite(screen, fighter, center, tile, color, palette):
     _glint(screen, (x, y))
 
 
+def _draw_tyrant_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Bulky armored brute: a broad trapezoidal cuirass with plate
+    # seams, unlike the warden's robe mantle or the golem's blocky
+    # slab. Shading derives from the palette color, so the
+    # colorblind remap keeps the same read.
+    armor = _dark(color, 0.8)
+    torso = [(x - 7, y - 4), (x + 7, y - 4), (x + 10, y + 11), (x - 10, y + 11)]
+    pygame.draw.polygon(screen, armor, torso)
+    pygame.draw.polygon(
+        screen, _dark(armor, 0.6),
+        [(x + 2, y - 4), (x + 7, y - 4), (x + 10, y + 11), (x + 2, y + 11)],
+    )
+    pygame.draw.line(
+        screen, _lit(armor, 1.6), (x - 7, y - 4), (x - 10, y + 11), 2
+    )
+    for seam_y in (y + 2, y + 7):  # horizontal plate seams
+        pygame.draw.line(
+            screen, _dark(armor, 0.55), (x - 8, seam_y), (x + 8, seam_y), 1
+        )
+    pygame.draw.polygon(screen, COLOR_OUTLINE, torso, 1)
+    # Massive pauldrons and clawed fists at the tile edges.
+    stun = status_color(palette, "stun", COLOR_STUN)
+    for side in (-1, 1):
+        pygame.draw.circle(screen, color, (x + side * 9, y - 4), 4)
+        _rim_arc(screen, (x + side * 9 - 4, y - 8, 8, 8), color, 1)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + side * 9, y - 4), 4, 1)
+        pygame.draw.circle(screen, armor, (x + side * 11, y + 5), 3)
+        pygame.draw.circle(
+            screen, COLOR_OUTLINE, (x + side * 11, y + 5), 3, 1
+        )
+        for claw in (-2, 0, 2):  # pale claws under each fist
+            pygame.draw.polygon(
+                screen, COLOR_GLINT,
+                [(x + side * 11 + claw - 1, y + 7),
+                 (x + side * 11 + claw + 1, y + 7),
+                 (x + side * 11 + claw, y + 10)],
+            )
+    # Horned helm: swept-back horns and a gold brow band, broader
+    # than the imp's horns and without the warden's crown gem.
+    pygame.draw.circle(screen, color, (x, y - 8), 5)
+    _rim_arc(screen, (x - 5, y - 13, 10, 10), color, 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 8), 5, 1)
+    for side in (-1, 1):
+        horn = [
+            (x + side * 4, y - 11), (x + side * 12, y - 14),
+            (x + side * 11, y - 8), (x + side * 5, y - 8),
+        ]
+        pygame.draw.polygon(screen, stun, horn)
+        pygame.draw.polygon(
+            screen, _dark(stun, 0.65),
+            [(x + side * 7, y - 11), (x + side * 12, y - 14),
+             (x + side * 11, y - 9)],
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, horn, 1)
+    pygame.draw.rect(screen, stun, (x - 5, y - 12, 10, 3))
+    pygame.draw.rect(screen, COLOR_OUTLINE, (x - 5, y - 12, 10, 3), 1)
+    # Ember eyes and a jagged furnace grin.
+    ember = _lit(color, 1.7)
+    pygame.draw.circle(screen, ember, (x - 2, y - 8), 1)
+    pygame.draw.circle(screen, ember, (x + 2, y - 8), 1)
+    pygame.draw.lines(
+        screen, COLOR_OUTLINE, False,
+        [(x - 3, y - 5), (x - 1, y - 4), (x + 1, y - 5), (x + 3, y - 4)], 1,
+    )
+    # Ember core: a faceted diamond set into the cuirass with
+    # glowing crack lines radiating out — the stun-slam tell.
+    core = [(x, y - 1), (x + 3, y + 3), (x, y + 7), (x - 3, y + 3)]
+    pygame.draw.polygon(screen, ember, core)
+    pygame.draw.polygon(
+        screen, _lit(ember, 1.3), [(x, y - 1), (x, y + 7), (x - 3, y + 3)]
+    )
+    pygame.draw.polygon(screen, COLOR_OUTLINE, core, 1)
+    _glint(screen, (x - 1, y + 2))
+    for points in (
+        [(x - 3, y + 3), (x - 7, y + 1), (x - 8, y + 4)],
+        [(x + 3, y + 3), (x + 7, y + 5), (x + 6, y + 8)],
+        [(x, y + 7), (x - 2, y + 10)],
+    ):
+        pygame.draw.lines(screen, ember, False, points, 1)
+
+
 def _draw_imp_sprite(screen, fighter, center, tile, color, palette):
     x, y = center
     for side in (-1, 1):  # small bat wings with membrane fingers
@@ -1944,6 +2233,7 @@ _FIGHTER_SPRITES = {
     "obsidian_golem": _draw_golem_sprite,
     "venom_viper": _draw_viper_sprite,
     "aether_warden": _draw_warden_sprite,
+    "pyre_tyrant": _draw_tyrant_sprite,
 }
 
 
@@ -2128,12 +2418,12 @@ def draw_fighter(
 
 # -- minimap ---------------------------------------------------------------
 
-COLOR_MINIMAP_PANEL = (16, 16, 26)
-COLOR_MINIMAP_BORDER = (90, 86, 120)
-COLOR_MINIMAP_FLOOR = (70, 74, 110)
-COLOR_MINIMAP_WALL = (110, 104, 150)
-COLOR_MINIMAP_VISIBLE_FLOOR = (120, 130, 190)
-COLOR_MINIMAP_VISIBLE_WALL = (175, 168, 220)
+COLOR_MINIMAP_PANEL = _MINIMAP_PANEL
+COLOR_MINIMAP_BORDER = _MINIMAP_BORDER
+COLOR_MINIMAP_FLOOR = _MINIMAP_FLOOR
+COLOR_MINIMAP_WALL = _MINIMAP_WALL
+COLOR_MINIMAP_VISIBLE_FLOOR = _MINIMAP_VISIBLE_FLOOR
+COLOR_MINIMAP_VISIBLE_WALL = _MINIMAP_VISIBLE_WALL
 COLOR_MINIMAP_HERO = (255, 225, 120)
 COLOR_MINIMAP_STAIRS = (255, 255, 255)
 COLOR_MINIMAP_BOSS = (255, 90, 240)
@@ -2143,21 +2433,28 @@ COLOR_MINIMAP_SHRINE = (95, 235, 170)
 COLOR_MINIMAP_SHRINE_SPENT = (130, 130, 140)
 COLOR_MINIMAP_WARD_SHRINE = (150, 140, 255)
 
-MINIMAP_SCALE = 3
-
 
 def minimap_rect(
-    grid_width: int, grid_height: int, screen_width: int, hud_top: int
+    grid_width: int,
+    grid_height: int,
+    screen_width: int,
+    hud_top: int,
+    *,
+    large_text: bool = False,
 ) -> tuple[int, int, int, int]:
     """Minimap panel rect in the HUD's top-right corner.
 
-    Sized from the grid at ``MINIMAP_SCALE`` pixels per tile plus a
-    label strip, and anchored so it never covers the log lines on the
-    left of the HUD.
+    Geometry lives in ``core/minimap.py``; large text grows the
+    panel downward (taller label strip), never into the HUD text
+    column on the left.
     """
-    width = grid_width * MINIMAP_SCALE + 8
-    height = grid_height * MINIMAP_SCALE + 22
-    return (screen_width - width - 6, hud_top + 4, width, height)
+    return panel_rect(
+        grid_width,
+        grid_height,
+        screen_width,
+        hud_top,
+        large_text=large_text,
+    )
 
 
 def draw_minimap(
@@ -2169,141 +2466,169 @@ def draw_minimap(
     rect: tuple[int, int, int, int],
     mode: str,
     palette: str = PALETTE_DEFAULT,
+    biome=None,
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+    large_text: bool = False,
 ) -> None:
-    """Explored-tile minimap: memory geometry plus hero/stairs/boss/traps.
+    """Explored-tile minimap in a framed, biome-tinted panel.
 
-    Only explored tiles are drawn (visible ones brighter); unexplored
-    tiles stay panel-dark, and enemies/items are never marked. Only
-    revealed traps are marked (live ones as an orange X, spent ones
-    as a gray dot); hidden traps never appear. Explored healing
-    healing shrines mark as an upward triangle and ward shrines
-    as a downward triangle (bright while ready, gray once spent),
-    distinct from the stairs cross, boss diamond, trap X, and door
-    square. The caller decides marker eligibility (see
-    ``Game.minimap_markers``); this function only renders what it is
-    given, identically in sprite and shapes modes apart from marker
-    shape (round vs square).
+    Only explored tiles are drawn (visible ones brighter);
+    unexplored tiles stay panel-dark, and enemies/items are never
+    marked. Identity is by shape first (``core/minimap.py``):
+    hero filled diamond (gently pulsing, steady under reduced
+    motion), stairs ``>`` chevron, door square outline (filled
+    center while locked), healing shrine up triangle, ward shrine
+    down triangle (bright while ready, gray/thin once spent),
+    boss hollow eight-point star, live revealed trap X, spent
+    trap gray dot. Marker colors come from the palette, so the
+    colorblind set keeps hue+brightness distinctness on top of
+    the silhouettes. The frame border takes the biome tint (the
+    label names the biome too); large text thickens/brightens
+    the frame and widens the explored/visible contrast. The
+    caller decides marker eligibility (see
+    ``Game.minimap_markers``); this function only renders what it
+    is given, identically in sprite and shapes modes.
     """
-    left, top = rect[0], rect[1]
+    grid_height = len(grid)
+    grid_width = len(grid[0]) if grid_height else 0
+    panel = minimap_layout(
+        rect, grid_width, grid_height, large_text=large_text
+    )
+    border, hairline, tick, label_color = frame_colors(
+        biome, palette=palette, large_text=large_text
+    )
     pygame.draw.rect(screen, COLOR_MINIMAP_PANEL, rect)
-    pygame.draw.rect(screen, COLOR_MINIMAP_BORDER, rect, 1)
-    label = font.render("MAP", True, COLOR_MINIMAP_BORDER)
-    screen.blit(label, (left + 4, top + 2))
-    origin_x = left + 4
-    origin_y = top + 18
+    pygame.draw.rect(screen, border, rect, panel.frame_width)
+    pygame.draw.rect(screen, hairline, panel.inner_rect, 1)
+    for start, end in panel.corner_ticks:
+        pygame.draw.line(screen, tick, start, end, 1)
+    label = font.render(minimap_label(biome), True, label_color)
+    screen.blit(label, panel.label_pos)
+    origin = panel.tile_origin
     explored = markers.get("explored", set())
     visible = markers.get("visible", set())
     for x, y in explored:
-        if not (0 <= y < len(grid) and 0 <= x < len(grid[y])):
+        if not (0 <= y < grid_height and 0 <= x < len(grid[y])):
             continue
-        is_floor = grid[y][x] == FLOOR
-        if (x, y) in visible:
-            color = COLOR_MINIMAP_VISIBLE_FLOOR if is_floor else COLOR_MINIMAP_VISIBLE_WALL
-        else:
-            color = COLOR_MINIMAP_FLOOR if is_floor else COLOR_MINIMAP_WALL
+        color = tile_color(
+            is_floor=grid[y][x] == FLOOR,
+            visible=(x, y) in visible,
+            large_text=large_text,
+        )
         pygame.draw.rect(
             screen,
             color,
             (
-                origin_x + x * MINIMAP_SCALE,
-                origin_y + y * MINIMAP_SCALE,
+                origin[0] + x * MINIMAP_SCALE,
+                origin[1] + y * MINIMAP_SCALE,
                 MINIMAP_SCALE,
                 MINIMAP_SCALE,
             ),
         )
 
     def marker_center(position):
-        return (
-            origin_x + position[0] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
-            origin_y + position[1] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
-        )
+        return tile_center(origin, position)
 
     for position, triggered in markers.get("traps", []):
-        cx, cy = marker_center(position)
+        center = marker_center(position)
         if triggered:
             # Spent trap: a small gray dot — known, but safe now.
             pygame.draw.circle(
                 screen,
                 semantic_color(palette, "minimap_trap_spent"),
-                (cx, cy), 1,
+                center,
+                1,
             )
         else:
-            # Live revealed trap: an orange X, distinct from the
-            # stairs cross and boss diamond by shape and color.
+            # Live revealed trap: an X, distinct from every other
+            # silhouette by shape and color.
             trap_marker = semantic_color(palette, "minimap_trap")
-            pygame.draw.line(
-                screen, trap_marker, (cx - 2, cy - 2), (cx + 2, cy + 2), 2
-            )
-            pygame.draw.line(
-                screen, trap_marker, (cx - 2, cy + 2), (cx + 2, cy - 2), 2
-            )
+            points = marker_points("trap", center, 2)
+            pygame.draw.line(screen, trap_marker, points[0], points[1], 2)
+            pygame.draw.line(screen, trap_marker, points[2], points[3], 2)
     for position, locked in markers.get("doors", []):
-        cx, cy = marker_center(position)
+        center = marker_center(position)
         door_marker = semantic_color(palette, "minimap_door")
         # Square outline: a door; filled center while still locked.
-        pygame.draw.rect(screen, door_marker, (cx - 3, cy - 3, 6, 6), 1)
+        pygame.draw.polygon(
+            screen, door_marker, marker_points("door", center, 3), 1
+        )
         if locked:
-            pygame.draw.circle(screen, door_marker, (cx, cy), 1)
+            pygame.draw.circle(screen, door_marker, center, 1)
     for position, spent in markers.get("shrines", []):
-        cx, cy = marker_center(position)
-        # Triangle outline: a shrine altar. Bright mint/bluish-green
-        # while ready, gray and thinner once spent — shape first,
-        # so it never reads as the stairs cross or boss diamond.
+        center = marker_center(position)
+        # Up-triangle outline: a healing shrine. Bright and
+        # larger while ready, gray/smaller/thinner once spent.
         if spent:
             pygame.draw.polygon(
                 screen,
                 semantic_color(palette, "minimap_shrine_spent"),
-                [(cx, cy - 3), (cx + 3, cy + 2), (cx - 3, cy + 2)],
+                marker_points("shrine", center, 3),
                 1,
             )
         else:
             pygame.draw.polygon(
                 screen,
                 semantic_color(palette, "minimap_shrine"),
-                [(cx, cy - 4), (cx + 4, cy + 3), (cx - 4, cy + 3)],
+                marker_points("shrine", center, 5),
                 2,
             )
     for position, spent in markers.get("ward_shrines", []):
-        cx, cy = marker_center(position)
-        # Inverted triangle outline: a ward shrine, pointing the
-        # other way from the healing triangle so the kinds differ
-        # by shape even before their colors do.
+        center = marker_center(position)
+        # Down-triangle outline: a ward shrine, pointing the other
+        # way from the healing triangle so the kinds differ by
+        # shape even before their colors do.
         if spent:
             pygame.draw.polygon(
                 screen,
                 semantic_color(palette, "minimap_shrine_spent"),
-                [(cx, cy + 3), (cx + 3, cy - 2), (cx - 3, cy - 2)],
+                marker_points("ward_shrine", center, 3),
                 1,
             )
         else:
             pygame.draw.polygon(
                 screen,
                 semantic_color(palette, "minimap_ward_shrine"),
-                [(cx, cy + 4), (cx + 4, cy - 3), (cx - 4, cy - 3)],
+                marker_points("ward_shrine", center, 5),
                 2,
             )
     stairs = markers.get("stairs")
     if stairs is not None:
-        cx, cy = marker_center(stairs)
-        # White cross: stairs read by shape, not color alone.
-        stairs_marker = semantic_color(palette, "minimap_stairs")
-        pygame.draw.line(screen, stairs_marker, (cx - 3, cy), (cx + 3, cy), 2)
-        pygame.draw.line(screen, stairs_marker, (cx, cy - 3), (cx, cy + 3), 2)
+        center = marker_center(stairs)
+        # ">" chevron: stairs read by shape, not color alone. A
+        # dark under-stroke keeps the white chevron legible over
+        # bright visible-wall tiles in both palettes.
+        chevron = marker_points("stairs", center, 4)
+        pygame.draw.lines(screen, COLOR_OUTLINE, False, chevron, 4)
+        pygame.draw.lines(
+            screen,
+            semantic_color(palette, "minimap_stairs"),
+            False,
+            chevron,
+            2,
+        )
     boss = markers.get("boss")
     if boss is not None:
-        cx, cy = marker_center(boss)
-        # Magenta diamond ring around the boss/boss-room marker.
-        points = [(cx, cy - 5), (cx + 5, cy), (cx, cy + 5), (cx - 5, cy)]
+        center = marker_center(boss)
+        # Hollow eight-point star around the boss/boss-room
+        # marker — never the hero's filled diamond.
         pygame.draw.polygon(
-            screen, semantic_color(palette, "minimap_boss"), points, 2
+            screen,
+            semantic_color(palette, "minimap_boss"),
+            marker_points("boss", center, 6),
+            1,
         )
     hero = markers.get("hero")
     if hero is not None:
-        cx, cy = marker_center(hero)
-        hero_marker = semantic_color(palette, "minimap_hero")
-        if mode == RENDERER_SPRITES:
-            pygame.draw.circle(screen, hero_marker, (cx, cy), 3)
-            pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), 3, 1)
-        else:
-            pygame.draw.rect(screen, hero_marker, (cx - 3, cy - 3, 6, 6))
-            pygame.draw.rect(screen, COLOR_OUTLINE, (cx - 3, cy - 3, 6, 6), 1)
+        center = marker_center(hero)
+        # Filled diamond, breathing 3px..4px at 0.625 Hz; reduced
+        # motion holds it steady. Same silhouette in both modes.
+        radius = hero_marker_radius(
+            now_ms, reduced_motion=reduced_motion
+        )
+        points = marker_points("hero", center, radius)
+        pygame.draw.polygon(
+            screen, semantic_color(palette, "minimap_hero"), points
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)

@@ -99,6 +99,12 @@ from aetherfall.core.records import (
     run_summary_line,
     update_record,
 )
+from aetherfall.core.room_features import (
+    DECOR_KINDS,
+    place_decor,
+    place_pillars,
+    place_vault,
+)
 from aetherfall.core.savegame import (
     SAVE_FORMAT,
     SAVE_VERSION,
@@ -175,6 +181,7 @@ from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
     RENDERER_SPRITES,
     draw_death_ghost,
+    draw_decor,
     draw_door,
     draw_fighter,
     draw_floater,
@@ -184,10 +191,12 @@ from aetherfall.sprites import (
     draw_minimap,
     draw_panel,
     draw_particles,
+    draw_pillar,
     draw_shrine,
     draw_stairs,
     draw_tile,
     draw_trap,
+    draw_vault_trim,
     draw_vignette,
     draw_wall_torch,
     minimap_rect,
@@ -302,6 +311,21 @@ def load_enemy_templates() -> dict:
             "ranged_attack": 7,
             "status_on_hit": "poison",
             "boss": True,
+            "boss_cycle": 0,
+        },
+        "pyre_tyrant": {
+            "name": "Pyre Tyrant",
+            "hp": 44,
+            "attack": 9,
+            "defense": 2,
+            "speed": 6,
+            "tier": 3,
+            "color": [235, 70, 40],
+            "ranged_range": 5,
+            "ranged_attack": 6,
+            "status_on_hit": "stun",
+            "boss": True,
+            "boss_cycle": 1,
         },
     }
 
@@ -657,11 +681,20 @@ class Game:
         self.traps: list[Trap] = []
         self.doors: list[LockedDoor] = []
         self.shrines: list[Shrine] = []
+        # Room variety (core/room_features.py): solid pillars,
+        # walkable biome decor, vault-chamber floor. Additive save.
+        self.pillars: set[tuple[int, int]] = set()
+        self.decor: dict[tuple[int, int], str] = {}
+        self.vault_tiles: set[tuple[int, int]] = set()
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
         self.explored: set[tuple[int, int]] = set()
         self._floor_cleared_announced = False
         self._death_announced = False
+        # Low-HP warning cue: warned once per dip into the HP bar's
+        # low band (<=25%); healing back above it re-arms. Transient
+        # presentation state, never saved.
+        self._low_hp_warned = False
         self.targeting_mode = False
         self.selected_target: Fighter | None = None
         # Active smoke: enemy phases of ranged-aim suppression left
@@ -1184,12 +1217,12 @@ class Game:
                 f"Biome: {self.biome.name} (shifts every 2 depths)."
             ),
             (
-                "Every 5th level the Aether Warden's ward seals the "
-                "stairs until it falls."
+                "Every 5th level a boss's ward seals the stairs "
+                "until it falls."
             ),
             (
-                "Locked doors guard optional loot: a brass key opens "
-                "one, but the stairs never need it."
+                "Locked doors guard loot: a brass key opens one; "
+                "vaults/pillars need none; decor harmless."
             ),
             (
                 "Traps hide until you step beside one; revealed traps "
@@ -1527,6 +1560,7 @@ class Game:
         self.smoke_turns = 0
         self.log = self._opening_log()
         self._death_announced = False
+        self._low_hp_warned = False
         self._generate_level()
         return True
 
@@ -1666,6 +1700,28 @@ class Game:
             "traps": [trap_to_dict(trap) for trap in self.traps],
             "doors": [door_to_dict(door) for door in self.doors],
             "shrines": [shrine_to_dict(shrine) for shrine in self.shrines],
+            # Filtered against the grid so a hand-edited floor can
+            # never produce a save its own loader rejects.
+            "pillars": sorted(
+                list(p) for p in self.pillars
+                if 0 <= p[1] < len(self.grid)
+                and 0 <= p[0] < len(self.grid[p[1]])
+                and self.grid[p[1]][p[0]] == WALL
+            ),
+            "decor": sorted(
+                [x, y, kind]
+                for (x, y), kind in self.decor.items()
+                if 0 <= y < len(self.grid)
+                and 0 <= x < len(self.grid[y])
+                and self.grid[y][x] == FLOOR
+            ),
+            "vault_tiles": sorted(
+                list(p)
+                for p in self.vault_tiles
+                if 0 <= p[1] < len(self.grid)
+                and 0 <= p[0] < len(self.grid[p[1]])
+                and self.grid[p[1]][p[0]] == FLOOR
+            ),
             "inventory": dict(self.inventory),
             "explored": sorted(list(position) for position in self.explored),
             "log": list(self.log[-50:]),
@@ -1687,7 +1743,12 @@ class Game:
             raise SaveError("Save file does not contain a saved game.")
         if data.get("format") != SAVE_FORMAT:
             raise SaveError("Save file is not an Aetherfall save.")
-        if data.get("version") != SAVE_VERSION:
+        version = data.get("version")
+        if (
+            not isinstance(version, int)
+            or isinstance(version, bool)
+            or version != SAVE_VERSION
+        ):
             raise SaveError(
                 f"Save version {data.get('version')!r} is not supported "
                 f"(expected {SAVE_VERSION})."
@@ -1720,7 +1781,7 @@ class Game:
         ):
             raise SaveError("Save field 'level' must be a positive integer.")
         difficulty = data.get("difficulty", DEFAULT_DIFFICULTY)
-        if difficulty not in DIFFICULTIES:
+        if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
             raise SaveError(
                 "Save field 'difficulty' must be one of: "
                 + ", ".join(DIFFICULTY_ORDER)
@@ -1787,8 +1848,8 @@ class Game:
         game.player = fighter_from_dict(data.get("player"), "player")
         require_floor(game.grid, game.player.position, "player.position")
         enemies_data = data.get("enemies")
-        if not isinstance(enemies_data, list):
-            raise SaveError("Save field 'enemies' must be a list.")
+        if not isinstance(enemies_data, list) or len(enemies_data) > 65536:
+            raise SaveError("Save field 'enemies' must be a list of reasonable size.")
         game.enemies = [
             fighter_from_dict(entry, f"enemies[{index}]")
             for index, entry in enumerate(enemies_data)
@@ -1806,8 +1867,8 @@ class Game:
             id(enemy) for enemy in game.enemies if not enemy.is_alive
         }
         items_data = data.get("items")
-        if not isinstance(items_data, list):
-            raise SaveError("Save field 'items' must be a list.")
+        if not isinstance(items_data, list) or len(items_data) > 65536:
+            raise SaveError("Save field 'items' must be a list of reasonable size.")
         game.items = [
             item_from_dict(entry, f"items[{index}]")
             for index, entry in enumerate(items_data)
@@ -1816,8 +1877,8 @@ class Game:
             require_floor(game.grid, item.position, f"items[{index}].position")
         # Traps are an additive field: older saves load with none.
         traps_data = data.get("traps", [])
-        if not isinstance(traps_data, list):
-            raise SaveError("Save field 'traps' must be a list.")
+        if not isinstance(traps_data, list) or len(traps_data) > 65536:
+            raise SaveError("Save field 'traps' must be a list of reasonable size.")
         game.traps = [
             trap_from_dict(entry, f"traps[{index}]")
             for index, entry in enumerate(traps_data)
@@ -1834,8 +1895,8 @@ class Game:
         # locked door's tile is wall in the grid, an opened one's is
         # floor; anything else is an impossible state.
         doors_data = data.get("doors", [])
-        if not isinstance(doors_data, list):
-            raise SaveError("Save field 'doors' must be a list.")
+        if not isinstance(doors_data, list) or len(doors_data) > 65536:
+            raise SaveError("Save field 'doors' must be a list of reasonable size.")
         game.doors = [
             door_from_dict(entry, f"doors[{index}]")
             for index, entry in enumerate(doors_data)
@@ -1858,8 +1919,8 @@ class Game:
         # stairs, a trap, a door/alcove, or another shrine — placement
         # guarantees those exclusions, so overlap means a corrupt save.
         shrines_data = data.get("shrines", [])
-        if not isinstance(shrines_data, list):
-            raise SaveError("Save field 'shrines' must be a list.")
+        if not isinstance(shrines_data, list) or len(shrines_data) > 65536:
+            raise SaveError("Save field 'shrines' must be a list of reasonable size.")
         game.shrines = [
             shrine_from_dict(entry, f"shrines[{index}]")
             for index, entry in enumerate(shrines_data)
@@ -1879,7 +1940,7 @@ class Game:
                 raise SaveError("Save has a shrine on an impossible tile.")
             shrine_positions.add(shrine.position)
         inventory = data.get("inventory")
-        if not isinstance(inventory, dict) or not all(
+        if not isinstance(inventory, dict) or len(inventory) > 1024 or not all(
             isinstance(key, str)
             and isinstance(count, int)
             and not isinstance(count, bool)
@@ -1888,9 +1949,62 @@ class Game:
         ):
             raise SaveError("Save field 'inventory' must map items to counts.")
         game.inventory = dict(inventory)
+        # Room variety is additive: older saves load with none.
+        def _tile_set(field: str, expected: int) -> set[tuple[int, int]]:
+            entries = data.get(field, [])
+            if not isinstance(entries, list):
+                raise SaveError(f"Save field '{field}' must be a list.")
+            tiles: set[tuple[int, int]] = set()
+            for index, entry in enumerate(entries):
+                if not (
+                    isinstance(entry, list)
+                    and len(entry) == 2
+                    and all(
+                        isinstance(v, int) and not isinstance(v, bool)
+                        for v in entry
+                    )
+                ):
+                    raise SaveError(
+                        f"Save field '{field}[{index}]' must be an [x, y] pair."
+                    )
+                position = (entry[0], entry[1])
+                require_in_bounds(game.grid, position, f"{field}[{index}]")
+                if game.grid[position[1]][position[0]] != expected:
+                    raise SaveError(
+                        f"Save field '{field}[{index}]' disagrees with the grid."
+                    )
+                if position in tiles:
+                    raise SaveError(f"Save has two '{field}' entries on one tile.")
+                tiles.add(position)
+            return tiles
+
+        game.pillars = _tile_set("pillars", WALL)
+        game.vault_tiles = _tile_set("vault_tiles", FLOOR)
+        decor_data = data.get("decor", [])
+        if not isinstance(decor_data, list):
+            raise SaveError("Save field 'decor' must be a list.")
+        game.decor = {}
+        for index, entry in enumerate(decor_data):
+            if not (
+                isinstance(entry, list)
+                and len(entry) == 3
+                and all(
+                    isinstance(v, int) and not isinstance(v, bool)
+                    for v in entry[:2]
+                )
+                and entry[2] in DECOR_KINDS
+            ):
+                raise SaveError(
+                    f"Save field 'decor[{index}]' must be [x, y, kind]."
+                )
+            position = (entry[0], entry[1])
+            require_floor(game.grid, position, f"decor[{index}]")
+            if position in game.decor:
+                raise SaveError("Save has two decor entries on one tile.")
+            game.decor[position] = entry[2]
         explored_data = data.get("explored", [])
-        if not isinstance(explored_data, list):
-            raise SaveError("Save field 'explored' must be a list.")
+        if not isinstance(explored_data, list) or len(explored_data) > 65536:
+            raise SaveError("Save field 'explored' must be a list of reasonable size.")
         game.explored = set()
         for index, entry in enumerate(explored_data):
             if not (
@@ -1906,7 +2020,7 @@ class Game:
             require_in_bounds(game.grid, position, f"explored[{index}]")
             game.explored.add(position)
         log = data.get("log", [])
-        if not isinstance(log, list) or not all(
+        if not isinstance(log, list) or len(log) > 1000 or not all(
             isinstance(message, str) for message in log
         ):
             raise SaveError("Save field 'log' must be a list of messages.")
@@ -1948,13 +2062,26 @@ class Game:
     def load_from_file(cls, path: Path | None = None) -> Game:
         target = path if path is not None else default_save_path()
         try:
+            # Real saves are ~15 KB; refuse absurd files before reading
+            # them into memory. Loading never writes, so a failed load
+            # leaves the existing save byte-for-byte intact.
+            if target.stat().st_size > 4 * 1024 * 1024:
+                raise SaveError("Save file is too large to be an Aetherfall save.")
             text = target.read_text(encoding="utf-8")
         except FileNotFoundError:
             raise SaveError("No saved game found. Save first with your save key.") from None
+        except UnicodeDecodeError:
+            raise SaveError("Save file is not valid UTF-8 text.") from None
+        except OSError as error:
+            raise SaveError(
+                f"Could not read save file: {error.strerror or error}."
+            ) from None
         try:
             data = json.loads(text)
         except json.JSONDecodeError as error:
             raise SaveError(f"Save file is not valid JSON: {error.msg}.") from None
+        except RecursionError:
+            raise SaveError("Save file is nested too deeply to be a save.") from None
         return cls.from_save_data(data)
 
     def _play(self, name: str) -> None:
@@ -1963,6 +2090,23 @@ class Game:
         # can never leak sound while muted.
         if self.sounds is not None and not self.muted:
             self.sounds.play(name)
+
+    def _check_low_hp(self) -> None:
+        """Subtle warning cue once per dip into low HP (<=25%).
+
+        Matches the HP bar's low band. Healing back above the band
+        re-arms it; staying low never repeats it, and death stays
+        silent. Checked after the enemy phase and after descending
+        (poison tick + descend heal), which covers every damage and
+        healing path that spends a turn. Mute gates it via _play.
+        """
+        if not self.player.is_alive:
+            return
+        if hp_bar_fraction(self.player.hp, self.player.max_hp) > 0.25:
+            self._low_hp_warned = False
+        elif not self._low_hp_warned:
+            self._low_hp_warned = True
+            self._play("low_hp")
 
     # -- level setup -----------------------------------------------------
 
@@ -2007,6 +2151,49 @@ class Game:
         # seed's layout or spawns, and the ward never moves the
         # healing shrine.
         self.shrines = self._spawn_shrines()
+        # Room variety last, own RNG streams (pillars +8, vault +9,
+        # decor +10), on tiles nothing else claimed, so a seed's
+        # layout/spawns never move: pillars are solid cover that
+        # provably keeps every tile reachable, the vault is an open
+        # dead-end loot chamber, decor is harmless biome dressing.
+        claimed = {self.player.position, self.stairs}
+        claimed.update(enemy.position for enemy in self.enemies)
+        claimed.update(item.position for item in self.items)
+        claimed.update(trap.position for trap in self.traps)
+        claimed.update(shrine.position for shrine in self.shrines)
+        for door in self.doors:
+            claimed.add(door.position)
+            claimed.add(door.alcove)
+        self.pillars = place_pillars(
+            self.grid,
+            self.rooms,
+            seed=self._level_seed() + 8,
+            occupied=claimed,
+            start=self.player.position,
+        )
+        vault = place_vault(
+            self.grid, self.rooms, seed=self._level_seed() + 9
+        )
+        self.vault_tiles = set(vault.tiles) if vault is not None else set()
+        if vault is not None:
+            # Non-healing loot: the vault must not shift the
+            # difficulty-tuned healing-potion economy.
+            loot_key = "stun_bomb" if self.level >= 4 else "arrows"
+            templates = load_item_templates()
+            if loot_key in templates:
+                self.items.append(
+                    item_from_template(loot_key, templates[loot_key], vault.loot)
+                )
+                claimed.add(vault.loot)
+            claimed.update(vault.tiles)
+        claimed.update(self.pillars)
+        self.decor = place_decor(
+            self.grid,
+            self.rooms,
+            seed=self._level_seed() + 10,
+            biome_key=self.biome.key,
+            occupied=claimed,
+        )
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
@@ -2034,7 +2221,7 @@ class Game:
                 f"{boss.name}'s ward seals the stairs. "
                 "Defeat the boss first!"
             )
-            self._play("boss")
+            self._play("boss_seal")
             return
         # Descending takes a turn, so poison ticks before the hero leaves
         # this floor. Enemies on the new floor do not get a free turn.
@@ -2072,6 +2259,7 @@ class Game:
             )
             self._play("boss")
         self._play("descend")
+        self._check_low_hp()
 
     def _free_tile(self, room, occupied: set[tuple[int, int]]):
         """First unoccupied floor tile in ``room``, preferring its center."""
@@ -2171,18 +2359,31 @@ class Game:
     ) -> Fighter | None:
         """Place the fifth-level boss near the stairs, deterministically.
 
-        The boss is excluded from the normal spawn pool. It prefers the
-        nearest free floor tile to the stairs inside the stairs room,
-        then the nearest free floor tile anywhere, with position as the
-        tie-breaker. Scaling is gentler than normal enemies so the fight
-        is a milestone rather than a stat wall.
+        Bosses are excluded from the normal spawn pool and alternate
+        by their data ``boss_cycle`` order: the first boss floor
+        (level 5) gets cycle 0 (the Aether Warden), level 10 cycle 1
+        (the Pyre Tyrant), level 15 cycle 0 again, and so on, so
+        consecutive boss fights never repeat the same enemy. A boss
+        template without ``boss_cycle`` sorts first (cycle 0), and
+        the key breaks ties, keeping selection deterministic for any
+        data file. The boss prefers the nearest free floor tile to
+        the stairs inside the stairs room, then the nearest free
+        floor tile anywhere, with position as the tie-breaker.
+        Scaling is gentler than normal enemies so the fight is a
+        milestone rather than a stat wall.
         """
-        boss_keys = [
-            key for key in sorted(templates) if templates[key].get("boss", False)
-        ]
+        boss_keys = sorted(
+            (
+                key
+                for key in templates
+                if templates[key].get("boss", False)
+            ),
+            key=lambda key: (templates[key].get("boss_cycle", 0), key),
+        )
         if not boss_keys:
             return None
-        key = boss_keys[0]
+        boss_number = self.level // 5
+        key = boss_keys[(boss_number - 1) % len(boss_keys)]
         template = templates[key]
         last = self.rooms[-1]
         room_tiles = [
@@ -2215,7 +2416,6 @@ class Game:
         if position is None:
             return None
         occupied.add(position)
-        boss_number = self.level // 5
         settings = difficulty_settings(self.difficulty)
         hp = template["hp"] + settings.boss_hp_bonus(boss_number)
         attack_bonus = settings.boss_attack_bonus(boss_number)
@@ -2505,7 +2705,7 @@ class Game:
                     f"steadies you for {outcome.steadied_turns} turns."
                     f"{cured} The shrine goes quiet."
                 )
-                self._play("regen")
+                self._play("shrine")
             else:
                 self.log.append(
                     f"The {shrine.name} glows, but you have nothing "
@@ -2519,7 +2719,7 @@ class Game:
                 f"You step onto the {shrine.name} and its light "
                 f"restores {healed} HP. The shrine goes quiet."
             )
-            self._play("regen")
+            self._play("shrine")
         else:
             self.log.append(
                 f"The {shrine.name} glows, but you are already at "
@@ -2690,6 +2890,9 @@ class Game:
         self.cancel_targeting(log=False)
         self.inventory["blink_scroll"] -= 1
         self.player.position = destination
+        # A teleport snaps, even landing a tile away: never glide
+        # the hero across the floor to the blink destination.
+        self.visual_effects.snap(self.player)
         self.log.append(
             "You read a Blink Scroll — the world lurches and you "
             "blink to a new spot!"
@@ -3426,6 +3629,7 @@ class Game:
                 self.log.append(
                     "The smoke clears — ranged enemies can aim again."
                 )
+        self._check_low_hp()
 
 
     def minimap_markers(self) -> dict:
@@ -3768,7 +3972,13 @@ def draw(
     if shake != (0, 0):
         board = pygame.Surface(screen.get_size())
         board.fill(COLOR_BACKGROUND)
-    hero_x, hero_y = game.player.position
+    # Torch light/vignette travel with the hero sprite's glide
+    # instead of snapping to the logical tile a frame ahead of it
+    # (exactly the logical tile at rest / under reduced motion).
+    hero_x, hero_y = game.visual_effects.visual_position(
+        game.player, now_ms, tile_size=TILE_SIZE,
+        reduced_motion=game.reduced_motion,
+    )
     # Decorative wall torches (own seed stream, decoration only):
     # never on a door tile, drawn only once explored, and their
     # light pools only brighten visible tiles near a visible
@@ -3777,9 +3987,10 @@ def draw(
     wall_torches = [
         position
         for position in wall_torch_positions(game.grid, game._level_seed())
-        if position not in door_tiles
+        if position not in door_tiles and position not in game.pillars
     ]
     visible_torches = [p for p in wall_torches if p in game.visible]
+    biome = game.biome  # once per frame, not once per tile
     for y, row in enumerate(game.grid):
         for x, tile_value in enumerate(row):
             visible = (x, y) in game.visible
@@ -3825,7 +4036,7 @@ def draw(
                 warmth=warmth,
                 # Front face only above a known (explored) floor
                 # tile, so extrusion never reveals unseen layout.
-                biome=game.biome,
+                biome=biome,
                 front_face=(
                     tile_value != FLOOR
                     and y + 1 < GRID_HEIGHT
@@ -3869,8 +4080,8 @@ def draw(
         draw_vignette(
             board, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE, mode=mode,
             center=(
-                hero_x * TILE_SIZE + TILE_SIZE // 2,
-                hero_y * TILE_SIZE + TILE_SIZE // 2,
+                round(hero_x * TILE_SIZE) + TILE_SIZE // 2,
+                round(hero_y * TILE_SIZE) + TILE_SIZE // 2,
             ),
             radius=8 * TILE_SIZE,
             strength=vignette_strength(game.brightness),
@@ -3949,6 +4160,26 @@ def draw(
                 board, door, font, tile=TILE_SIZE, mode=mode,
                 dimmed=door.position not in game.visible, palette=palette,
             )
+    # Room variety: explored-only like doors/stairs, dimmed from
+    # memory, so none of it ever reveals unseen layout.
+    for position, kind in game.decor.items():
+        if position in game.explored:
+            draw_decor(
+                board, position, kind, tile=TILE_SIZE, mode=mode,
+                dimmed=position not in game.visible,
+            )
+    for position in game.vault_tiles:
+        if position in game.explored:
+            draw_vault_trim(
+                board, position, tile=TILE_SIZE, mode=mode,
+                dimmed=position not in game.visible,
+            )
+    for position in game.pillars:
+        if position in game.explored:
+            draw_pillar(
+                board, position, font, tile=TILE_SIZE, mode=mode,
+                dimmed=position not in game.visible, palette=palette,
+            )
     # Depth-sorted entities: shrines, items, enemies, and the hero
     # draw back-to-front (by row, then column), so a fighter lower
     # on screen overlaps one above it — the pseudo-3D depth cue
@@ -4023,17 +4254,18 @@ def draw(
                     palette=palette,
                 ),
             ))
+    # Fighters depth-sort by where they are drawn (glide position),
+    # so crossing a row boundary mid-glide never pops the painter
+    # order a frame before the sprite arrives.
     for enemy in game.enemies:
         if enemy.is_alive and enemy.position in game.visible:
-            entities.append((
-                enemy.position[1], enemy.position[0], 2,
-                fighter_draw(enemy, False),
-            ))
+            visual = game.visual_effects.visual_position(
+                enemy, now_ms, tile_size=TILE_SIZE,
+                reduced_motion=game.reduced_motion,
+            )
+            entities.append((visual[1], visual[0], 2, fighter_draw(enemy, False)))
     if game.player.is_alive:
-        entities.append((
-            game.player.position[1], game.player.position[0], 3,
-            fighter_draw(game.player, True),
-        ))
+        entities.append((hero_y, hero_x, 3, fighter_draw(game.player, True)))
     for _row, _col, _layer, draw_entity in sorted(
         entities, key=lambda entry: entry[:3]
     ):
@@ -4090,6 +4322,19 @@ def draw(
         now_ms=now_ms,
         reduced_motion=game.reduced_motion,
     )
+
+    def visual_center(fighter):
+        # Markers ring the sprite where it is drawn (mid-glide
+        # included), not the logical tile it is travelling to.
+        vx, vy = game.visual_effects.visual_position(
+            fighter, now_ms, tile_size=TILE_SIZE,
+            reduced_motion=game.reduced_motion,
+        )
+        return (
+            round(vx * TILE_SIZE) + TILE_SIZE // 2,
+            round(vy * TILE_SIZE) + TILE_SIZE // 2,
+        )
+
     target = game.selected_target
     if (
         game.targeting_mode
@@ -4097,10 +4342,7 @@ def draw(
         and target.is_alive
         and target.position in game.visible
     ):
-        center = (
-            target.position[0] * TILE_SIZE + TILE_SIZE // 2,
-            target.position[1] * TILE_SIZE + TILE_SIZE // 2,
-        )
+        center = visual_center(target)
         # Crosshair plus text label: selection is never color alone.
         pygame.draw.circle(board, color_target, center, TILE_SIZE // 2, 2)
         pygame.draw.line(
@@ -4129,10 +4371,7 @@ def draw(
     ):
         # Ring plus text label, like TARGET: never color alone, and
         # only ever on a currently visible enemy.
-        center = (
-            inspected.position[0] * TILE_SIZE + TILE_SIZE // 2,
-            inspected.position[1] * TILE_SIZE + TILE_SIZE // 2,
-        )
+        center = visual_center(inspected)
         pygame.draw.circle(board, color_target, center, TILE_SIZE // 2, 2)
         label = font.render("INSPECT", True, color_target)
         board.blit(
@@ -4141,10 +4380,7 @@ def draw(
         )
     boss = game.living_boss()
     if boss is not None and boss.position in game.visible:
-        center = (
-            boss.position[0] * TILE_SIZE + TILE_SIZE // 2,
-            boss.position[1] * TILE_SIZE + TILE_SIZE // 2,
-        )
+        center = visual_center(boss)
         pygame.draw.circle(board, color_boss, center, TILE_SIZE // 2, 3)
         label = font.render("BOSS", True, color_boss)
         board.blit(
@@ -4155,10 +4391,7 @@ def draw(
         # Grey puffs ring the hero while smoke suppresses aim;
         # the HUD SMOKE tag names the turns, so the state is
         # never shape/color alone.
-        center = (
-            game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
-            game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
-        )
+        center = visual_center(game.player)
         for dx, dy in ((-10, -8), (0, -12), (10, -8), (-11, 4), (11, 4)):
             pygame.draw.circle(
                 board, (170, 175, 185),
@@ -4267,16 +4500,26 @@ def draw(
             (0, hud_top), (GRID_WIDTH * TILE_SIZE - 1, hud_top), 2,
         )
     minimap = minimap_rect(
-        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
+        GRID_WIDTH,
+        GRID_HEIGHT,
+        GRID_WIDTH * TILE_SIZE,
+        hud_top,
+        large_text=game.large_text,
     )
     draw_minimap(
         screen,
         game.grid,
         game.minimap_markers(),
-        font,
+        hud_font,
         rect=minimap,
         mode=mode,
         palette=palette,
+        biome=game.biome,
+        # Real clock, not the hit-stop animation clock: the hero
+        # diamond's slow pulse should not freeze mid-breath.
+        now_ms=real_ms,
+        reduced_motion=game.reduced_motion,
+        large_text=game.large_text,
     )
     # HP bar under the minimap (0.20.0), beside the numeric HP in
     # the first HUD line — a redundant cue, never color alone,
