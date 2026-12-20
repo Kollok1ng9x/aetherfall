@@ -142,7 +142,7 @@ def test_hud_effects_carry_pips_beside_counts():
         apply_status(game.player, status_template(key))
     game.smoke_turns = 3
     text = "\n".join(game.hud_lines())
-    assert "POISONED (3 turns [###]," in text
+    assert "POISONED (3 turns [###])" in text
     assert "REGENERATING (+2 HP/turn, 5 turns [#####])" in text
     assert "FROZEN (2 turns [##])" in text
     assert "SMOKE (3 turns [###])" in text
@@ -180,8 +180,8 @@ def test_hud_with_pips_and_aiming_fits_beside_minimap(large_text):
     minimap_left = minimap_rect(
         GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
     )[0]
-    # Effects line (index 3 large / 2 normal) carries the pips.
-    effects_line = game.hud_lines()[3 if large_text else 2]
+    # Status line (index 2 at both text sizes) carries the pips.
+    effects_line = game.hud_lines()[2]
     assert font.size(effects_line)[0] < minimap_left - 16, effects_line
     # The aiming warning rides the target line; it must fit too.
     warning = f"{game.aiming_warning()}  (L inspect)"

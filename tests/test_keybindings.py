@@ -179,7 +179,7 @@ def test_controls_text_uses_active_bindings():
 def test_hud_and_log_use_active_bindings():
     bindings, _ = apply_keybinding_overrides({"shoot": "j"})
     game = Game(seed=42, keybindings=bindings)
-    assert "J shoot" in game.hud_lines()[-1]
+    assert any("shoot J" in line for line in game.help_lines())
     assert any("J shoots" in message for message in game.log)
 
 

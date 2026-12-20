@@ -114,10 +114,15 @@ def test_toggle_mute_is_free_persists_and_names_state(tmp_path):
     assert load_palette_preference(path) == "colorblind"  # preserved
     assert game.turn_count == turns and game.player.hp == hp
     assert get_status(game.player, "frozen").turns_remaining == 2
-    assert "Sound: off (M)" in game.hud_lines()[2]
+    assert "Sound: off (M toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
+    assert "Sound:" not in "\n".join(game.hud_lines())
     assert game.toggle_mute() is False
     assert "Sound: on." in game.log[-1]
-    assert "Sound: on (M)" in game.hud_lines()[2]
+    assert "Sound: on (M toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
     # The frozen recovery is still there to spend afterwards.
     game.wait()
     assert get_status(game.player, "frozen").turns_remaining == 1
@@ -192,7 +197,10 @@ def test_mute_action_is_remappable_and_menu_key_fixed():
     assert not game.muted
     handle_key(pygame.K_n, game)
     assert game.muted
-    assert "Sound: off (N)" in game.hud_lines()[2]
+    # The menu names the state (its fixed M key toggles there).
+    assert "Sound: off (M toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
     # On the menu the fixed M still toggles, so run start is safe
     # whatever the remap; a mute remap onto 1 cannot steal Story.
     menu = Game(seed=42, keybindings=bindings, choosing_difficulty=True)
@@ -229,12 +237,15 @@ def test_mute_cli_flag_and_survives_restart_and_load(tmp_path, monkeypatch):
     )
 
 
-def test_large_text_hud_names_sound_and_fits():
+def test_large_text_hud_fits_and_sound_lives_in_menu():
     from aetherfall.sprites import minimap_rect
 
     game = Game(seed=42, large_text=True, muted=True)
     lines = game.hud_lines()
-    assert any("Sound: off (M)" in line for line in lines)
+    assert not any("Sound:" in line for line in lines)
+    assert any(
+        "Sound: off" in line for line in game.difficulty_menu_lines()
+    )
     font = pygame.font.SysFont(None, 24, bold=True)
     minimap_left = minimap_rect(
         GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE

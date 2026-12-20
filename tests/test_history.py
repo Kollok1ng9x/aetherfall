@@ -364,8 +364,9 @@ def test_records_lines_fit_panel_and_window(tmp_path, large_text):
 
 def test_hud_help_and_log_advertise_records():
     game = Game(seed=42)
-    assert "P past runs" in game.hud_lines()[2]
+    assert "P past runs" not in "\n".join(game.hud_lines())
     assert any("past runs P" in line for line in game.help_lines())
     assert any("shows best and" in m for m in game.log)
     large = Game(seed=42, large_text=True)
-    assert "P past" in large.hud_lines()[-1]
+    assert "P past" not in "\n".join(large.hud_lines())
+    assert any("past runs P" in line for line in large.help_lines())

@@ -140,13 +140,16 @@ def test_pickup_equips_better_armor_and_drops_old_on_floor():
     assert any("leave the Leather Armor" in m for m in game.log)
 
 
-def test_hud_shows_armor_and_total_defense():
+def test_inventory_shows_armor_and_total_defense():
     game = open_game()
-    assert "Armor: none, defense 2" in game.hud_lines()[0]
+    assert "Armor: none, defense 2" in "\n".join(game.inventory_lines())
     game.items = [armor_item("chainmail", 2)]
     game._pick_up_items()
-    assert "Armor: Chainmail (+2), defense 4" in game.hud_lines()[0]
-    assert "Stun bombs:" in game.hud_lines()[1]
+    assert "Armor: Chainmail (+2), defense 4" in "\n".join(
+        game.inventory_lines()
+    )
+    # The HUD supplies row stays compact: short labels only.
+    assert "Stun " in game.hud_lines()[1]
 
 
 def test_armor_save_load_round_trip():

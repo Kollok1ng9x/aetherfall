@@ -253,7 +253,10 @@ def test_palette_toggle_reachable_from_menu_and_in_game():
     handle_key(pygame.K_c, game)
     assert game.palette == PALETTE_DEFAULT
     assert game.turn_count == turns
-    assert "Palette: Default (C)" in game.hud_lines()[2]
+    assert "Palette: Default (C toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
+    assert "Palette:" not in "\n".join(game.hud_lines())
 
 
 def test_palette_action_is_remappable():
@@ -264,7 +267,10 @@ def test_palette_action_is_remappable():
     assert game.palette == PALETTE_DEFAULT
     handle_key(pygame.K_n, game)
     assert game.palette == PALETTE_COLORBLIND
-    assert "Palette: Colorblind-friendly (N)" in game.hud_lines()[2]
+    # The menu names the state (its fixed C key toggles there).
+    assert "Palette: Colorblind-friendly (C toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
 
 
 def test_palette_survives_restart_and_load(tmp_path, monkeypatch):

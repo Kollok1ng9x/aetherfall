@@ -93,7 +93,9 @@ def test_large_hud_lines_fit_beside_minimap():
         {"stun_bomb": 2, "frost_bomb": 1, "blink_scroll": 1, "brass_key": 1}
     )
     lines = game.hud_lines()
-    assert len(lines) == 6
+    # Clean HUD: three lines (run / supplies / status) at both
+    # text sizes — settings states moved to the menu.
+    assert len(lines) == 3
     font = pygame.font.SysFont(None, 24, bold=True)
     hud_top = GRID_HEIGHT * TILE_SIZE
     minimap_left = minimap_rect(
@@ -101,12 +103,16 @@ def test_large_hud_lines_fit_beside_minimap():
     )[0]
     for line in lines:
         assert font.size(line)[0] < minimap_left - 16, line
-    # 6 HUD lines + target + 1 log line fit the HUD height.
-    assert 4 + 8 * 21 <= HUD_HEIGHT
+    # Layout fit at large-text spacing: the 3 HUD lines and the
+    # target row end by y=114; the last log line sits at
+    # HUD_HEIGHT-8-26 with a 24px font, ending inside the HUD.
+    assert 6 + 3 * 26 + 6 + 24 <= HUD_HEIGHT
+    assert HUD_HEIGHT - 8 - 26 + 24 <= HUD_HEIGHT
     joined = "\n".join(lines)
-    assert "Frost: 1" in joined
-    assert "Keys: 1" in joined
-    assert "Large text (T)" in joined
+    assert "Frost 1" in joined
+    assert "Keys 1" in joined
+    assert "Large text" not in joined
+    assert "Fullscreen" not in joined
 
 
 def test_draw_large_text_both_renderers():

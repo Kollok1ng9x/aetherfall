@@ -386,9 +386,10 @@ def test_draw_inspect_overlay_both_renderers_large_text():
 
 def test_hud_help_and_log_advertise_inspect():
     game = Game(seed=42)
-    assert "L inspect" in game.hud_lines()[2]
+    assert "L inspect" not in "\n".join(game.hud_lines())
     assert any("Inspect L (cycles visible enemies)" in l
                for l in game.help_lines())
     assert any("inspects visible enemies" in m for m in game.log)
     large = Game(seed=42, large_text=True)
-    assert "L inspect" in large.hud_lines()[-1]
+    assert "L inspect" not in "\n".join(large.hud_lines())
+    assert any("Inspect L" in l for l in large.help_lines())

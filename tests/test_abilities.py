@@ -127,7 +127,8 @@ def test_dash_moves_two_tiles_costs_turn_starts_cooldown():
     assert not game.dash_mode
     assert game.ability_cooldown("dash") == 5
     assert "O Road Dash [#####]5" in game.ability_text()
-    assert any("Road Dash" in line for line in game.hud_lines())
+    # The HUD status row is compact: label + exact turns left.
+    assert any("Dash 5" in line for line in game.hud_lines())
 
 
 def test_dash_cooldown_counts_down_and_blocks_until_ready():
@@ -347,11 +348,12 @@ def test_ability_keys_do_nothing_on_menu():
 def test_hud_pips_normal_and_large_text():
     game = open_game()
     game.dash(1, 0)
-    assert any("O Road Dash [#####]5" in line for line in game.hud_lines())
+    assert any("Dash 5 / Whirl ready" in line for line in game.hud_lines())
     large = open_game(large_text=True)
-    large.smoke_turns = 2  # effects active: compact names
     large.dash(1, 0)
-    assert any("O Dash [#####]5" in line for line in large.hud_lines())
+    large.smoke_turns = 2  # effects active: compact names
+    assert any("Dash 5" in line for line in large.hud_lines())
+    assert any("SMOKE (2 turns [##])" in line for line in large.hud_lines())
 
 
 def test_save_roundtrip_and_old_save_defaults():

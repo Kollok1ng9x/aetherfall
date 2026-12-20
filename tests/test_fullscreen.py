@@ -111,10 +111,15 @@ def test_toggle_fullscreen_is_free_persists_and_names_state(tmp_path):
     assert load_palette_preference(path) == "colorblind"  # preserved
     assert game.turn_count == turns and game.player.hp == hp
     assert get_status(game.player, "frozen").turns_remaining == 2
-    assert "Fullscreen: on (F11)" in game.hud_lines()[0]
+    assert "Fullscreen: on (F11 toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
+    assert "Fullscreen" not in "\n".join(game.hud_lines())
     assert game.toggle_fullscreen() is False
     assert "Fullscreen: off, windowed (F11 toggles)." in game.log[-1]
-    assert "Fullscreen: off (F11)" in game.hud_lines()[0]
+    assert "Fullscreen: off (F11 toggles)" in "\n".join(
+        game.difficulty_menu_lines()
+    )
     # The frozen recovery is still there to spend afterwards.
     game.wait()
     assert get_status(game.player, "frozen").turns_remaining == 1
@@ -230,7 +235,12 @@ def test_hud_names_fullscreen_and_fits_beside_minimap():
         ]
         game.explored.update({(1, 1), (2, 2)})
         lines = game.hud_lines()
-        assert any("Fullscreen: on (F11)" in line for line in lines)
+        # Fullscreen state is named in the menu, never the HUD.
+        assert not any("Fullscreen" in line for line in lines)
+        assert any(
+            "Fullscreen: on" in line
+            for line in game.difficulty_menu_lines()
+        )
         font = pygame.font.SysFont(
             None, 24 if large_text else 20, bold=large_text
         )

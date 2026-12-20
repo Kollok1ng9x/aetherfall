@@ -216,10 +216,10 @@ def test_pickup_hud_inventory_help_and_inspect_name_smoke():
     game._pick_up_items()
     assert game.smoke_bomb_count() == 1
     assert any("pick up a Smoke Bomb" in m for m in game.log)
-    assert "Smoke bombs: 1" in game.hud_lines()[1]
+    assert "Smoke 1" in game.hud_lines()[1]
     large = open_game(large_text=True)
     large.inventory["smoke_bomb"] = 2
-    assert "Smoke: 2" in "\n".join(large.hud_lines())
+    assert "Smoke 2" in "\n".join(large.hud_lines())
     text = "\n".join(game.inventory_lines())
     assert "Smoke Bomb x1 — V use: clear enemy aim" in text
     assert "cannot aim for 3 turns" in text

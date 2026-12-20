@@ -137,7 +137,7 @@ def test_pickup_and_hud_count():
     game._pick_up_items()
     assert game.blink_scroll_count() == 1
     assert any("pick up a Blink Scroll" in m for m in game.log)
-    assert "Blink scrolls: 1" in game.hud_lines()[1]
+    assert "Blink 1" in game.hud_lines()[1]
     # Scrolls are not potions and never inflate the potion count.
     assert game.potion_count() == 1
 

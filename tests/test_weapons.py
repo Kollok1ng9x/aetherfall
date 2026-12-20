@@ -103,12 +103,14 @@ def test_pickup_equips_better_weapon_and_drops_old():
     assert any("leave the Dagger" in m for m in game.log)
 
 
-def test_hud_shows_weapon_and_total_attack():
+def test_inventory_shows_weapon_and_total_attack():
     game = open_game()
-    assert "Weapon: none, attack 8" in game.hud_lines()[0]
+    assert "Weapon: none, attack 8" in "\n".join(game.inventory_lines())
     game.items = [weapon_item("axe")]
     game._pick_up_items()
-    assert "Weapon: Axe (+3), attack 11" in game.hud_lines()[0]
+    assert "Weapon: Axe (+3), attack 11" in "\n".join(
+        game.inventory_lines()
+    )
 
 
 def test_weapon_save_load_and_old_save_unarmed():

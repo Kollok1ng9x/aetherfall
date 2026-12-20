@@ -331,15 +331,16 @@ def test_draw_overlays_both_renderers_large_text_and_menu():
 
 def test_hud_and_opening_log_advertise_overlays():
     game = Game(seed=42)
-    assert "I inventory" in game.hud_lines()[2]
-    assert "F1 help" in game.hud_lines()[2]
+    # Only the tiny F1 hint rides the HUD supplies row now; the
+    # overlay keys themselves are advertised in the help.
+    assert "F1 help" in game.hud_lines()[1]
+    assert "I inventory" not in "\n".join(game.hud_lines())
     assert any("inspect your inventory" in m for m in game.log)
     large = Game(seed=42, large_text=True)
-    assert "I items" in large.hud_lines()[-1]
-    assert "F1 help" in large.hud_lines()[-1]
-    # The poison HUD line names the active heal key, not a fixed Q.
+    assert "F1 help" in large.hud_lines()[1]
+    # The inventory names the active heal key, not a fixed Q.
     bindings, errors = apply_keybinding_overrides({"heal": "u"})
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
     apply_status(game.player, status_template("poison"))
-    assert any("U cures" in line for line in game.hud_lines())
+    assert any("U drink" in line for line in game.inventory_lines())
