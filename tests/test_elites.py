@@ -27,6 +27,7 @@ from aetherfall.core.savegame import SaveError
 from aetherfall.core.status import apply_status
 from aetherfall.main import (
     Game,
+    load_affix_settings,
     load_elite_settings,
     load_enemy_templates,
     status_template,
@@ -192,6 +193,7 @@ def test_elites_spawn_deterministically_from_level_three():
 def test_elite_scaling_applies_after_difficulty():
     templates = load_enemy_templates()
     settings = load_elite_settings()
+    affixes = {affix.key: affix for affix in load_affix_settings()}
     found = 0
     for seed in range(40):
         game = Game(seed=seed, difficulty="hard")
@@ -204,14 +206,22 @@ def test_elite_scaling_applies_after_difficulty():
             found += 1
             template = templates[enemy.key]
             base_hp = template["hp"] + difficulty.enemy_hp_bonus(4)
-            assert enemy.max_hp == math.ceil(base_hp * settings.hp_multiplier)
+            # Spawned elites roll an affix, whose reduced stat trade
+            # replaces part of the plain elite bonus (see
+            # tests/test_elite_affixes.py).
+            affix = affixes[enemy.elite_affix]
+            assert enemy.max_hp == math.ceil(base_hp * affix.hp_multiplier)
             assert enemy.hp == enemy.max_hp
             assert enemy.attack == (
                 template["attack"]
                 + difficulty.enemy_attack_bonus(4)
-                + settings.attack_bonus
+                + affix.attack_bonus
             )
-            assert enemy.name == f"Elite {template['name']}"
+            assert enemy.name == (
+                f"{affix.name} Elite {template['name']}"
+            )
+            assert affix.hp_multiplier < settings.hp_multiplier
+            assert affix.attack_bonus < settings.attack_bonus
     assert found > 0
 
 
