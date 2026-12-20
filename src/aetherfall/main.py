@@ -273,6 +273,8 @@ from aetherfall.menu_render import (
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
     RENDERER_SPRITES,
+    draw_attack_arc,
+    draw_boss_intro,
     draw_damage_direction,
     draw_death_dissolve,
     draw_decor,
@@ -280,6 +282,7 @@ from aetherfall.sprites import (
     draw_fighter,
     draw_floater,
     draw_glow,
+    draw_glow_trails,
     draw_hp_bar,
     draw_item,
     draw_minimap,
@@ -799,6 +802,12 @@ class Game:
         # motion still stills motion outright at every speed.
         self.animation_speed = normalize_animation_speed(animation_speed)
         self.animation_clock = AnimationSpeedClock()
+        # End-screen entrance clock (presentation only, never
+        # saved): animation-clock ms when the death banner first
+        # appeared, so it can settle in (core/end_screen.py).
+        # ``draw`` stamps/clears it; a loaded dead save simply
+        # plays the entrance once.
+        self._end_screen_started_ms: int | None = None
         # Plain-text log export destination (F12); front end passes
         # the default path, tests pass a temp file. None means the
         # default ~/.aetherfall/log-export.txt at export time.
@@ -3996,6 +4005,13 @@ class Game:
             "dash", self.turn_count
         )
         self._dash_i_frames = True
+        # Afterimage streak (core/glow_trails.py): noted here, at
+        # the real dash site, so a fast double-step (the same
+        # two-tile jump to the frame observer) never streaks.
+        # Presentation only; nothing is saved.
+        self.visual_effects.note_dash(
+            self.player, self.player.position, destination
+        )
         self.player.position = destination
         self.log.append(f"You use {name} — two tiles in a blur!")
         self._play("shoot")
@@ -4062,6 +4078,7 @@ class Game:
             self.log.append(
                 resolve_attack(self.player, target, verb="strikes")
             )
+            self._note_attack(self.player, target, attacker_is_hero=True)
         self._play(
             "enemy_death"
             if any(not target.is_alive for target in targets)
@@ -4377,6 +4394,7 @@ class Game:
                 verb="shoots",
             )
         )
+        self._note_attack(self.player, target, attacker_is_hero=True)
         self._play("enemy_death" if not target.is_alive else "shoot")
         self._check_boss_defeat()
         self._tutorial_advance("bow")
@@ -4488,6 +4506,7 @@ class Game:
         if enemy is not None:
             self.cancel_targeting(log=False)
             self.log.append(resolve_attack(self.player, enemy))
+            self._note_attack(self.player, enemy, attacker_is_hero=True)
             self._play("enemy_death" if not enemy.is_alive else "hit")
             self._check_boss_defeat()
             self._tutorial_advance("attack")
@@ -4890,6 +4909,20 @@ class Game:
                 self.player.position, enemy.position, damage
             )
 
+    def _note_attack(self, attacker, victim, *, attacker_is_hero=False):
+        """Note a real attack for its arc/streak (presentation only).
+
+        Only attacks the player may see are noted: hero attacks
+        always (their targets are visible by construction), enemy
+        attacks only while the attacker is visible, so an arc can
+        never reveal an unseen enemy. Trap/poison/bomb damage
+        never calls this. See core/sprite_animation.py.
+        """
+        if attacker_is_hero or attacker.position in self.visible:
+            self.visual_effects.note_attack(
+                attacker, victim, attacker_is_hero=attacker_is_hero
+            )
+
     def _enemy_turns(self) -> None:
         if self.tutorial_active:
             # Training dummies never move or strike back; only
@@ -4979,6 +5012,7 @@ class Game:
                     )
                 )
                 self._note_hero_damage(enemy, hp_before)
+                self._note_attack(enemy, self.player)
                 self._play("player_hurt")
                 continue
             enemy.aiming = False
@@ -5004,6 +5038,7 @@ class Game:
                 hp_before = self.player.hp
                 self.log.append(resolve_attack(enemy, self.player))
                 self._note_hero_damage(enemy, hp_before)
+                self._note_attack(enemy, self.player)
                 self._play("player_hurt")
         self._check_boss_defeat()
         self._record_kills()
@@ -5331,7 +5366,10 @@ def draw(
     motes drifting in the torchlight (visible tiles only), and an
     enemy's first reveal materializes over ~200ms (fade/rise/scale
     plus a shape ring — circle, elite diamond, boss double octagon;
-    reduced motion is instant, shapes keeps ring/fade/rise).
+    reduced motion is instant, shapes keeps ring/fade/rise), and
+    gliding fighters leave glow trails with dash afterimages
+    (core/glow_trails.py; under entities/telegraphs, removed by
+    reduced motion or effects intensity 0).
     ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
@@ -5467,6 +5505,10 @@ def draw(
                 # Front face only above a known (explored) floor
                 # tile, so extrusion never reveals unseen layout.
                 biome=biome,
+                # Real depth so hash-placed biome decals
+                # (core/tile_texture.py) weather more as the
+                # descent deepens; presentation only.
+                depth=game.level,
                 front_face=(
                     tile_value != FLOOR
                     and y + 1 < GRID_HEIGHT
@@ -5640,6 +5682,20 @@ def draw(
         if spawn is not None:
             # Rise into place: starts sunk below the tile centre.
             offset = (offset[0], offset[1] + spawn.y_offset_px)
+        # Walk pose while gliding (per-species gait; None at rest
+        # or under reduced motion) and boss-intro scale pulse.
+        walk = game.visual_effects.walk_pose(
+            fighter, now_ms, reduced_motion=game.reduced_motion)
+        intro = None
+        if not is_hero and fighter.is_boss:
+            intro = game.visual_effects.boss_intro_state(
+                fighter, now_ms,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            )
+        base_scale = spawn.scale if spawn is not None else 1.0
+        if intro is not None:
+            base_scale *= intro.scale_pulse
 
         def draw_one():
             if spawn is not None:
@@ -5654,7 +5710,9 @@ def draw(
                 is_hero=is_hero, palette=palette, offset=offset,
                 flash=flash, shadow_offset=shadow_offset,
                 alpha=spawn.alpha if spawn is not None else 255,
-                scale=spawn.scale if spawn is not None else 1.0,
+                scale=base_scale * (walk.scale_x if walk else 1.0),
+                scale_y=base_scale * (walk.scale_y if walk else 1.0),
+                walk=walk,
             )
 
         return draw_one
@@ -5691,6 +5749,21 @@ def draw(
                     reduced_motion=game.reduced_motion,
                 ),
             )
+    # Movement glow trails + dash afterimages (core/glow_trails.py):
+    # lag-sampled ghosts along each visible fighter's glide path,
+    # above tiles/vignette/glows but below every entity, particle,
+    # and telegraph, so they never hide a fighter or a marker.
+    # Raw intensity like the dissolve/spawn motes; reduced motion
+    # or intensity 0 resolves to no ghosts at all.
+    draw_glow_trails(
+        board,
+        game.visual_effects.trails(
+            now_ms,
+            intensity=game.effects_intensity,
+            reduced_motion=game.reduced_motion,
+        ),
+        tile=TILE_SIZE, mode=mode, palette=palette,
+    )
     entities = []
     for shrine in game.shrines:
         if shrine.position in game.explored:
@@ -5752,6 +5825,25 @@ def draw(
             board, dissolve, font, tile=TILE_SIZE, mode=mode,
             palette=palette, reduced_motion=game.reduced_motion,
         )
+    # Attack arcs/streaks and boss intros above entities and
+    # dissolves, below floaters/telegraphs/markers. Arcs come
+    # only from explicitly noted visible attacks; intros only
+    # for a visible boss's first sighting (core/sprite_animation).
+    for arc in game.visual_effects.attack_arcs(
+        now_ms,
+        intensity=game.effects_intensity,
+        reduced_motion=game.reduced_motion,
+    ):
+        draw_attack_arc(
+            board, arc, tile=TILE_SIZE, mode=mode, palette=palette)
+    for intro in game.visual_effects.boss_intros(
+        now_ms,
+        intensity=game.effects_intensity,
+        reduced_motion=game.reduced_motion,
+    ):
+        draw_boss_intro(
+            board, intro, font, tile=TILE_SIZE, mode=mode,
+            palette=palette)
     floater_font = (
         pygame.font.SysFont(None, 24, bold=True) if game.large_text else font
     )
@@ -6091,6 +6183,9 @@ def draw(
             bar_rect[1] + bar_rect[3] + 3,
         ),
     )
+    if game.player.is_alive:
+        # Re-arm the end-screen entrance for the next death.
+        game._end_screen_started_ms = None
     if (
         not game.player.is_alive
         and not game.choosing_difficulty
@@ -6196,10 +6291,17 @@ def _draw_death_banner(
     """Death screen: title, share line, restart footer hint.
 
     Text stays here (``death_banner_lines``); geometry is in
-    ``core/menu.py`` and drawing in ``menu_render.py``, in the
-    title screen's panel language. The share line is the middle
-    line, untruncated at both text sizes for ordinary seeds.
+    ``core/menu.py``, entrance/emblem/ember math in
+    ``core/end_screen.py``, and drawing in ``menu_render.py``,
+    in the title screen's panel language. The share line is the
+    middle line, untruncated at both text sizes for ordinary
+    seeds. The entrance clock is stamped on first appearance
+    (presentation only; restart input is never blocked).
     """
+    started = game._end_screen_started_ms
+    if started is None or now_ms < started:
+        started = now_ms
+        game._end_screen_started_ms = now_ms
     draw_death_screen(
         screen,
         game.death_banner_lines(),
@@ -6214,7 +6316,11 @@ def _draw_death_banner(
         mode=mode,
         now_ms=now_ms,
         reduced_motion=game.reduced_motion,
+        elapsed_ms=now_ms - started,
+        intensity=game.effects_intensity,
     )
+
+
 def _draw_difficulty_menu(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
     palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,

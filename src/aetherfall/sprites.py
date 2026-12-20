@@ -46,7 +46,12 @@ never from memory); overlay/menu/death panels are beveled with
 corner rivets and the HUD gains an HP bar beside the numeric HP.
 Ambient depth (0.21.0): floors darken toward explored neighbouring
 walls (ambient occlusion, deeper in corners, capped alpha) and dust
-motes drift in the torchlight on visible tiles only. Richer sprites:
+motes drift in the torchlight on visible tiles only. Biome tile
+decals (core/tile_texture.py): sparse hash-placed, shape-coded
+cracks/rubble, moss, ember seams, frost rime, and aether veins on
+floors and walls, denser and larger as depth wear grows, blended
+over the tile color so lighting/memory carry through; shapes and
+high-contrast tiles stay clean. Richer sprites:
 hero/enemies/boss carry palette-derived shading (rim light, folds,
 facets, distinguishing features per type — fangs, ribs, sigils,
 pauldrons, scale diamonds) and items carry glints and material
@@ -87,12 +92,13 @@ before anyone draws it a sprite.
 
 from __future__ import annotations
 
+import math
 import os
 from functools import lru_cache
 
 import pygame
 
-from aetherfall.core.biomes import Biome, apply_tint
+from aetherfall.core.biomes import BIOMES, Biome, apply_tint
 from aetherfall.core.combat import Fighter
 from aetherfall.core.death_dissolve import (
     DISSOLVE_COLS,
@@ -136,6 +142,14 @@ from aetherfall.core.shrines import Shrine
 from aetherfall.core.spawn_animation import BOSS_INNER_RING, ring_points
 from aetherfall.core.status import get_status
 from aetherfall.core.status_display import pip_layout
+from aetherfall.core.tile_texture import (
+    SURFACE_FLOOR,
+    SURFACE_WALL_FRONT,
+    SURFACE_WALL_TOP,
+    TileDecal,
+    decal_accent,
+    tile_decals,
+)
 from aetherfall.core.traps import Trap
 from aetherfall.core.visuals import (
     AO_CORNER_ALPHA,
@@ -563,20 +577,23 @@ def draw_death_dissolve(
     )
     if mode != RENDERER_SPRITES:
         return
-    # Chunks that broke off: squares (not round burst sparks) in
-    # the fighter's lightened color, every fourth a pale speck.
+    # Chunks that broke off, shaped/moving per species (slime
+    # drops, imp embers, wraith snow, golem rubble...; see
+    # core/sprite_animation.py) in the fighter's lightened
+    # color, every fourth a pale speck.
+    shape = getattr(state, "particle_shape", "square")
+    span = tile * 2
+    overlay = pygame.Surface((span, span), pygame.SRCALPHA)
     for index, (dx, dy, size, alpha) in enumerate(state.particles):
         chunk_color = (
             semantic_color(palette, "stairs")
             if index % 4 == 3
             else shade(color, 1.3)
         )
-        chunk = pygame.Surface((size, size), pygame.SRCALPHA)
-        chunk.fill((*chunk_color, alpha))
-        screen.blit(
-            chunk,
-            (center[0] + dx - size // 2, center[1] + dy - size // 2),
-        )
+        _draw_death_chunk(
+            overlay, (span // 2 + dx, span // 2 + dy),
+            size, alpha, chunk_color, shape)
+    screen.blit(overlay, (center[0] - span // 2, center[1] - span // 2))
 
 
 def draw_spawn_animation(
@@ -656,6 +673,387 @@ def draw_spawn_animation(
                 overlay, (*mote_color, alpha), point, size
             )
     screen.blit(overlay, (center[0] - span // 2, center[1] - span // 2))
+
+
+
+
+def _arc_points(center, radius, start_deg, end_deg, steps=18):
+    return [
+        (
+            center[0] + radius * math.cos(math.radians(
+                start_deg + (end_deg - start_deg) * i / steps)),
+            center[1] + radius * math.sin(math.radians(
+                start_deg + (end_deg - start_deg) * i / steps)),
+        )
+        for i in range(steps + 1)
+    ]
+
+
+def draw_attack_arc(
+    screen: pygame.Surface,
+    state,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Per-species attack arc (melee) or streak (ranged), both renderers.
+
+    ``state`` is a ``core.sprite_animation.AttackArcState`` from an
+    explicitly noted attack. Melee sweeps a crescent around the
+    attacker toward the victim — shape per species (wing double
+    arc, dagger thin/short, splat blobs, sigil diamond, slam ring,
+    fang twin arcs, boss wide sweep); ranged draws a travelling
+    streak with a shaped head. Dark outline under the palette
+    fighter color plus a pale hairline, so it reads by shape in
+    grayscale/shapes/colorblind. Impact sparks are sprites-only,
+    matching the spawn/dissolve particle convention. Drawn by the
+    caller above entities, below telegraphs/markers.
+    """
+    if state.alpha <= 0:
+        return
+    color = fighter_color(
+        palette, key=state.key, default_color=state.color,
+        is_hero=state.is_hero,
+    )
+    attacker = _center(state.attacker_position, tile)
+    victim = _center(state.victim_position, tile)
+    span_w = abs(victim[0] - attacker[0]) + tile * 3
+    span_h = abs(victim[1] - attacker[1]) + tile * 3
+    overlay = pygame.Surface((span_w, span_h), pygame.SRCALPHA)
+    origin = (min(attacker[0], victim[0]) - tile * 3 // 2,
+              min(attacker[1], victim[1]) - tile * 3 // 2)
+
+    def local(point):
+        return (point[0] - origin[0], point[1] - origin[1])
+
+    def stroke(points, width, alpha=None):
+        alpha = state.alpha if alpha is None else alpha
+        if len(points) < 2 or alpha <= 0:
+            return
+        pts = [local(p) for p in points]
+        pygame.draw.lines(
+            overlay, (*COLOR_OUTLINE, alpha), False, pts, width + 3)
+        pygame.draw.lines(overlay, (*color, alpha), False, pts, width)
+        if width >= 3:
+            pygame.draw.lines(
+                overlay, (255, 246, 230, round(alpha * 0.85)),
+                False, pts, 1)
+
+    if state.ranged:
+        # Streak head travels attacker -> victim; tail trails it.
+        head_t = min(1.0, state.progress * 1.6)
+        tail_t = max(0.0, head_t - 0.45)
+        head = (attacker[0] + (victim[0] - attacker[0]) * head_t,
+                attacker[1] + (victim[1] - attacker[1]) * head_t)
+        tail = (attacker[0] + (victim[0] - attacker[0]) * tail_t,
+                attacker[1] + (victim[1] - attacker[1]) * tail_t)
+        stroke([tail, head], 3)
+        # Shaped head: arrow triangle / ember-sigil diamond / dot.
+        angle = math.radians(state.center_angle_deg)
+        perp = angle + math.pi / 2
+        if state.shape in ("arrow", "fang"):
+            points = [
+                local((head[0] + 7 * math.cos(angle),
+                       head[1] + 7 * math.sin(angle))),
+                local((head[0] + 4 * math.cos(perp),
+                       head[1] + 4 * math.sin(perp))),
+                local((head[0] + 4 * math.cos(perp + math.pi),
+                       head[1] + 4 * math.sin(perp + math.pi))),
+            ]
+            pygame.draw.polygon(
+                overlay, (*COLOR_OUTLINE, state.alpha), points)
+            inner = [
+                (head[0] + 4.5 * math.cos(angle),
+                 head[1] + 4.5 * math.sin(angle)),
+                (head[0] + 2.5 * math.cos(perp),
+                 head[1] + 2.5 * math.sin(perp)),
+                (head[0] + 2.5 * math.cos(perp + math.pi),
+                 head[1] + 2.5 * math.sin(perp + math.pi)),
+            ]
+            pygame.draw.polygon(
+                overlay, (*color, state.alpha),
+                [local(p) for p in inner])
+        else:
+            pygame.draw.circle(
+                overlay, (*COLOR_OUTLINE, state.alpha), local(head), 5)
+            pygame.draw.circle(
+                overlay, (*color, state.alpha), local(head), 3)
+    else:
+        radius = state.radius_fraction * tile
+        if state.shape == "dagger":
+            radius *= 0.82
+        start = state.center_angle_deg - state.sweep_deg / 2
+        end = start + state.sweep_deg * min(1.0, state.progress * 1.5)
+        width = 5 if state.shape == "boss_arc" else 4
+        if state.shape in ("dagger", "fang"):
+            width = 3
+        stroke(_arc_points(attacker, radius, start, end), width)
+        if state.shape == "wing":
+            stroke(_arc_points(attacker, radius * 0.72, start, end), 3)
+        elif state.shape == "fang":
+            stroke(
+                _arc_points(attacker, radius * 0.8, start + 12, end + 12), 2)
+        elif state.shape == "slam":
+            ring_r = radius * (0.4 + 0.6 * state.progress)
+            stroke(
+                _arc_points(victim, ring_r, 0, 360, steps=24), 3,
+                alpha=round(state.alpha * 0.8))
+        elif state.shape == "splat":
+            for dx, dy, r in ((-5, 3, 4), (4, 5, 3), (0, -4, 3)):
+                point = local((victim[0] + dx, victim[1] + dy))
+                pygame.draw.circle(
+                    overlay, (*COLOR_OUTLINE, state.alpha), point, r + 1)
+                pygame.draw.circle(
+                    overlay, (*color, state.alpha), point, r)
+        elif state.shape in ("sigil", "frost"):
+            # Rotating diamond (sigil) / snow ticks (frost) on victim.
+            spin = state.progress * 90.0
+            points = [
+                local(p) for p in _arc_points(
+                    victim, 9, spin, spin + 270, steps=3)
+            ]
+            pygame.draw.lines(
+                overlay, (*COLOR_OUTLINE, state.alpha), True, points, 4)
+            pygame.draw.lines(
+                overlay, (*color, state.alpha), True, points, 2)
+            if state.shape == "frost":
+                for deg in (0, 60, 120):
+                    stroke(
+                        _arc_points(victim, 7, deg, deg, steps=1)
+                        + _arc_points(victim, 7, deg + 180, deg + 180,
+                                      steps=1),
+                        2)
+    if mode == RENDERER_SPRITES:
+        for dx, dy, size, alpha in state.particles:
+            point = local((victim[0] + dx, victim[1] + dy))
+            pygame.draw.circle(
+                overlay, (*COLOR_OUTLINE, alpha), point, size + 1)
+            pygame.draw.circle(
+                overlay, (*shade(color, 1.35), alpha), point, size)
+    screen.blit(overlay, origin)
+
+
+def draw_boss_intro(
+    screen: pygame.Surface,
+    state,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Boss first-sight intro: expanding ring, rays, name plate.
+
+    ``state`` is a ``core.sprite_animation.BossIntroState`` for a
+    currently visible boss. The double-octagon ring and ray
+    shapes (warden diamonds / tyrant flames / generic stars)
+    carry the moment by shape; the name plate above the boss
+    names it in text, never color alone. Reduced motion resolves
+    to a steady plate + static ring in core. Motes are
+    sprites-only. Drawn by the caller above entities/arcs, below
+    telegraphs/markers, so it never hides a threat cue.
+    """
+    center = _center(state.position, tile)
+    boss_color = semantic_color(palette, "boss")
+    color = fighter_color(
+        palette, key=state.key, default_color=state.color)
+    if state.ring_alpha > 0:
+        radius = state.ring_radius_fraction * tile
+        span = round(radius * 2) + 16
+        overlay = pygame.Surface((span, span), pygame.SRCALPHA)
+        local = (span // 2, span // 2)
+        for ring_radius, width in ((radius, 3), (radius * 0.72, 2)):
+            points = [
+                (local[0] + dx, local[1] + dy)
+                for dx, dy in ring_points("octagon", ring_radius)
+            ]
+            pygame.draw.lines(
+                overlay, (*COLOR_OUTLINE, state.ring_alpha),
+                True, points, width + 2)
+            pygame.draw.lines(
+                overlay, (*boss_color, state.ring_alpha),
+                True, points, width)
+        if state.ray_alpha > 0 and state.ray_count:
+            for index in range(state.ray_count):
+                angle = 2.0 * math.pi * index / state.ray_count
+                inner_r = radius * 0.82
+                outer_r = radius * 1.08
+                base = (local[0] + inner_r * math.cos(angle),
+                        local[1] + inner_r * math.sin(angle))
+                tip = (local[0] + outer_r * math.cos(angle),
+                       local[1] + outer_r * math.sin(angle))
+                perp = angle + math.pi / 2
+                spread = 4.0 if state.shape == "flame" else 3.0
+                points = [
+                    tip,
+                    (base[0] + spread * math.cos(perp),
+                     base[1] + spread * math.sin(perp)),
+                    (base[0] - spread * math.cos(perp),
+                     base[1] - spread * math.sin(perp)),
+                ]
+                if state.shape == "diamond":
+                    points.append((
+                        local[0] + radius * 0.68 * math.cos(angle),
+                        local[1] + radius * 0.68 * math.sin(angle),
+                    ))
+                pygame.draw.polygon(
+                    overlay, (*COLOR_OUTLINE, state.ray_alpha), points)
+                shrunk = [
+                    (local[0] + (p[0] - local[0]) * 0.88,
+                     local[1] + (p[1] - local[1]) * 0.88)
+                    for p in points
+                ]
+                pygame.draw.polygon(
+                    overlay, (*color, state.ray_alpha), shrunk)
+        if mode == RENDERER_SPRITES:
+            for dx, dy, size, alpha in state.particles:
+                point = (local[0] + dx, local[1] + dy)
+                pygame.draw.circle(
+                    overlay, (*COLOR_OUTLINE, alpha), point, size + 1)
+                pygame.draw.circle(
+                    overlay, (*shade(color, 1.35), alpha), point, size)
+        screen.blit(
+            overlay, (center[0] - span // 2, center[1] - span // 2))
+    if state.plate_alpha > 0:
+        label = font.render(state.name.upper(), True, boss_color)
+        plate_w = label.get_width() + 18
+        plate_h = label.get_height() + 8
+        left = max(2, min(screen.get_width() - plate_w - 2,
+                          center[0] - plate_w // 2))
+        # Below the boss: the BOSS label sits above it and the
+        # boss-bar banner owns the top of the board.
+        top = max(2, min(screen.get_height() - plate_h - 2,
+                         center[1] + tile // 2 + 10))
+        plate = pygame.Surface((plate_w, plate_h), pygame.SRCALPHA)
+        plate.fill((10, 10, 18, round(215 * state.plate_alpha / 255)))
+        pygame.draw.rect(
+            plate, (*boss_color, state.plate_alpha),
+            (0, 0, plate_w, plate_h), 2)
+        # Corner diamonds: shape cue matching the ring language.
+        for cx in (5, plate_w - 5):
+            pygame.draw.polygon(
+                plate, (*boss_color, state.plate_alpha),
+                [(cx, 2), (cx + 3, plate_h // 2), (cx, plate_h - 2),
+                 (cx - 3, plate_h // 2)])
+        label.set_alpha(state.plate_alpha)
+        plate.blit(label, (9, 4))
+        screen.blit(plate, (left, top))
+
+
+def draw_walk_marks(
+    screen: pygame.Surface,
+    center: tuple[int, int],
+    pose,
+    color: tuple[int, int, int],
+    *,
+    tile: int,
+    mode: str,
+) -> None:
+    """Ground marks for a walk pose, under the fighter body.
+
+    Alternating foot ellipses (stride/stomp), wing arcs
+    (flutter), a squash puddle (ooze), a sway trail (slither),
+    or a hover ring (glide) — gait reads by shape in both
+    renderers; marks are dark with a palette-color rim so they
+    sit on lit or dimmed floors without hiding traps/telegraphs
+    (drawn under the body, above the tile only).
+    """
+    if pose is None:
+        return
+    dark = (*COLOR_OUTLINE, 150)
+    rim = (*shade(color, 0.75), 170)
+    overlay = pygame.Surface((tile * 2, tile * 2), pygame.SRCALPHA)
+    c = (tile, tile)
+    if pose.gait in ("stride", "stomp"):
+        for foot in (pose.foot_left, pose.foot_right):
+            rect = (c[0] + foot[0] - 4, c[1] + foot[1] - 2, 8, 4)
+            pygame.draw.ellipse(overlay, rim, rect)
+            pygame.draw.ellipse(
+                overlay, dark,
+                (rect[0] + 1, rect[1] + 1, rect[2] - 2, rect[3] - 2))
+    elif pose.gait == "flutter":
+        lift = pose.wing_px
+        for sign in (-1, 1):
+            points = [
+                (c[0] + sign * 4, c[1] - 2),
+                (c[0] + sign * 13, c[1] - 6 - lift),
+                (c[0] + sign * 14, c[1] + 3 - lift // 2),
+                (c[0] + sign * 5, c[1] + 4),
+            ]
+            pygame.draw.polygon(overlay, rim, points)
+            inner = [
+                (c[0] + sign * 5, c[1] - 1),
+                (c[0] + sign * 11, c[1] - 4 - lift),
+                (c[0] + sign * 12, c[1] + 2 - lift // 2),
+                (c[0] + sign * 6, c[1] + 3),
+            ]
+            pygame.draw.polygon(overlay, dark, inner)
+    elif pose.gait == "ooze":
+        width = round(tile * 0.72 * pose.scale_x)
+        rect = (c[0] - width // 2, c[1] + 6, width, 7)
+        pygame.draw.ellipse(overlay, rim, rect)
+        pygame.draw.ellipse(
+            overlay, dark,
+            (rect[0] + 2, rect[1] + 1, rect[2] - 4, rect[3] - 2))
+    elif pose.gait == "slither":
+        dx, dy = pose.direction
+        for back in (6, 11):
+            point = (c[0] - dx * back + (-dy) * pose.sway_px,
+                     c[1] + 8 - dy * back + dx * pose.sway_px)
+            pygame.draw.circle(overlay, rim, point, 4)
+            pygame.draw.circle(overlay, dark, point, 3)
+    elif pose.gait == "glide":
+        rect = (c[0] - 9, c[1] + 7, 18, 6)
+        pygame.draw.ellipse(overlay, rim, rect, 2)
+    screen.blit(overlay, (center[0] - tile, center[1] - tile))
+
+
+def _draw_death_chunk(screen, center, size, alpha, color, shape) -> None:
+    """One per-species death chunk (see core/sprite_animation)."""
+    x, y = center
+    half = max(1, size // 2)
+    if shape == "diamond":
+        pygame.draw.polygon(
+            screen, (*color, alpha),
+            [(x, y - half - 1), (x + half + 1, y), (x, y + half + 1),
+             (x - half - 1, y)])
+    elif shape == "triangle":
+        pygame.draw.polygon(
+            screen, (*color, alpha),
+            [(x, y - half - 1), (x + half + 1, y + half),
+             (x - half - 1, y + half)])
+    elif shape == "drop":
+        pygame.draw.ellipse(
+            screen, (*color, alpha),
+            (x - half, y - half, size, size + 2))
+        pygame.draw.polygon(
+            screen, (*color, alpha),
+            [(x - half, y), (x + half, y), (x, y - half - 3)])
+    elif shape == "shard":
+        pygame.draw.line(
+            screen, (*color, alpha),
+            (x - half - 1, y + half), (x + half + 1, y - half), 2)
+    elif shape in ("cross", "snow"):
+        pygame.draw.line(
+            screen, (*color, alpha), (x - half - 1, y), (x + half + 1, y), 2)
+        pygame.draw.line(
+            screen, (*color, alpha), (x, y - half - 1), (x, y + half + 1), 2)
+        if shape == "snow":
+            pygame.draw.line(
+                screen, (*color, alpha),
+                (x - half, y - half), (x + half, y + half), 1)
+            pygame.draw.line(
+                screen, (*color, alpha),
+                (x - half, y + half), (x + half, y - half), 1)
+    elif shape == "ember":
+        pygame.draw.circle(screen, (*color, alpha), (x, y), half + 1)
+        pygame.draw.circle(
+            screen, (255, 240, 200, alpha), (x, y), max(1, half - 1))
+    else:  # square
+        pygame.draw.rect(
+            screen, (*color, alpha), (x - half, y - half, size, size))
+
 
 
 def draw_damage_direction(
@@ -831,6 +1229,114 @@ def draw_particles(
         )
 
 
+def draw_glow_trails(
+    screen: pygame.Surface,
+    trails,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Movement glow trails + dash afterimages, under entities.
+
+    ``trails`` are ``core.glow_trails.TrailGhost`` values already
+    resolved (oldest first) from the observed glides; reduced
+    motion / intensity 0 resolve to none, so this never re-checks
+    settings. Sprites mode paints a soft radial glow plus the
+    ghost's silhouette — filled diamond for the hero, hollow
+    circle/diamond/octagon ring for enemies, an elongated streak
+    along the travel direction for a dash — in the palette
+    fighter color (colorblind/high-contrast remap included), so
+    hero-vs-enemy and dash-vs-step read by shape in grayscale.
+    Shapes mode and high contrast skip the soft glow and keep
+    only the outline silhouette, so the flat fallback and the
+    readability palette never get a blur. Drawn by the caller
+    above tiles/glows but below entities, particles, and
+    telegraphs: a trail can never hide a fighter or a marker.
+    """
+    high_contrast = normalize_palette(palette) == PALETTE_HIGH_CONTRAST
+    soft = mode == RENDERER_SPRITES and not high_contrast
+    for ghost in trails:
+        if ghost.alpha <= 0:
+            continue
+        center = (
+            round(ghost.position[0] * tile) + tile // 2,
+            round(ghost.position[1] * tile) + tile // 2,
+        )
+        color = fighter_color(
+            palette, key=ghost.key, default_color=ghost.color,
+            is_hero=ghost.is_hero,
+        )
+        radius = max(2, round(ghost.radius_px * tile / 24))
+        # Streaks stretch along travel; other ghosts stay inside
+        # their tile. The overlay holds the longest reach.
+        reach = radius * 2 + 4
+        span = reach * 2 + 1
+        overlay = pygame.Surface((span, span), pygame.SRCALPHA)
+        local = (reach, reach)
+        if soft:
+            glow_radius = radius + 5
+            for ring in range(glow_radius, 0, -3):
+                fraction = ring / glow_radius
+                alpha = round(
+                    ghost.alpha * 0.55 * (1.0 - fraction) ** 1.5
+                )
+                if alpha > 0:
+                    pygame.draw.circle(
+                        overlay, (*color, alpha), local, ring
+                    )
+        if ghost.shape == "streak":
+            unit = ghost.direction or (1.0, 0.0)
+            perp = (-unit[1], unit[0])
+            length = min(tile * 0.62, radius * 1.8)
+            width = max(2.0, radius * 0.55)
+            points = [
+                (local[0] + unit[0] * length, local[1] + unit[1] * length),
+                (local[0] + perp[0] * width, local[1] + perp[1] * width),
+                (local[0] - unit[0] * length, local[1] - unit[1] * length),
+                (local[0] - perp[0] * width, local[1] - perp[1] * width),
+            ]
+        elif ghost.shape == "circle":
+            points = None
+        else:
+            points = [
+                (local[0] + dx, local[1] + dy)
+                for dx, dy in ring_points(ghost.shape, radius)
+            ]
+        # Dark outline under the color (wider, fainter) so the
+        # silhouette survives lit floors; high contrast boosts
+        # the color outline instead of relying on the glow.
+        outline_alpha = round(ghost.alpha * 0.6)
+        color_alpha = (
+            min(190, ghost.alpha + 60) if high_contrast else ghost.alpha
+        )
+        if points is None:
+            if ghost.filled:
+                pygame.draw.circle(
+                    overlay, (*shade(color, 1.25), color_alpha),
+                    local, radius,
+                )
+            pygame.draw.circle(
+                overlay, (*COLOR_OUTLINE, outline_alpha),
+                local, radius + 1, 3,
+            )
+            pygame.draw.circle(
+                overlay, (*color, color_alpha), local, radius, 2
+            )
+        else:
+            if ghost.filled:
+                pygame.draw.polygon(
+                    overlay, (*shade(color, 1.25), color_alpha), points
+                )
+            pygame.draw.lines(
+                overlay, (*COLOR_OUTLINE, outline_alpha), True, points, 4
+            )
+            pygame.draw.lines(
+                overlay, (*color, color_alpha), True, points, 2
+            )
+        screen.blit(overlay, (center[0] - reach, center[1] - reach))
+
+
 def draw_dust_motes(
     screen: pygame.Surface,
     motes,
@@ -939,6 +1445,182 @@ def draw_wall_torch(
 
 
 # -- tiles and stairs ----------------------------------------------------
+#
+# Biome/depth decals (core/tile_texture.py): a sparse hash-placed
+# layer over the generic stone variants — branching cracks and
+# angular rubble in the Stone Crypt, lobed moss in the Mossy
+# Depths, a jagged ember seam in the Ember Halls, branching frost
+# rime in the Frost Vault, a diamond aether vein in the Aether
+# Deep. Shape-coded, edge-anchored, blended over the tile color
+# so torch light / biome tint / dimmed memory carry through;
+# skipped in the shapes fallback and the high-contrast palette.
+
+
+def _blend(base, accent, strength: float):
+    """``base`` moved ``strength`` of the way toward ``accent``."""
+    return tuple(
+        round(channel + (accent_channel - channel) * strength)
+        for channel, accent_channel in zip(base, accent, strict=True)
+    )
+
+
+def _decal_color(decal: TileDecal, tile_color, *, palette, visible,
+                 brightness):
+    """Decal color blended over the tile's current color.
+
+    The accent is dimmed from memory and scaled with the torch
+    falloff while visible (capped near the hero), so a decal is
+    never brighter than its tile's lighting allows. Cracks are
+    shaded dark after blending — a crack is a shadow in the
+    stone, not a pale line on it.
+    """
+    accent = decal_accent(decal.kind, palette)
+    if visible:
+        accent = shade(accent, max(0.55, min(1.05, brightness)))
+    else:
+        accent = dim(accent)
+    color = _blend(tile_color, accent, decal.strength)
+    if decal.kind == "crack":
+        color = shade(color, 0.55)
+    return color
+
+
+def _decal_points(decal: TileDecal, center, radius: float, offsets,
+                  bounds, *, mirror_only: bool = False):
+    """Geometry points for a decal, rotated/flipped by its variant.
+
+    Offsets are unit-space (roughly -1..1) scaled by ``radius``
+    around the anchor; the variant rotates them in quarter turns
+    (wall fronts only mirror, so base-corner wear never rotates
+    up into the torch). Points are clamped into ``bounds`` so a
+    decal never spills over the tile edge into its neighbour.
+    """
+    cx, cy = center
+    min_x, min_y, max_x, max_y = bounds
+    points = []
+    for dx, dy in offsets:
+        if mirror_only:
+            if decal.variant % 2:
+                dx = -dx
+        elif decal.variant == 1:
+            dx, dy = -dy, dx
+        elif decal.variant == 2:
+            dx, dy = -dx, -dy
+        elif decal.variant == 3:
+            dx, dy = dy, -dx
+        points.append((
+            max(min_x, min(max_x, round(cx + dx * radius))),
+            max(min_y, min(max_y, round(cy + dy * radius))),
+        ))
+    return points
+
+
+def _draw_one_decal(screen, decal: TileDecal, center, radius, bounds,
+                    color, *, mirror_only: bool = False) -> None:
+    """One shape-coded decal; see the section comment above."""
+    def points(offsets):
+        return _decal_points(
+            decal, center, radius, offsets, bounds,
+            mirror_only=mirror_only,
+        )
+
+    if decal.kind == "crack":
+        main = points([(-0.9, -0.5), (-0.3, -0.1), (0.1, -0.45),
+                       (0.55, 0.15), (0.95, 0.45)])
+        pygame.draw.lines(screen, color, False, main, 1)
+        branch = points([(0.1, -0.45), (0.35, -0.85)])
+        pygame.draw.lines(screen, color, False, branch, 1)
+        chip = points([(-0.55, 0.55)])[0]
+        pygame.draw.rect(screen, color, (*chip, 2, 2))
+    elif decal.kind == "rubble":
+        for offsets in (
+            [(-0.85, 0.45), (-0.35, -0.25), (0.05, 0.5)],
+            [(0.0, 0.55), (0.4, -0.45), (0.85, 0.4)],
+            [(-0.25, 0.75), (0.15, 0.25), (0.5, 0.8)],
+        ):
+            pygame.draw.polygon(screen, color, points(offsets))
+        glint = points([(-0.35, -0.1), (0.4, -0.3)])
+        pygame.draw.line(screen, shade(color, 1.35), glint[0], glint[1], 1)
+    elif decal.kind == "moss":
+        for offsets, lobe in (
+            ((-0.45, 0.25), 0.52), ((0.05, -0.15), 0.62),
+            ((0.55, 0.3), 0.45), ((-0.05, 0.55), 0.4),
+        ):
+            lobe_center = points([offsets])[0]
+            pygame.draw.circle(
+                screen, color, lobe_center,
+                max(2, round(radius * lobe)),
+            )
+        for offsets in ((-0.8, -0.35), (0.8, -0.25)):
+            dot = points([offsets])[0]
+            pygame.draw.circle(screen, shade(color, 1.45), dot, 1)
+    elif decal.kind == "ember":
+        seam = points([(-0.95, 0.35), (-0.45, -0.15), (0.0, 0.3),
+                       (0.45, -0.3), (0.95, 0.05)])
+        pygame.draw.lines(screen, shade(color, 0.45), False, seam, 3)
+        pygame.draw.lines(screen, color, False, seam, 1)
+        for offsets in ((-0.6, -0.55), (0.65, 0.55)):
+            fleck = points([offsets])[0]
+            pygame.draw.circle(screen, shade(color, 1.3), fleck, 1)
+    elif decal.kind == "frost":
+        diamond = points([(0, -0.55), (0.45, 0), (0, 0.55), (-0.45, 0)])
+        pygame.draw.polygon(screen, color, diamond, 1)
+        for offsets in (
+            [(0, -0.55), (0, -0.95)], [(0.45, 0), (0.9, -0.3)],
+            [(-0.45, 0), (-0.9, 0.3)],
+        ):
+            branch = points(offsets)
+            pygame.draw.line(screen, color, branch[0], branch[1], 1)
+        core = points([(0, 0)])[0]
+        pygame.draw.circle(screen, shade(color, 1.25), core, 1)
+    else:  # aether: a vein ending in a small diamond
+        vein = points([(-0.95, 0.55), (-0.4, 0.05), (0.05, 0.4),
+                       (0.4, -0.15)])
+        pygame.draw.lines(screen, color, False, vein, 1)
+        diamond = points([(0.62, -0.75), (0.95, -0.3), (0.62, 0.15),
+                          (0.3, -0.3)])
+        pygame.draw.polygon(screen, color, diamond)
+        glint = points([(0.62, -0.45)])[0]
+        pygame.draw.circle(screen, shade(color, 1.45), glint, 1)
+
+
+def _draw_tile_decals(
+    screen, x: int, y: int, *, left: int, top: int, tile: int,
+    tile_color, biome: Biome | None, depth: int | None, surface: str,
+    bounds, palette: str, visible: bool, brightness: float,
+) -> None:
+    """Hash-placed biome decals for one tile (sprites mode only).
+
+    No biome means no decal layer (the legacy untinted tile), and
+    the high-contrast palette keeps its pure black/white tiles.
+    Without an explicit ``depth`` the biome's first floor is
+    assumed; the game passes the real depth so wear grows as the
+    descent deepens.
+    """
+    if biome is None or normalize_palette(palette) == PALETTE_HIGH_CONTRAST:
+        return
+    if depth is None:
+        depth = next(
+            (index * 2 + 1 for index, known in enumerate(BIOMES)
+             if known.key == biome.key),
+            1,
+        )
+    for decal in tile_decals(
+        x, y, biome_key=biome.key, depth=depth, surface=surface
+    ):
+        center = (
+            left + decal.anchor_x * (tile - 1),
+            top + decal.anchor_y * (tile - 1),
+        )
+        radius = tile * (0.15 + 0.055 * decal.scale)
+        color = _decal_color(
+            decal, tile_color, palette=palette, visible=visible,
+            brightness=brightness,
+        )
+        _draw_one_decal(
+            screen, decal, center, radius, bounds, color,
+            mirror_only=surface == SURFACE_WALL_FRONT,
+        )
 
 
 def draw_tile(
@@ -957,6 +1639,7 @@ def draw_tile(
     warmth: float = 0.0,
     biome: Biome | None = None,
     ao: tuple[str, ...] = (),
+    depth: int | None = None,
 ) -> None:
     """One dungeon tile; explored-but-unseen tiles are dimmed memory.
 
@@ -970,7 +1653,10 @@ def draw_tile(
     a wall buried in wall mass is all top face, so thick walls do
     not stripe and unseen layout is never revealed. ``brightness`` is the torch
     falloff for visible tiles; memory tiles are never brightened.
-    The shapes fallback stays flat.
+    With a ``biome`` (and the real ``depth``, for wear that grows
+    as the descent deepens) tiles also carry sparse hash-placed
+    biome decals — cracks/rubble, moss, ember, frost, aether —
+    from ``core/tile_texture.py``. The shapes fallback stays flat.
     """
     if not (visible or explored):
         # Unseen tiles are one flat color; skip the palette/tint/
@@ -1034,7 +1720,11 @@ def draw_tile(
             # speckles; explored memory gets the dimmed accent, and
             # the Stone Crypt (accent None) keeps the neutral speckle.
             speckle = dim(color, 2)
-            if biome is not None and biome.accent is not None:
+            if (
+                biome is not None
+                and biome.accent is not None
+                and normalize_palette(palette) != PALETTE_HIGH_CONTRAST
+            ):
                 accent = biome.accent if visible else dim(biome.accent)
                 speckle = tuple(  # type: ignore[assignment]
                     (channel + accent_channel) // 2
@@ -1092,6 +1782,18 @@ def draw_tile(
                 pygame.draw.rect(
                     screen, speckle, (left + 14 - offset // 2, top + 16, 2, 2)
                 )
+            # Biome/depth decals (core/tile_texture.py): sparse
+            # hash-placed cracks/rubble/moss/ember/frost/aether
+            # over the generic variant, under the ambient
+            # occlusion below so wall-adjacent wear darkens with
+            # the floor it sits on.
+            _draw_tile_decals(
+                screen, x, y, left=left, top=top, tile=tile,
+                tile_color=color, biome=biome, depth=depth,
+                surface=SURFACE_FLOOR,
+                bounds=(left + 2, top + 2, left + tile - 3, top + tile - 3),
+                palette=palette, visible=visible, brightness=brightness,
+            )
             # Ambient occlusion (0.21.0): gradient strips darken
             # the floor toward known neighbouring walls, deeper in
             # corners where two walls meet. ``ao`` is decided by
@@ -1181,6 +1883,18 @@ def draw_tile(
                         screen, shade(top_face, 1.15), (left + 13, top + 5, 6, 4)
                     )
                     pygame.draw.rect(screen, chip, (left + 6, top + 16, 3, 3))
+                # Biome decals on the top face (moss creeping over
+                # the wall mass, frost rime, ember seams...).
+                _draw_tile_decals(
+                    screen, x, y, left=left, top=top, tile=tile,
+                    tile_color=top_face, biome=biome, depth=depth,
+                    surface=SURFACE_WALL_TOP,
+                    bounds=(
+                        left + 2, top + 2, left + tile - 3, top + tile - 3
+                    ),
+                    palette=palette, visible=visible,
+                    brightness=brightness,
+                )
                 return
             top_height = max(5, tile // 4)
             pygame.draw.rect(
@@ -1226,6 +1940,22 @@ def draw_tile(
             )
             pygame.draw.line(
                 screen, mortar, (seam, course), (seam, top + tile - 2)
+            )
+            # Biome decals at the base corners of the front face
+            # (rubble against the wall, moss/ember/frost creeping
+            # up from the floor), clear of the side strip and the
+            # centre column where a wall torch hangs.
+            _draw_tile_decals(
+                screen, x, y, left=left, top=top, tile=tile,
+                tile_color=front, biome=biome, depth=depth,
+                surface=SURFACE_WALL_FRONT,
+                bounds=(
+                    left + 2,
+                    top + top_height + 2,
+                    left + tile - 2 - side_width,
+                    top + tile - 3,
+                ),
+                palette=palette, visible=visible, brightness=brightness,
             )
     except Exception:  # noqa: BLE001, S110 - texture must never crash a frame
         pass  # Texture is decoration; the plain tile is already drawn.
@@ -2695,18 +3425,26 @@ def draw_fighter(
     shadow_offset: tuple[int, int] = (0, 0),
     alpha: int = 255,
     scale: float = 1.0,
+    scale_y: float | None = None,
+    walk=None,
 ) -> None:
     """Draw one fighter (sprite or shapes circle + glyph).
 
     ``alpha``/``scale`` exist for the spawn-in reveal
-    (``core/spawn_animation.py``): a materializing enemy fades
-    and grows into its tile in both renderers, markers included,
-    while its ground shadow fades/scales with it. At the defaults
-    (full opacity, full size — every settled fighter) the body
-    draws straight to ``screen`` exactly as before.
+    (``core/spawn_animation.py``) and boss-intro pulse: a
+    materializing enemy fades and grows into its tile in both
+    renderers, markers included, while its ground shadow
+    fades/scales with it. ``walk`` is a
+    ``core.sprite_animation.WalkPose`` while gliding: ground
+    marks (feet/wings/puddle/trail/hover ring) draw under the
+    body, the body leans/sways/bobs with the gait, and ooze
+    squash rides ``scale``/``scale_y``. At the defaults (full
+    opacity, full size, no pose — every settled fighter) the
+    body draws straight to ``screen`` exactly as before.
     """
     alpha = max(0, min(255, alpha))
     scale = max(0.1, min(2.0, scale))
+    scale_y = scale if scale_y is None else max(0.1, min(2.0, scale_y))
     if alpha <= 0:
         return
     draw_shadow(
@@ -2716,7 +3454,19 @@ def draw_fighter(
     )
     base_center = _center(fighter.position, tile)
     center = (base_center[0] + offset[0], base_center[1] + offset[1])
-    if alpha >= 255 and scale == 1.0:
+    if walk is not None:
+        color = fighter_color(
+            palette, key=fighter.key, default_color=fighter.color,
+            is_hero=is_hero)
+        draw_walk_marks(
+            screen, center, walk, color, tile=tile, mode=mode)
+        sway = (-walk.direction[1] * walk.sway_px,
+                walk.direction[0] * walk.sway_px)
+        center = (
+            center[0] + walk.lean_px[0] + sway[0],
+            center[1] + walk.lean_px[1] + sway[1] + walk.body_y_px,
+        )
+    if alpha >= 255 and scale == 1.0 and scale_y == 1.0:
         _draw_fighter_body(
             screen, fighter, font, center, tile=tile, mode=mode,
             is_hero=is_hero, palette=palette, flash=flash,
@@ -2732,9 +3482,11 @@ def draw_fighter(
         body, fighter, font, (span // 2, span // 2), tile=tile,
         mode=mode, is_hero=is_hero, palette=palette, flash=flash,
     )
-    if scale != 1.0:
-        size = max(1, round(span * scale))
-        body = pygame.transform.smoothscale(body, (size, size))
+    if scale != 1.0 or scale_y != 1.0:
+        body = pygame.transform.smoothscale(
+            body,
+            (max(1, round(span * scale)),
+             max(1, round(span * scale_y))))
     if alpha < 255:
         body.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
     screen.blit(
