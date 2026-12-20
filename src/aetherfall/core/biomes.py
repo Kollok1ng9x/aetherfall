@@ -33,7 +33,8 @@ class Biome:
     floor_tint: Tint
     wall_tint: Tint
     # Floor-speckle accent; None keeps the neutral speckle (the
-    # Stone Crypt is the original look, pixel for pixel).
+    # Stone Crypt's tint is the identity; its cracks/rubble come
+    # from the decal layer in core/tile_texture.py).
     accent: Color | None = None
 
 

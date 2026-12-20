@@ -72,6 +72,23 @@ Three phases, all rendering-only:
   entry/load baselines silently), reduced motion is instant,
   intensity scales only the motes, and unseen enemies are never
   animated, so nothing is revealed early.
+* Movement glow trails + dash afterimages: a gliding fighter
+  leaves lag-sampled ghosts along its glide path (filled diamond
+  for the hero, hollow tier rings for enemies), and an explicitly
+  noted dash streaks brighter elongated afterimages
+  (``core/glow_trails.py``). Reduced motion / intensity 0 remove
+  them entirely; unseen steps never trail.
+* Sprite animation pass 2 (``core/sprite_animation.py``): walk
+  poses ride the glide (alternating feet, flutter/ooze/slither/
+  stomp/glide gaits per species), explicitly noted attacks sweep
+  a per-species arc (or ranged streak) with impact sparks, a
+  boss's first sighting plays an intro (expanding ring, rays,
+  name plate; steady plate under reduced motion), and death
+  chunks take per-species shapes/motions (slime drops fall,
+  imp embers rise, wraith snow flutters). Arcs are noted at the
+  real attack site like the damage chevron, so trap/poison
+  damage never swings a phantom weapon, and unseen attackers
+  are never noted, so nothing is revealed early.
 * Damage direction + death dissolve: an explicitly noted enemy
   hit on the hero raises an edge-of-board chevron pointing at
   the attacker (``core/damage_direction.py``; steady/short
@@ -110,6 +127,11 @@ from aetherfall.core.glide import (
     step_tiles,
 )
 from aetherfall.core.glide import visual_position as _visual_position
+from aetherfall.core.glow_trails import (
+    TrailGhost,
+    resolve_trail,
+    trail_life_ms,
+)
 from aetherfall.core.motion import (
     MAX_FLOATERS,
     cap_floaters,
@@ -126,6 +148,17 @@ from aetherfall.core.spawn_animation import (
     resolve_spawn,
     spawn_seed,
 )
+from aetherfall.core.sprite_animation import (
+    ATTACK_ARC_MS,
+    MAX_ATTACK_ARCS,
+    AttackArcState,
+    BossIntroState,
+    WalkPose,
+    boss_intro_duration_ms,
+    resolve_attack_arc,
+    resolve_boss_intro,
+)
+from aetherfall.core.sprite_animation import walk_pose as _walk_pose
 
 Color = tuple[int, int, int]
 
@@ -520,6 +553,10 @@ class _Effect:
     amount: int = 0
     # Death dissolve: data-file color (palette remaps at draw).
     color: tuple[int, int, int] = (255, 255, 255)
+    # Attack arc: explicitly noted attacker identity (kind="attack";
+    # ``position`` is the victim tile, ``attacker_position`` the
+    # attacker's, ``fighter_key``/``name``/``is_hero``/``color``
+    # describe the attacker).
 
     def fraction(self, now_ms: int) -> float:
         if self.duration_ms <= 0:
@@ -533,6 +570,7 @@ class _Seen:
     position: tuple[int, int]
     alive: bool
     visible: bool = True
+    is_hero: bool = False
 
 
 @dataclass
@@ -545,6 +583,18 @@ class _Slide:
     # 120ms per observed tile: a double-step between frames takes
     # twice as long as a single step (core/glide.py).
     duration_ms: int = 120
+    # Glow-trail identity (core/glow_trails.py), snapshotted when
+    # the step is observed so the tail keeps the fighter's shape
+    # and palette color even if it is hit mid-glide. ``dash`` is
+    # set only by an explicit note_dash, never guessed from a
+    # two-tile jump (a fast double-step looks identical).
+    is_hero: bool = False
+    key: str = ""
+    name: str = ""
+    color: tuple[int, int, int] = (255, 255, 255)
+    is_elite: bool = False
+    is_boss: bool = False
+    dash: bool = False
 
 
 @dataclass
@@ -594,6 +644,19 @@ class VisualEffects:
     # on a new floor/load re-baselines everyone silently).
     _spawns: dict[int, _Spawn] = field(default_factory=dict)
     _revealed: set[int] = field(default_factory=set)
+    # (fighter id, origin, destination) dashes noted during a
+    # turn, materialised on the next observed frame like bursts
+    # and damage indicators (the turn has no render clock).
+    _pending_dashes: list[
+        tuple[int, tuple[int, int], tuple[int, int]]
+    ] = field(default_factory=list)
+    # Attack arcs noted during a turn, materialised next frame:
+    # (attacker pos, victim pos, name, key, is_hero, color).
+    _pending_attacks: list[tuple] = field(default_factory=list)
+    # Boss intro: active intro start per fighter id, plus ids
+    # whose intro already played this floor (first sight only).
+    _boss_intros: dict[int, tuple] = field(default_factory=dict)
+    _boss_intro_seen: set[int] = field(default_factory=set)
 
     def reset(self) -> None:
         self._seen.clear()
@@ -605,8 +668,14 @@ class VisualEffects:
         # A noted hit belongs to the floor it happened on; a new
         # floor/load must never point at the old floor's attacker.
         self._pending_indicators.clear()
+        # A noted dash belongs to the floor it happened on; a new
+        # floor/load must never streak across it.
+        self._pending_dashes.clear()
+        self._pending_attacks.clear()
         self._spawns.clear()
         self._revealed.clear()
+        self._boss_intros.clear()
+        self._boss_intro_seen.clear()
         # Pending bursts survive a reset on purpose: descending
         # resets the observer for the new floor, then queues the
         # descend burst to materialise on the next rendered frame.
@@ -644,6 +713,55 @@ class VisualEffects:
         self._pending_indicators.append(
             (hero_position, attacker_position, damage)
         )
+        return True
+
+    def note_dash(
+        self,
+        fighter,
+        origin: tuple[int, int],
+        destination: tuple[int, int],
+    ) -> bool:
+        """Note a successful dash for its afterimage streak.
+
+        Called by the game at the dash site, so the streak marks
+        a real dash — a two-tile jump observed between frames is
+        just as often a fast double-step and only earns the
+        ordinary movement trail. Materialises on the next
+        observed frame, when the glide it decorates starts; a
+        dash that kills the hero on landing never glides, so its
+        note simply expires unmatched. Returns False for anything
+        that is not a two-tile cardinal dash.
+        """
+        dx = destination[0] - origin[0]
+        dy = destination[1] - origin[1]
+        if (abs(dx), abs(dy)) not in ((2, 0), (0, 2)):
+            return False
+        self._pending_dashes.append((id(fighter), origin, destination))
+        return True
+
+    def note_attack(self, attacker, victim, *, attacker_is_hero=False) -> bool:
+        """Note a real attack for its arc/streak animation.
+
+        Called by the game at the actual attack site (hero melee/
+        bow/whirlwind, enemy melee/ranged), so attribution is
+        exact — trap/poison/bomb damage never calls this and
+        never swings a phantom weapon. The caller only notes
+        attacks it may show (an unseen enemy attacker is not
+        noted, so the arc cannot reveal it). Materialises on
+        the next observed frame; capped at ``MAX_ATTACK_ARCS``
+        concurrent arcs, oldest dropped. Returns False for a
+        same-tile non-attack.
+        """
+        if attacker.position == victim.position:
+            return False
+        self._pending_attacks.append((
+            attacker.position,
+            victim.position,
+            attacker.name,
+            getattr(attacker, "key", ""),
+            bool(attacker_is_hero),
+            tuple(getattr(attacker, "color", (255, 255, 255))),
+        ))
         return True
 
     def observe(
@@ -737,6 +855,30 @@ class VisualEffects:
                 )
             )
         self._pending_indicators.clear()
+        for atk_pos, vic_pos, atk_name, atk_key, atk_hero, atk_color in (
+            self._pending_attacks
+        ):
+            self._effects.append(
+                _Effect(
+                    kind="attack",
+                    position=vic_pos,
+                    start_ms=now_ms,
+                    duration_ms=ATTACK_ARC_MS,
+                    fighter_key=atk_key,
+                    name=atk_name,
+                    is_hero=atk_hero,
+                    attacker_position=atk_pos,
+                    color=atk_color,
+                )
+            )
+        self._pending_attacks.clear()
+        arcs = [e for e in self._effects if e.kind == "attack"]
+        if len(arcs) > MAX_ATTACK_ARCS:
+            keep = {id(e) for e in arcs[-MAX_ATTACK_ARCS:]}
+            self._effects = [
+                e for e in self._effects
+                if e.kind != "attack" or id(e) in keep
+            ]
         indicators = [
             e for e in self._effects if e.kind == "damage_direction"
         ]
@@ -766,15 +908,17 @@ class VisualEffects:
         for fighter, is_hero, visible in entries:
             previous = self._seen.get(id(fighter))
             current = _Seen(
-                fighter.hp, fighter.position, fighter.is_alive, visible
+                fighter.hp, fighter.position, fighter.is_alive, visible,
+                is_hero,
             )
             self._seen[id(fighter)] = current
-            self._track_slide(fighter, previous, current, visible, now_ms)
+            self._track_slide(fighter, is_hero, previous, current, visible, now_ms)
             self._track_spawn(
                 fighter, is_hero, previous, current, visible,
                 now_ms, had_baseline=had_baseline,
                 reduced_motion=reduced_motion,
             )
+            self._track_boss_intro(fighter, is_hero, current, visible, now_ms)
             if previous is None or not visible:
                 continue
             if previous.alive and not current.alive:
@@ -849,6 +993,11 @@ class VisualEffects:
             if now_ms - effect.start_ms < effect.duration_ms
         ]
         self._trim_floaters()
+        # A slide outlives its glide by the glow trail's tail
+        # (core/glow_trails.py): the offset is already (0, 0) by
+        # then, so keeping it only lets the ghosts catch up and
+        # vanish one by one. The full-intensity life bounds the
+        # retention; trails() itself honours the live setting.
         self._slides = {
             fighter_id: slide
             for fighter_id, slide in self._slides.items()
@@ -858,6 +1007,8 @@ class VisualEffects:
                 duration_ms=slide.duration_ms,
             ) != (0, 0)
             or now_ms - slide.start_ms < 1
+            or now_ms - slide.start_ms
+            < trail_life_ms(slide.duration_ms, dash=slide.dash)
         }
         # Spawn-ins expire on their own timer; reveal bookkeeping
         # is pruned to fighters still on the floor so a recycled
@@ -869,7 +1020,137 @@ class VisualEffects:
             and now_ms - spawn.start_ms < SPAWN_MS
         }
         self._revealed &= set(by_id)
+        # Any dash note not matched to a glide this frame (lethal
+        # landing, unseen, teleported) expires: it must never
+        # streak a later, unrelated jump.
+        self._pending_dashes.clear()
+        self._boss_intros = {
+            fighter_id: intro
+            for fighter_id, intro in self._boss_intros.items()
+            if fighter_id in by_id
+            and now_ms - intro[0]
+            < boss_intro_duration_ms(reduced_motion=reduced_motion)
+            + 600  # keep through a reduced->full toggle mid-intro
+        }
+        self._boss_intro_seen &= set(by_id)
         return impacts
+
+    def _track_boss_intro(self, fighter, is_hero, current, visible, now_ms):
+        """Start a boss's intro on its first sighting this floor.
+
+        Unlike the spawn reveal, a boss visible on the baseline
+        frame (descending into its room) still gets its intro —
+        that arrival is the moment it exists for. Unseen or dead
+        bosses never start one, leaving view does not replay it,
+        and dying mid-intro cancels it (dissolve owns the tile).
+        """
+        fighter_id = id(fighter)
+        if is_hero or not getattr(fighter, "is_boss", False):
+            return
+        if not current.alive:
+            self._boss_intros.pop(fighter_id, None)
+            return
+        if visible and fighter_id not in self._boss_intro_seen:
+            self._boss_intro_seen.add(fighter_id)
+            self._boss_intros[fighter_id] = (
+                now_ms, fighter.name, getattr(fighter, "key", ""),
+                tuple(getattr(fighter, "color", (255, 255, 255))),
+            )
+
+    def boss_intro_state(
+        self, fighter, now_ms: int, *, intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> BossIntroState | None:
+        """``fighter``'s boss-intro state this frame, or ``None``."""
+        intro = self._boss_intros.get(id(fighter))
+        start = intro[0] if intro else None
+        seen = self._seen.get(id(fighter))
+        if start is None or seen is None:
+            return None
+        if not seen.visible or not seen.alive:
+            return None
+        return resolve_boss_intro(
+            fighter.position, fighter.name,
+            getattr(fighter, "key", ""),
+            tuple(getattr(fighter, "color", (255, 255, 255))),
+            start, now_ms,
+            intensity=intensity, reduced_motion=reduced_motion,
+        )
+
+    def boss_intros(
+        self, now_ms: int, *, intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[BossIntroState, ...]:
+        """All active boss intros (visible living bosses only).
+
+        Resolved from the last observed frame's identity, so a
+        boss that left view or died mid-intro drops out.
+        """
+        result = []
+        for fighter_id, intro in list(self._boss_intros.items()):
+            seen = self._seen.get(fighter_id)
+            if seen is None or not seen.visible or not seen.alive:
+                continue
+            start, name, key, color = intro
+            state = resolve_boss_intro(
+                seen.position, name, key, color,
+                start, now_ms,
+                intensity=intensity, reduced_motion=reduced_motion,
+            )
+            if state is not None:
+                result.append(state)
+        return tuple(result)
+
+    def attack_arcs(
+        self, now_ms: int, *, intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[AttackArcState, ...]:
+        """Active attack arcs/streaks from noted attacks.
+
+        Reduced motion / intensity 0 resolve to none (flash +
+        floater still mark the hit); expired arcs drop out.
+        """
+        result = []
+        for effect in self._effects:
+            if effect.kind != "attack" or effect.attacker_position is None:
+                continue
+            state = resolve_attack_arc(
+                effect.attacker_position, effect.position,
+                effect.name, effect.fighter_key, effect.is_hero,
+                effect.color, effect.start_ms, now_ms,
+                intensity=intensity, reduced_motion=reduced_motion,
+            )
+            if state is not None:
+                result.append(state)
+        return tuple(result)
+
+    def walk_pose(
+        self, fighter, now_ms: int, *, reduced_motion: bool = False,
+    ) -> WalkPose | None:
+        """``fighter``'s walk pose while it glides, else ``None``.
+
+        Derived from the active slide: progress and travel
+        direction feed the per-species gait (feet/flutter/ooze/
+        slither/stomp/glide). At rest, unseen, dead, or under
+        reduced motion there is no pose.
+        """
+        slide = self._slides.get(id(fighter))
+        seen = self._seen.get(id(fighter))
+        if slide is None or seen is None:
+            return None
+        if not seen.visible or not seen.alive:
+            return None
+        if slide.to_position != fighter.position or slide.duration_ms <= 0:
+            return None
+        progress = (now_ms - slide.start_ms) / slide.duration_ms
+        dx = slide.to_position[0] - slide.from_position[0]
+        dy = slide.to_position[1] - slide.from_position[1]
+        direction = ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0))
+        return _walk_pose(
+            getattr(fighter, "key", ""), progress, direction,
+            is_hero=seen.is_hero,
+            reduced_motion=reduced_motion,
+        )
 
     def _track_spawn(
         self, fighter, is_hero, previous, current, visible,
@@ -982,7 +1263,7 @@ class VisualEffects:
                 self._spawns.pop(fighter_id, None)
         return tuple(result)
 
-    def _track_slide(self, fighter, previous, current, visible, now_ms):
+    def _track_slide(self, fighter, is_hero, previous, current, visible, now_ms):
         """Start/retarget/clear one fighter's tile slide.
 
         Only a visible 1- or 2-tile step by a living fighter slides:
@@ -1024,6 +1305,18 @@ class VisualEffects:
                 float(previous.position[0]),
                 float(previous.position[1]),
             )
+        # A noted dash matching this exact jump upgrades the
+        # ordinary trail to the afterimage streak; the note is
+        # consumed either way once its destination is observed,
+        # so a stale note can never streak a later double-step.
+        dash = False
+        remaining = []
+        for noted_id, _origin, destination in self._pending_dashes:
+            if noted_id == fighter_id and destination == current.position:
+                dash = True
+            elif noted_id != fighter_id:
+                remaining.append((noted_id, _origin, destination))
+        self._pending_dashes = remaining
         self._slides[fighter_id] = _Slide(
             from_position=from_position,
             to_position=current.position,
@@ -1031,6 +1324,13 @@ class VisualEffects:
             duration_ms=glide_duration_ms(
                 step_tiles(previous.position, current.position)
             ),
+            is_hero=is_hero,
+            key=getattr(fighter, "key", ""),
+            name=fighter.name,
+            color=tuple(getattr(fighter, "color", (255, 255, 255))),
+            is_elite=bool(getattr(fighter, "is_elite", False)),
+            is_boss=bool(getattr(fighter, "is_boss", False)),
+            dash=dash,
         )
 
     def _trim_floaters(self) -> None:
@@ -1074,6 +1374,12 @@ class VisualEffects:
         hit effects that frame still register.
         """
         self._slides.pop(id(fighter), None)
+        # A teleport also voids any noted dash for this fighter:
+        # its streak must not attach to whatever step comes next.
+        self._pending_dashes = [
+            note for note in self._pending_dashes
+            if note[0] != id(fighter)
+        ]
         seen = self._seen.get(id(fighter))
         if seen is not None:
             seen.position = fighter.position
@@ -1355,3 +1661,54 @@ class VisualEffects:
                     )
                 )
         return result
+
+
+    def trails(
+        self,
+        now_ms: int,
+        *,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[TrailGhost, ...]:
+        """Active movement glow trails + dash afterimages.
+
+        Resolved from the same observed glides that move the
+        sprites (``core/glow_trails.py``), oldest ghost first so
+        the caller paints faint-under-bright. ``intensity`` is
+        the raw 0/50/100 preference; reduced motion or intensity
+        0 means no ghosts at all (pure juice, no information
+        lost). Only currently visible living fighters trail, so
+        a tail can never reveal unseen movement, and a fighter
+        that stepped again trails only its latest glide.
+        """
+        if reduced_motion:
+            return ()
+        result: list[TrailGhost] = []
+        for fighter_id, slide in self._slides.items():
+            seen = self._seen.get(fighter_id)
+            if seen is None or not seen.visible or not seen.alive:
+                continue
+            if seen.position != slide.to_position:
+                continue
+            result.extend(
+                resolve_trail(
+                    slide.from_position,
+                    slide.to_position,
+                    slide.start_ms,
+                    now_ms,
+                    glide_duration_ms=slide.duration_ms,
+                    is_hero=slide.is_hero,
+                    key=slide.key,
+                    name=slide.name,
+                    color=slide.color,
+                    is_elite=slide.is_elite,
+                    is_boss=slide.is_boss,
+                    dash=slide.dash,
+                    intensity=intensity,
+                    reduced_motion=reduced_motion,
+                )
+            )
+        # Deterministic paint order across fighters: oldest
+        # (faintest) ghosts under newer, brighter ones.
+        result.sort(key=lambda ghost: (-ghost.index, ghost.name, ghost.key))
+        return tuple(result)

@@ -28,6 +28,7 @@ import math
 from dataclasses import dataclass
 
 from aetherfall.core.effects import normalize_effects_intensity
+from aetherfall.core.sprite_animation import death_particle_profile
 
 # Slightly longer than the old 650ms ghost so the block breakup
 # has time to read; still well under a second.
@@ -59,6 +60,10 @@ class DissolveState:
     seed: int  # stable per-fighter hash for cells/particles
     # (dx_px, dy_px, size_px, alpha) chunks relative to tile center.
     particles: tuple[tuple[int, int, int, int], ...] = ()
+    # Per-species chunk shape/motion (core/sprite_animation.py):
+    # slime drops fall, imp embers rise, wraith snow flutters...
+    particle_shape: str = "square"
+    particle_motion: str = "rise"
 
 
 def dissolve_seed(
@@ -154,12 +159,21 @@ def cell_visible(
     return progress < cell_threshold(seed, col, row)
 
 
-def particle_count(intensity: object = 100) -> int:
-    """Chunk count for an effects intensity (0/50/100 -> 0/8/16)."""
+def particle_count(
+    intensity: object = 100, *, key: str = "", is_hero: bool = False
+) -> int:
+    """Chunk count for an intensity, scaled per species.
+
+    Generic species: 0/50/100 -> 0/8/16. Bulky/boss profiles
+    shed more chunks, slight ones fewer (see
+    ``core/sprite_animation.DEATH_PROFILES``).
+    """
+    profile = death_particle_profile(key, is_hero=is_hero)
     return round(
         MAX_DISSOLVE_PARTICLES
         * normalize_effects_intensity(intensity)
         / 100
+        * profile.count_scale
     )
 
 
@@ -169,19 +183,25 @@ def dissolve_particles(
     *,
     intensity: object = 100,
     reduced_motion: bool = False,
+    key: str = "",
+    is_hero: bool = False,
 ) -> tuple[tuple[int, int, int, int], ...]:
     """Chunk particles ``(dx, dy, size, alpha)`` from tile center.
 
     Each chunk is born staggered over the first half of the
     dissolve (as its part of the silhouette breaks), drifts
-    outward on a hashed heading while rising, and fades. Pure
-    functions of (seed, index, progress): no RNG stream, same
-    frame every time. Reduced motion and intensity 0 mean no
-    chunks at all.
+    outward on a hashed heading, and fades. Motion is per
+    species (``core/sprite_animation``): embers/diamonds rise,
+    slime drops and golem rubble fall under gravity, cultist/
+    warden motes spiral, bat/wraith scraps flutter sideways,
+    goblin/viper bits scatter wide. Pure functions of
+    (seed, index, progress): no RNG stream, same frame every
+    time. Reduced motion and intensity 0 mean no chunks at all.
     """
     if reduced_motion:
         return ()
-    count = particle_count(intensity)
+    profile = death_particle_profile(key, is_hero=is_hero)
+    count = particle_count(intensity, key=key, is_hero=is_hero)
     if count <= 0 or progress <= 0.0 or progress >= 1.0:
         return ()
     particles = []
@@ -192,12 +212,32 @@ def dissolve_particles(
         local = min(1.0, (progress - birth) / (1.0 - birth))
         angle = _hash01(seed, 2000 + index) * 2.0 * math.pi
         speed = 6.0 + 9.0 * _hash01(seed, 3000 + index)
+        if profile.motion == "scatter":
+            speed *= 1.45
+        elif profile.motion == "spiral":
+            angle += 2.2 * local
         eased = 1.0 - (1.0 - local) ** 2
         dx = round(math.cos(angle) * speed * eased)
         dy = round(
             math.sin(angle) * speed * 0.6 * eased - 13.0 * local
         )
-        size = 2 + int(_hash01(seed, 4000 + index) * 3)  # 2..4px
+        if profile.motion == "fall":
+            # Gravity wins: chunks arc out, then drop below centre.
+            dy = round(
+                math.sin(angle) * speed * 0.35 * eased
+                - 6.0 * local
+                + 17.0 * local * local
+            )
+        elif profile.motion == "flutter":
+            dx += round(4.0 * math.sin(local * 9.0 + index * 1.7))
+            dy = round(dy * 0.55 + 4.0 * local)
+        elif profile.motion == "rise":
+            dy -= round(6.0 * local)
+        size = (
+            2
+            + int(_hash01(seed, 4000 + index) * 3)
+            + profile.size_bonus
+        )  # 2..4px + species bulk
         alpha = round(230 * (1.0 - local) ** 1.2)
         if alpha > 0:
             particles.append((dx, dy, size, alpha))
@@ -239,5 +279,13 @@ def resolve_dissolve(
             progress,
             intensity=intensity,
             reduced_motion=reduced_motion,
+            key=key,
+            is_hero=is_hero,
         ),
+        particle_shape=death_particle_profile(
+            key, is_hero=is_hero
+        ).shape,
+        particle_motion=death_particle_profile(
+            key, is_hero=is_hero
+        ).motion,
     )
