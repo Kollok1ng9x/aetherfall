@@ -376,6 +376,20 @@ shafts (pure `core/light_shafts.py`, rendering
 motes from visible torches/grates, clipped at unseen/solid tiles.
 All presentation-only: no gameplay RNG, no save fields.
 
+Ground & shadow (0.30.0): dynamic entity shadows (pure
+`core/entity_shadows.py`, rendering `entity_shadows_render.py`)
+steer soft fighter shadows from the nearest visible
+torches/grates and the hero's torchlight, with the classic fixed
+drop shadow as the intensity-0/lighting-off/shapes/high-contrast
+fallback; footprint trails (pure `core/footprints.py`, rendering
+`footprints_render.py`) fade boot/claw/dash-scuff prints in the
+biome ground material on currently visible tiles only, so unseen
+movement is never reported; wet floor (pure `core/wet_floor.py`,
+rendering `wet_floor_render.py`) hash-places damp tiles by
+biome/depth and smears visible hero/enemy/torch light into broken
+specular streaks, kept off markers. All presentation-only: no
+gameplay RNG, no save fields.
+
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
 Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
