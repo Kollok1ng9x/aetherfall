@@ -27,6 +27,13 @@ from aetherfall.core.brightness import (
     vignette_strength,
 )
 from aetherfall.core.combat import Fighter, resolve_attack
+from aetherfall.core.depth_events import (
+    FloorEvent,
+    elite_settings_for_event,
+    event_for_key,
+    quiet_removal_count,
+    roll_floor_event,
+)
 from aetherfall.core.difficulty import (
     DEFAULT_DIFFICULTY,
     DIFFICULTIES,
@@ -48,6 +55,13 @@ from aetherfall.core.elites import (
     should_spawn_elite,
 )
 from aetherfall.core.fov import compute_fov
+from aetherfall.core.hero_classes import (
+    DEFAULT_HERO_CLASS,
+    HERO_CLASS_ORDER,
+    HERO_CLASSES,
+    hero_class_settings,
+    normalize_hero_class,
+)
 from aetherfall.core.items import (
     Item,
     equip_armor,
@@ -91,8 +105,10 @@ from aetherfall.core.records import (
     PastRun,
     append_history,
     best_text,
+    class_best_text,
     default_history_path,
     default_records_path,
+    load_class_records,
     load_history,
     load_records,
     new_best_note,
@@ -151,7 +167,13 @@ from aetherfall.core.status_display import (
     pip_text,
     status_label,
 )
-from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
+from aetherfall.core.traps import (
+    Trap,
+    dart_threatens,
+    place_traps,
+    reveal_adjacent_traps,
+    trap_at,
+)
 from aetherfall.core.visuals import (
     VisualEffects,
     ao_edges,
@@ -180,7 +202,8 @@ from aetherfall.menu_render import (
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
     RENDERER_SPRITES,
-    draw_death_ghost,
+    draw_damage_direction,
+    draw_death_dissolve,
     draw_decor,
     draw_door,
     draw_fighter,
@@ -474,12 +497,42 @@ def load_trap_templates() -> dict:
             "damage": 6,
             "glyph": "^",
             "color": [225, 225, 235],
+            "weight": 3,
         },
         "snare_trap": {
             "name": "Snare Trap",
             "status_on_hit": "stun",
             "glyph": "o",
             "color": [250, 230, 90],
+            "weight": 2,
+        },
+        "dart_trap": {
+            "name": "Dart Trap",
+            "damage": 4,
+            "effect": "dart",
+            "range": 4,
+            "min_level": 2,
+            "weight": 2,
+            "glyph": "!",
+            "color": [255, 120, 80],
+        },
+        "alarm_trap": {
+            "name": "Alarm Trap",
+            "effect": "alarm",
+            "radius": 10,
+            "duration": 6,
+            "min_level": 3,
+            "weight": 1,
+            "glyph": "A",
+            "color": [255, 210, 60],
+        },
+        "teleport_trap": {
+            "name": "Teleport Trap",
+            "effect": "teleport",
+            "min_level": 4,
+            "weight": 1,
+            "glyph": "*",
+            "color": [190, 130, 255],
         },
     }
 
@@ -548,6 +601,7 @@ class Game:
         self,
         seed: int = 42,
         difficulty: str = DEFAULT_DIFFICULTY,
+        hero_class: str = DEFAULT_HERO_CLASS,
         keybindings: dict[str, tuple[int, ...]] | None = None,
         *,
         choosing_difficulty: bool = False,
@@ -578,6 +632,11 @@ class Game:
         self.difficulty = (
             difficulty if difficulty in DIFFICULTIES else DEFAULT_DIFFICULTY
         )
+        # Hero class (core/hero_classes.py): run state, saved
+        # additively; older saves load as the Wanderer they were
+        # played by. The menu can change it before the run starts;
+        # generation/spawns never depend on it.
+        self.hero_class = normalize_hero_class(hero_class)
         self.keybindings = (
             dict(keybindings) if keybindings is not None else dict(DEFAULT_KEYBINDINGS)
         )
@@ -588,6 +647,11 @@ class Game:
         self.records_path = records_path
         self.records: dict[str, BestRecord] = (
             load_records(records_path) if records_path is not None else {}
+        )
+        self.class_records: dict[str, dict[str, BestRecord]] = (
+            load_class_records(records_path)
+            if records_path is not None
+            else {}
         )
         # Past-runs history, beside the best-run records: when only a
         # records file is given, the history lives next to it as
@@ -656,20 +720,8 @@ class Game:
         # ever a currently visible enemy (see inspect_lines).
         self.inspected: Fighter | None = None
         self.level = 1
-        self.player = Fighter(
-            name="Hero",
-            hp=40,
-            max_hp=40,
-            attack=8,
-            defense=2,
-            speed=10,
-            color=COLOR_PLAYER,
-        )
-        self.inventory: dict[str, int] = {
-            "health_potion": 1,
-            "short_bow": 1,
-            "arrows": 12,
-        }
+        self.player = self._starting_hero()
+        self.inventory = self.class_settings.starting_inventory
         self.turn_count = 0
         self.enemies_defeated = 0
         self._counted_kills: set[int] = set()
@@ -686,6 +738,9 @@ class Game:
         self.pillars: set[tuple[int, int]] = set()
         self.decor: dict[tuple[int, int], str] = {}
         self.vault_tiles: set[tuple[int, int]] = set()
+        # Depth event (core/depth_events.py): this floor's modifier
+        # or None; rolled in _generate_level, saved additively.
+        self.floor_event: FloorEvent | None = None
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
         self.explored: set[tuple[int, int]] = set()
@@ -712,6 +767,48 @@ class Game:
     @property
     def difficulty_label(self) -> str:
         return difficulty_settings(self.difficulty).label
+
+    @property
+    def class_settings(self):
+        """Starting profile/trait for this run's hero class."""
+        return hero_class_settings(self.hero_class)
+
+    @property
+    def hero_class_label(self) -> str:
+        return self.class_settings.label
+
+    def _starting_hero(self) -> Fighter:
+        """Fresh hero for the chosen class (position set by floor gen)."""
+        settings = self.class_settings
+        return Fighter(
+            name="Hero",
+            hp=settings.max_hp,
+            max_hp=settings.max_hp,
+            attack=settings.attack,
+            defense=settings.defense,
+            speed=settings.speed,
+            color=COLOR_PLAYER,
+            armor_bonus=settings.armor_bonus,
+            armor_key=settings.armor_key,
+            armor_name=settings.armor_name,
+        )
+
+    def choose_hero_class(self, hero_class: str) -> bool:
+        """Pick the hero class from the start menu (keys 4/5/6).
+
+        Only valid while the menu is open, so class can never be
+        changed mid-run. The floor is not regenerated: generation
+        and spawns are class-independent, so the same seed is the
+        same dungeon for every class. The menu stays open so the
+        player still picks a difficulty.
+        """
+        if not self.choosing_difficulty or hero_class not in HERO_CLASSES:
+            return False
+        self.hero_class = hero_class
+        self.player = self._starting_hero()
+        self.inventory = self.class_settings.starting_inventory
+        self.log = self._opening_log()
+        return True
 
     @property
     def biome(self):
@@ -861,7 +958,8 @@ class Game:
         F3), or at launch with ``--reduced-motion``. Reduced motion
         stills tile slides, the idle bob, lunges/recoil, the
         hero-damage board shake, and rising damage numbers/death
-        ghosts (numbers still appear statically and fade). It also
+        dissolves (numbers still appear statically and fade; the
+        damage-direction chevron turns steady and short). It also
         overrides the effects intensity to 0, so no hit flash or
         hit-stop either. Animation never delays input either way.
         """
@@ -889,7 +987,10 @@ class Game:
         game (the remappable ``effects_intensity`` action, default
         F4), or at launch with ``--effects-intensity``. Scales the
         hero-damage board shake, the hit flash, and the hit-stop
-        freeze on impactful hits; reduced motion (F3) overrides
+        freeze on impactful hits, and scales the damage-direction
+        chevron and death-dissolve particles (the chevron itself
+        never vanishes — it is information); reduced motion (F3)
+        overrides
         it to an effective 0 regardless. Presentation only: rules,
         seeds, and saves are identical at every intensity, and
         cycling never spends a turn.
@@ -1124,6 +1225,10 @@ class Game:
                 f"{self._item_description(template, status_templates)}"
             )
         lines.append(
+            f"Class: {self.hero_class_label} — "
+            f"{self.class_settings.trait_text}."
+        )
+        lines.append(
             f"Equipped: {self.armor_text()}; {self.weapon_text()} "
             "(melee only)."
         )
@@ -1205,7 +1310,7 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily, C palette, T text, M sound,"
+                "D daily, C palette, T text, M sound, 4/5/6 class,"
             ),
             (
                 "I inventory, L inspect, P past runs, F1 help, "
@@ -1217,16 +1322,16 @@ class Game:
                 f"Biome: {self.biome.name} (shifts every 2 depths)."
             ),
             (
-                "Every 5th level a boss's ward seals the stairs "
-                "until it falls."
+                "Every 5th level a boss's ward seals the stairs; "
+                "other floors may roll darkness/rich/haunted/quiet."
             ),
             (
                 "Locked doors guard loot: a brass key opens one; "
                 "vaults/pillars need none; decor harmless."
             ),
             (
-                "Traps hide until you step beside one; revealed traps "
-                "still spring — walk around them."
+                "Traps hide until you step beside one; dart: "
+                "step up/down! Bells alert; runes teleport."
             ),
             (
                 f"Shrines ({shrine.glyph}) heal {shrine_percent}% max HP "
@@ -1421,6 +1526,13 @@ class Game:
         for key in DIFFICULTY_ORDER:
             label = DIFFICULTIES[key].label
             lines.append(f"{label}: {best_text(self.records, key)}")
+        lines.append(f"Class bests on {self.difficulty_label}:")
+        for hero_class in HERO_CLASS_ORDER:
+            label = HERO_CLASSES[hero_class].label
+            lines.append(
+                f"  {label}: "
+                f"{class_best_text(self.records, self.class_records, self.difficulty, hero_class)}"
+            )
         if not self.history:
             lines.append("No finished runs yet. Your history starts")
             lines.append("with your first fall; good luck down there.")
@@ -1432,7 +1544,11 @@ class Game:
             )
             for run in shown:
                 label = DIFFICULTIES[run.difficulty].label
-                lines.append(run.describe(label))
+                lines.append(
+                    run.describe(
+                        label, HERO_CLASSES[run.hero_class].label
+                    )
+                )
         lines.append(self._overlay_footer("records"))
         return lines
 
@@ -1441,7 +1557,9 @@ class Game:
             (
                 f"You descend into Aetherfall — the {self.biome.name}. "
                 f"{self.biome.tagline} "
-                f"Difficulty: {self.difficulty_label}. {self.seed_label}."
+                f"Difficulty: {self.difficulty_label}. "
+                f"Class: {self.hero_class_label} "
+                f"({self.class_settings.trait_text}). {self.seed_label}."
             ),
         ]
         if self.daily:
@@ -1547,16 +1665,8 @@ class Game:
         self.turn_count = 0
         self.enemies_defeated = 0
         self._counted_kills = set()
-        self.player = Fighter(
-            name="Hero",
-            hp=40,
-            max_hp=40,
-            attack=8,
-            defense=2,
-            speed=10,
-            color=COLOR_PLAYER,
-        )
-        self.inventory = {"health_potion": 1, "short_bow": 1, "arrows": 12}
+        self.player = self._starting_hero()
+        self.inventory = self.class_settings.starting_inventory
         self.smoke_turns = 0
         self.log = self._opening_log()
         self._death_announced = False
@@ -1608,14 +1718,29 @@ class Game:
         return f"Daily seed: {self.seed}."
 
     def difficulty_menu_lines(self) -> list[str]:
-        """Run-start menu text: difficulties, best records, and seed.
+        """Run-start menu text: class, difficulties, records, seed.
 
         Kept as data so tests can assert records/seed wording
-        headlessly and ``draw`` only has to blit lines.
+        headlessly and ``draw`` only has to blit lines. Keys 4/5/6
+        pick the hero class (marked ``[selected]`` in text, never
+        by color alone); 1/2/3 then start on a difficulty.
         """
-        lines = ["Choose difficulty", self.seed_label]
+        lines = ["Choose class and difficulty", self.seed_label]
         if self.seed_message:
             lines.append(self.seed_message)
+        for index, hero_class in enumerate(HERO_CLASS_ORDER):
+            settings = HERO_CLASSES[hero_class]
+            marker = (
+                " [selected]" if hero_class == self.hero_class else ""
+            )
+            arrows = settings.starting_inventory.get("arrows", 0)
+            defense = settings.defense + settings.armor_bonus
+            lines.append(
+                f"{index + 4}. {settings.label}{marker} — "
+                f"{settings.max_hp} HP, atk {settings.attack}, "
+                f"def {defense}; {settings.trait_text}; "
+                f"{arrows} arrows."
+            )
         for index, key in enumerate(DIFFICULTY_ORDER):
             settings = DIFFICULTIES[key]
             marker = " (recommended)" if key == DEFAULT_DIFFICULTY else ""
@@ -1624,21 +1749,14 @@ class Game:
                 f"{settings.description} ({best_text(self.records, key)})"
             )
         lines.append(
-            f"Palette: {self.palette_label} "
-            "(C toggles; --palette colorblind also works)"
-        )
-        lines.append(
+            f"Palette: {self.palette_label} (C toggles)  "
             "Large text: "
             + ("on" if self.large_text else "off")
-            + " (T toggles; --large-text also works)"
+            + " (T toggles)"
         )
         lines.append(
-            f"Sound: {self.sound_label} "
-            "(M toggles; --mute also works)"
-        )
-        lines.append(
-            f"Fullscreen: {self.fullscreen_label} "
-            "(F11 toggles; --fullscreen also works)"
+            f"Sound: {self.sound_label} (M toggles)  "
+            f"Fullscreen: {self.fullscreen_label} (F11 toggles)"
         )
         lines.append(
             f"Torch lighting: {self.lighting_label} "
@@ -1663,8 +1781,8 @@ class Game:
             )
         else:
             lines.append(
-                "Press 1, 2, or 3. Enter/Esc starts on Normal. "
-                "S enters a seed. D daily seed."
+                "Press 4/5/6 class, then 1, 2, or 3. "
+                "Enter/Esc starts Normal. S seed. D daily seed."
             )
         return lines
 
@@ -1680,6 +1798,10 @@ class Game:
             "daily": self.daily,
             "smoke_turns": self.smoke_turns,
             "difficulty": self.difficulty,
+            "hero_class": self.hero_class,
+            "floor_event": (
+                self.floor_event.key if self.floor_event else None
+            ),
             "level": self.level,
             "turn_count": self.turn_count,
             "enemies_defeated": self.enemies_defeated,
@@ -1788,6 +1910,25 @@ class Game:
                 + "."
             )
         game.difficulty = difficulty
+        # Hero class is additive: older saves load as the Wanderer
+        # profile they were played by.
+        hero_class = data.get("hero_class", DEFAULT_HERO_CLASS)
+        if not isinstance(hero_class, str) or hero_class not in HERO_CLASSES:
+            raise SaveError(
+                "Save field 'hero_class' must be one of: "
+                + ", ".join(HERO_CLASS_ORDER)
+                + "."
+            )
+        game.hero_class = hero_class
+        # Floor event is additive: older saves load with no event;
+        # an unknown key is a corrupt save, not a silent no-event.
+        floor_event_key = data.get("floor_event")
+        game.floor_event = event_for_key(floor_event_key)
+        if floor_event_key is not None and game.floor_event is None:
+            raise SaveError(
+                f"Save field 'floor_event' is unknown: "
+                f"{floor_event_key!r}."
+            )
         game.keybindings = dict(DEFAULT_KEYBINDINGS)
         game.choosing_difficulty = False
         game.entering_seed = False
@@ -1799,6 +1940,7 @@ class Game:
         # the files after a load, like keybindings and sounds.
         game.records_path = None
         game.records = {}
+        game.class_records = {}
         game.history_path = None
         game.history = []
         # Palette is a front-end preference, not run state;
@@ -2114,6 +2256,10 @@ class Game:
         return self.seed + (self.level - 1) * 7919
 
     def _generate_level(self) -> None:
+        # Depth event roll first (own RNG stream, level seed + 12)
+        # so spawn hooks below can read it; no event on level 1 or
+        # boss floors, and event-free floors generate as before.
+        self.floor_event = roll_floor_event(self._level_seed(), self.level)
         self.grid, self.rooms = generate_dungeon(
             width=GRID_WIDTH, height=GRID_HEIGHT, seed=self._level_seed()
         )
@@ -2144,6 +2290,8 @@ class Game:
                 self.items.append(
                     item_from_template(loot_key, templates[loot_key], door.alcove)
                 )
+        if self.floor_event is not None and self.floor_event.bonus_items:
+            self.items.extend(self._spawn_bonus_items())
         self.traps = self._spawn_traps()
         # Shrines (level 2+, some floors): placed last, each with
         # its own RNG stream (healing level seed + 6, ward + 7) on a
@@ -2236,7 +2384,8 @@ class Game:
         self.cancel_targeting(log=False)
         self.level += 1
         healed = min(
-            difficulty_settings(self.difficulty).descend_heal,
+            difficulty_settings(self.difficulty).descend_heal
+            + self.class_settings.descend_heal_bonus,
             self.player.max_hp - self.player.hp,
         )
         self.player.hp += healed
@@ -2251,6 +2400,11 @@ class Game:
         if healed:
             message += f" (+{healed} HP)"
         self.log.append(message)
+        if self.floor_event is not None:
+            self.log.append(
+                f"{self.floor_event.name}: "
+                f"{self.floor_event.announcement}"
+            )
         boss = self.living_boss()
         if boss is not None:
             self.log.append(
@@ -2336,7 +2490,22 @@ class Game:
         # never change a seed's layout/types/positions/items/traps —
         # only which enemies are elite. The boss spawns after this
         # and is never elite.
-        elite_settings = load_elite_settings()
+        # Quiet floors omit about a third of the normally spawned
+        # enemies (deterministic pick, own stream level seed + 13);
+        # remaining spawns keep their types/tiles, and the boss
+        # below is never removed (boss floors roll no event anyway).
+        remove = quiet_removal_count(len(enemies), self.floor_event)
+        if remove:
+            quiet_rng = random.Random(self._level_seed() + 13)
+            doomed = set(quiet_rng.sample(range(len(enemies)), remove))
+            enemies = [
+                enemy
+                for index, enemy in enumerate(enemies)
+                if index not in doomed
+            ]
+        elite_settings = elite_settings_for_event(
+            load_elite_settings(), self.floor_event
+        )
         elite_rng = random.Random(self._level_seed() + 4)
         for enemy in enemies:
             if should_spawn_elite(
@@ -2555,6 +2724,52 @@ class Game:
             items.append(item_from_template(key, templates[key], position))
         return items
 
+    def _spawn_bonus_items(self) -> list[Item]:
+        """Rich-veins bonus loot: non-healing, own RNG stream.
+
+        Placed after the guaranteed item plan on unclaimed room
+        tiles (level seed + 14), so a rich floor's normal loot
+        keeps its tiles; only the bonus items are new.
+        """
+        assert self.floor_event is not None
+        templates = load_item_templates()
+        pool = [
+            key
+            # No blink/smoke: those are guaranteed exactly once
+            # per floor, and a duplicate would break that contract.
+            for key in ("arrows", "stun_bomb", "frost_bomb")
+            if key in templates
+            and (key == "arrows" or self.level >= 2)
+            and (key != "frost_bomb" or self.level >= 3)
+        ]
+        if not pool or len(self.rooms) < 2:
+            return []
+        rng = random.Random(self._level_seed() + 14)
+        occupied = {self.player.position, self.stairs}
+        occupied.update(enemy.position for enemy in self.enemies)
+        occupied.update(item.position for item in self.items)
+        for door in self.doors:
+            occupied.add(door.position)
+            occupied.add(door.alcove)
+        rooms = list(self.rooms[1:])
+        rng.shuffle(rooms)
+        bonus: list[Item] = []
+        for index in range(self.floor_event.bonus_items):
+            key = rng.choice(pool)
+            position = None
+            for offset in range(len(rooms)):
+                room = rooms[(index + offset) % len(rooms)]
+                position = self._free_tile(room, occupied)
+                if position is not None:
+                    break
+            if position is None:
+                continue
+            occupied.add(position)
+            bonus.append(
+                item_from_template(key, templates[key], position)
+            )
+        return bonus
+
     def _spawn_traps(self) -> list[Trap]:
         """Place hidden traps on tiles nothing else claimed.
 
@@ -2594,6 +2809,93 @@ class Game:
             return
         trap.triggered = True
         trap.revealed = True
+        if trap.effect == "dart":
+            # Telegraph, don't punish yet: the dart fires at the end
+            # of the hero's next turn if they stay on its line.
+            trap.armed = True
+            trap.armed_at_turn = self.turn_count
+            self.log.append(
+                f"Click! You step on a {trap.name} — it will fire "
+                f"next turn down its row (range "
+                f"{trap.range}). Step up or down off the line!"
+            )
+            self._play("aim")
+            return
+        if trap.effect == "alarm":
+            alerted = [
+                enemy
+                for enemy in self.enemies
+                if enemy.is_alive
+                and not enemy.is_boss
+                and max(
+                    abs(enemy.position[0] - trap.position[0]),
+                    abs(enemy.position[1] - trap.position[1]),
+                )
+                <= trap.radius
+            ]
+            for enemy in alerted:
+                enemy.alerted_turns = max(
+                    enemy.alerted_turns, trap.duration
+                )
+            self.log.append(
+                f"You step on a {trap.name}! A bell rings out — "
+                + (
+                    f"{len(alerted)} "
+                    f"{'enemy is' if len(alerted) == 1 else 'enemies are'} "
+                    f"alerted to you for {trap.duration} turns!"
+                    if alerted
+                    else "but nothing nearby hears it."
+                )
+            )
+            self._play("boss")
+            return
+        if trap.effect == "teleport":
+            destination = choose_blink_destination(
+                self.grid,
+                [
+                    (x, y)
+                    for y, row in enumerate(self.grid)
+                    for x in range(len(row))
+                ],
+                hero_position=self.player.position,
+                stairs=self.stairs,
+                enemy_positions=[
+                    enemy.position
+                    for enemy in self.enemies
+                    if enemy.is_alive
+                ],
+                trap_positions=[other.position for other in self.traps],
+                item_positions=[item.position for item in self.items]
+                + [
+                    tile
+                    for door in self.doors
+                    for tile in (door.position, door.alcove)
+                ],
+                shrine_positions=[
+                    shrine.position for shrine in self.shrines
+                ],
+                rng=random.Random(
+                    self.seed * 1_000_003
+                    + self.level * 7919
+                    + self.turn_count * 131
+                    + trap.position[0] * 17
+                    + trap.position[1]
+                ),
+            )
+            if destination is None:
+                self.log.append(
+                    f"You step on a {trap.name}! It fizzles — "
+                    "nowhere safe to send you."
+                )
+                return
+            self.player.position = destination
+            self.visual_effects.snap(self.player)
+            self.log.append(
+                f"You step on a {trap.name}! The world lurches — "
+                "you are somewhere else on this floor!"
+            )
+            self._play("descend")
+            return
         if trap.damage > 0:
             # Flat damage: armor does not reduce trap spikes.
             self.player.hp = max(0, self.player.hp - trap.damage)
@@ -2977,6 +3279,8 @@ class Game:
                 "take hold."
             )
         self._play("stun")
+        if self._resolve_armed_darts():
+            return True
         self._enemy_turns()
         return True
 
@@ -3200,7 +3504,8 @@ class Game:
             resolve_attack(
                 self.player,
                 target,
-                damage_value=bow.damage,
+                damage_value=bow.damage
+                + self.class_settings.bow_damage_bonus,
                 status_effect=status_template(bow.status_on_hit),
                 verb="shoots",
             )
@@ -3431,7 +3736,8 @@ class Game:
         """
         enemy_word = "enemy" if self.enemies_defeated == 1 else "enemies"
         summary = (
-            f"Run summary: {self.difficulty_label}, depth {self.level}, "
+            f"Run summary: {self.difficulty_label} "
+            f"{self.hero_class_label}, depth {self.level}, "
             f"{self.turn_count} turns, {self.enemies_defeated} {enemy_word} "
             f"defeated, seed {self.seed}."
         )
@@ -3450,6 +3756,7 @@ class Game:
         return run_summary_line(
             __version__,
             self.difficulty_label,
+            hero_class_label=self.hero_class_label,
             seed=self.seed,
             depth=self.level,
             kills=self.enemies_defeated,
@@ -3483,12 +3790,17 @@ class Game:
                     kills=self.enemies_defeated,
                     turns=self.turn_count,
                     seed=self.seed,
+                    hero_class=self.hero_class,
                 )
                 if update.is_new_best:
                     self.records[self.difficulty] = update.current
-                    self._new_record_note = new_best_note(
-                        update, self.difficulty_label
-                    )
+                if update.is_new_class_best:
+                    self.class_records.setdefault(self.difficulty, {})[
+                        self.hero_class
+                    ] = update.current
+                self._new_record_note = new_best_note(
+                    update, self.difficulty_label, self.hero_class_label
+                )
             if self.history_path is not None:
                 # Every finished run joins the past-runs history.
                 # This runs inside the _death_announced guard, so a
@@ -3504,6 +3816,7 @@ class Game:
                     turns=self.turn_count,
                     seed=self.seed,
                     outcome="fallen",
+                    hero_class=self.hero_class,
                 )
             self.log.append(
                 f"You have fallen on level {self.level}. "
@@ -3516,8 +3829,41 @@ class Game:
             self.log.append(self.run_summary())
             self.log.append(self.share_summary_line())
 
+    def _resolve_armed_darts(self) -> bool:
+        """Fire armed dart traps whose telegraph turn has passed.
+
+        Returns True if a dart killed the hero (death announced).
+        """
+        for trap in self.traps:
+            if not trap.armed or self.turn_count <= trap.armed_at_turn:
+                continue
+            trap.armed = False
+            if not self.player.is_alive:
+                continue
+            if dart_threatens(trap, self.player.position, self.grid):
+                self.player.hp = max(0, self.player.hp - trap.damage)
+                self.log.append(
+                    f"The {trap.name} fires! A dart hits you for "
+                    f"{trap.damage} damage."
+                )
+                if self.player.is_alive:
+                    self.log.extend(break_on_damage(self.player))
+                self._play("player_hurt")
+            else:
+                self.log.append(
+                    f"The {trap.name} fires — the dart whistles "
+                    "past where you stood."
+                )
+                self._play("aim")
+        if not self.player.is_alive:
+            self._announce_death()
+            return True
+        return False
+
     def _finish_player_turn(self) -> None:
         """End the hero's turn: poison ticks, then enemies act."""
+        if self._resolve_armed_darts():
+            return
         if self._pre_ticked_turn:
             self._pre_ticked_turn = False
             self._enemy_turns()
@@ -3530,8 +3876,25 @@ class Game:
         self._enemy_turns()
 
     def _update_fov(self) -> None:
-        self.visible = compute_fov(self.grid, self.player.position, VIEW_RADIUS)
+        radius = VIEW_RADIUS
+        if self.floor_event is not None and self.floor_event.fov_radius:
+            radius = min(radius, self.floor_event.fov_radius)
+        self.visible = compute_fov(self.grid, self.player.position, radius)
         self.explored |= self.visible
+
+    def _note_hero_damage(self, enemy, hp_before: int) -> None:
+        """Point the damage-direction chevron at ``enemy``.
+
+        Only for an actual enemy attack that dealt damage, and
+        only while the attacker is visible — trap/poison damage
+        never calls this, so the chevron never blames a bystander
+        or reveals an unseen enemy. Presentation only.
+        """
+        damage = hp_before - self.player.hp
+        if damage > 0 and enemy.position in self.visible:
+            self.visual_effects.note_hero_damage(
+                self.player.position, enemy.position, damage
+            )
 
     def _enemy_turns(self) -> None:
         for enemy in self.enemies:
@@ -3565,7 +3928,10 @@ class Game:
             distance_to_hero = abs(
                 enemy.position[0] - self.player.position[0]
             ) + abs(enemy.position[1] - self.player.position[1])
-            if distance_to_hero > ENEMY_AGGRO_RANGE:
+            alerted = enemy.alerted_turns > 0
+            if alerted:
+                enemy.alerted_turns -= 1
+            if distance_to_hero > ENEMY_AGGRO_RANGE and not alerted:
                 enemy.aiming = False
                 continue
             # Ranged enemies telegraph: one turn aiming (drawn as a line
@@ -3590,6 +3956,7 @@ class Game:
                     self._play("aim")
                     continue
                 enemy.aiming = False
+                hp_before = self.player.hp
                 self.log.append(
                     resolve_attack(
                         enemy,
@@ -3598,6 +3965,7 @@ class Game:
                         verb="shoots",
                     )
                 )
+                self._note_hero_damage(enemy, hp_before)
                 self._play("player_hurt")
                 continue
             enemy.aiming = False
@@ -3607,7 +3975,9 @@ class Game:
                 if self.enemy_at(step) is None:
                     enemy.position = step
             elif len(path) == 2:
+                hp_before = self.player.hp
                 self.log.append(resolve_attack(enemy, self.player))
+                self._note_hero_damage(enemy, hp_before)
                 self._play("player_hurt")
         self._check_boss_defeat()
         self._record_kills()
@@ -3714,6 +4084,8 @@ class Game:
         stun = get_status(self.player, "stun")
         frozen = get_status(self.player, "frozen")
         effects = []
+        if self.floor_event is not None:
+            effects.append(self.floor_event.tag)
         # Duration pips ride beside every count: shape + text, so
         # remaining turns read at a glance in either palette.
         if stun is not None:
@@ -3781,10 +4153,11 @@ class Game:
         if self.large_text:
             return [
                 (
-                    f"Level {self.level}  {self.difficulty_label}  "
-                    f"{'Daily seed' if self.daily else 'Seed'} {self.seed}  "
-                    f"HP {self.player.hp}/{self.player.max_hp}  "
-                    f"Enemies: {sum(e.is_alive for e in self.enemies)}  "
+                    f"Level {self.level} {self.difficulty_label} "
+                    f"{self.hero_class_label} "
+                    f"{'Daily seed' if self.daily else 'Seed'} {self.seed} "
+                    f"HP {self.player.hp}/{self.player.max_hp} "
+                    f"Enemies: {sum(e.is_alive for e in self.enemies)} "
                     f"Fullscreen: {self.fullscreen_label} (F11)"
                 ),
                 (
@@ -3840,11 +4213,14 @@ class Game:
             ]
         return [
             (
-                f"Level {self.level}  {self.difficulty_label}  "
-                f"{'Daily seed' if self.daily else 'Seed'} {self.seed}  "
-                f"HP {self.player.hp}/{self.player.max_hp}  "
-                f"Enemies: {sum(e.is_alive for e in self.enemies)}  "
-                f"{self.armor_text()}  {self.weapon_text()}  "
+                # Compact labels: class + equipped armor names
+                # must still fit beside the minimap.
+                f"Lvl {self.level} {self.difficulty_label} "
+                f"{self.hero_class_label} "
+                f"{'Daily seed' if self.daily else 'Seed'} {self.seed} "
+                f"HP {self.player.hp}/{self.player.max_hp} "
+                f"Foes {sum(e.is_alive for e in self.enemies)} "
+                f"{self.armor_text()} {self.weapon_text()} "
                 f"Fullscreen: {self.fullscreen_label} (F11)"
             ),
             (
@@ -4281,14 +4657,19 @@ def draw(
             ),
             tile=TILE_SIZE, mode=mode, palette=palette,
         )
-    # Death ghosts and floating numbers above the entities, below
-    # the target/boss/inspect markers.
-    for position, name, _is_hero, rise, alpha in game.visual_effects.ghosts(
-        now_ms, reduced_motion=game.reduced_motion
+    # Death dissolves and floating numbers above the entities,
+    # below the target/boss/inspect markers. The silhouette
+    # breaks into blocks with chunk particles (sprites) instead
+    # of a plain ghost fade; shapes/reduced motion keep a plain
+    # short fade (see core/death_dissolve.py).
+    for dissolve in game.visual_effects.dissolves(
+        now_ms,
+        intensity=game.effects_intensity,
+        reduced_motion=game.reduced_motion,
     ):
-        draw_death_ghost(
-            board, position, name, font, tile=TILE_SIZE, mode=mode,
-            rise=rise, alpha=alpha, palette=palette,
+        draw_death_dissolve(
+            board, dissolve, font, tile=TILE_SIZE, mode=mode,
+            palette=palette, reduced_motion=game.reduced_motion,
         )
     floater_font = (
         pygame.font.SysFont(None, 24, bold=True) if game.large_text else font
@@ -4423,6 +4804,29 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
             palette=palette,
+        )
+
+    # Damage-direction chevrons: edge of board, fixed to the
+    # screen like the vignette (shake-proof), above it so a hit
+    # at low HP still points clearly, under HUD/menus/overlays.
+    # Raw intensity (not the reduced-motion override): the
+    # chevron is information, scaled with a floor and steady/
+    # short under reduced motion (core/damage_direction.py).
+    if not game.choosing_difficulty:
+        draw_damage_direction(
+            screen,
+            game.visual_effects.damage_indicators(
+                now_ms,
+                board_size_px=(
+                    GRID_WIDTH * TILE_SIZE,
+                    GRID_HEIGHT * TILE_SIZE,
+                ),
+                tile_size=TILE_SIZE,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            ),
+            palette=palette,
+            mode=mode,
         )
 
     hud_top = GRID_HEIGHT * TILE_SIZE
@@ -4675,20 +5079,21 @@ def _draw_difficulty_menu(
 
     Text and input stay here; layout/animation math is in
     ``core/menu.py`` and drawing in ``menu_render.py``. There is
-    no cursor—1/2/3 choose directly—so the marked row is the
-    recommended difficulty Enter/Esc would start, or the
-    seed-entry row while typing a seed.
+    no cursor—4/5/6 pick the class, 1/2/3 start directly—so the
+    marked row is the selected hero class (also named
+    ``[selected]`` in its text), or the seed-entry row while
+    typing a seed. The recommended difficulty is named in text.
     """
     lines = game.difficulty_menu_lines()
-    difficulty_start = 2 + (1 if game.seed_message else 0)
+    class_start = 2 + (1 if game.seed_message else 0)
+    difficulty_start = class_start + len(HERO_CLASS_ORDER)
     option_rows = tuple(
-        difficulty_start + offset
-        for offset in range(len(DIFFICULTY_ORDER))
+        range(class_start, difficulty_start + len(DIFFICULTY_ORDER))
     )
     selected_row = (
         len(lines) - 1
         if game.entering_seed
-        else difficulty_start + DIFFICULTY_ORDER.index(DEFAULT_DIFFICULTY)
+        else class_start + HERO_CLASS_ORDER.index(game.hero_class)
     )
     draw_menu_title_screen(
         screen,
@@ -4720,7 +5125,8 @@ def handle_key(
     waits — except inspect, whose key cycles visible enemies
     instead of closing. Overlays are free actions and never spend
     a turn or waste a stunned/frozen recovery. While the
-    difficulty menu is open, 1/2/3 choose, Enter/Esc start on
+    difficulty menu is open, 4/5/6 pick the hero class, 1/2/3
+    choose difficulty, Enter/Esc start on
     Normal, S opens seed entry (digits, Backspace, Enter to
     confirm, Esc to cancel), D sets the daily seed, C toggles
     the palette, T toggles
@@ -4790,8 +5196,14 @@ def handle_key(
                 game.seed_entry = ""
             return game
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
+        class_keys = {
+            pygame.K_4: "wanderer",
+            pygame.K_5: "warden",
+            pygame.K_6: "pyromancer",
+        }
         fixed_menu_keys = {
-            *menu_keys, pygame.K_s, pygame.K_d, pygame.K_c, pygame.K_t,
+            *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
+            pygame.K_c, pygame.K_t,
             pygame.K_m, pygame.K_F2, pygame.K_F3, pygame.K_F4,
             pygame.K_F6,
             pygame.K_RETURN, pygame.K_KP_ENTER,
@@ -4814,6 +5226,8 @@ def handle_key(
             menu_action == "records" and key not in fixed_menu_keys
         ):
             game.toggle_overlay("records")
+        elif key in class_keys:
+            game.choose_hero_class(class_keys[key])
         elif key in menu_keys:
             game.choose_difficulty(menu_keys[key])
         elif key == pygame.K_s:
@@ -4905,6 +5319,10 @@ def handle_key(
             loaded.brightness = game.brightness
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
+            loaded.class_records = {
+                difficulty: dict(per_class)
+                for difficulty, per_class in game.class_records.items()
+            }
             loaded.history_path = game.history_path
             loaded.history = list(game.history)
             loaded.sounds = sounds
@@ -4918,6 +5336,7 @@ def handle_key(
         fresh = Game(
             seed=random_seed(),
             difficulty=game.difficulty,
+            hero_class=game.hero_class,
             keybindings=game.keybindings,
             choosing_difficulty=True,
             records_path=game.records_path,
@@ -4935,6 +5354,10 @@ def handle_key(
         # Keep the in-memory history too: it may hold a run whose
         # history write failed, which a reload would lose.
         fresh.history = list(game.history)
+        fresh.class_records = {
+            difficulty: dict(per_class)
+            for difficulty, per_class in game.class_records.items()
+        }
         fresh.sounds = sounds
         if sounds is not None:
             sounds.set_muted(game.muted)
@@ -5071,6 +5494,17 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--class",
+        dest="hero_class",
+        choices=HERO_CLASS_ORDER,
+        default=None,
+        help=(
+            "hero class selected on the run-start menu (wanderer, "
+            "warden, or pyromancer). Pressing 4/5/6 on the menu "
+            "changes it before the run starts."
+        ),
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
@@ -5180,6 +5614,7 @@ def main(argv: list[str] | None = None) -> None:
     sounds = SoundBank(muted=muted)
     game = Game(
         seed=seed,
+        hero_class=args.hero_class or DEFAULT_HERO_CLASS,
         keybindings=keybindings,
         choosing_difficulty=True,
         seed_message=seed_message,

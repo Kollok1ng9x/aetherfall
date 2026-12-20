@@ -89,6 +89,12 @@ import pygame
 
 from aetherfall.core.biomes import Biome, apply_tint
 from aetherfall.core.combat import Fighter
+from aetherfall.core.death_dissolve import (
+    DISSOLVE_COLS,
+    DISSOLVE_ROWS,
+    cell_threshold,
+    cell_visible,
+)
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR
@@ -467,6 +473,186 @@ def draw_death_ghost(
     screen.blit(
         ghost, (center[0] - tile // 2, center[1] - tile // 2 - rise)
     )
+
+
+def draw_death_dissolve(
+    screen: pygame.Surface,
+    state,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+    reduced_motion: bool = False,
+) -> None:
+    """Dissolving silhouette where a fighter fell (both renderers).
+
+    ``state`` is a ``core.death_dissolve.DissolveState``: the body
+    is drawn as deterministic blocks that vanish bottom-first
+    (hash thresholds, no RNG) while shrinking/rising, the species
+    glyph rides it as it fades, and chunk particles drift up in
+    the sprites renderer. Shapes gets the same block fade without
+    particles; reduced motion keeps every block (plain short
+    fade, no rise/shrink — already resolved into ``state``).
+    Color derives from the palette fighter color, so the
+    colorblind remap carries through; identity is glyph + log,
+    never color alone.
+    """
+    if state.alpha <= 0:
+        return
+    center = _center(state.position, tile)
+    color = fighter_color(
+        palette, key=state.key, default_color=state.color,
+        is_hero=state.is_hero,
+    )
+    body = pygame.Surface((tile, tile), pygame.SRCALPHA)
+    cell_w = tile / DISSOLVE_COLS
+    cell_h = tile / DISSOLVE_ROWS
+    for row in range(DISSOLVE_ROWS):
+        for col in range(DISSOLVE_COLS):
+            if not cell_visible(
+                state.seed, col, row, state.progress,
+                reduced_motion=reduced_motion,
+            ):
+                continue
+            # Elliptical body, shrinking as it dissolves.
+            nx = ((col + 0.5) / DISSOLVE_COLS - 0.5) / (0.40 * state.scale)
+            ny = ((row + 0.5) / DISSOLVE_ROWS - 0.52) / (0.46 * state.scale)
+            dist = nx * nx + ny * ny
+            if dist > 1.0:
+                continue
+            # Per-block shade from its own threshold hash: chunky
+            # facets instead of a flat ellipse, darker at the rim.
+            facet = 0.82 + 0.36 * cell_threshold(state.seed, col, row)
+            if dist > 0.62:
+                facet *= 0.68
+            pygame.draw.rect(
+                body,
+                (*shade(color, facet), state.alpha),
+                (
+                    round(col * cell_w),
+                    round(row * cell_h),
+                    max(1, round(cell_w)),
+                    max(1, round(cell_h)),
+                ),
+            )
+    glyph_text = "H" if state.is_hero else (state.name[:1].upper() or "?")
+    glyph = font.render(glyph_text, True, COLOR_OUTLINE)
+    glyph.set_alpha(round(state.alpha * (1.0 - 0.7 * state.progress)))
+    body.blit(
+        glyph,
+        (tile // 2 - glyph.get_width() // 2,
+         tile // 2 - glyph.get_height() // 2),
+    )
+    screen.blit(
+        body,
+        (center[0] - tile // 2, center[1] - tile // 2 - state.rise_px),
+    )
+    if mode != RENDERER_SPRITES:
+        return
+    # Chunks that broke off: squares (not round burst sparks) in
+    # the fighter's lightened color, every fourth a pale speck.
+    for index, (dx, dy, size, alpha) in enumerate(state.particles):
+        chunk_color = (
+            semantic_color(palette, "stairs")
+            if index % 4 == 3
+            else shade(color, 1.3)
+        )
+        chunk = pygame.Surface((size, size), pygame.SRCALPHA)
+        chunk.fill((*chunk_color, alpha))
+        screen.blit(
+            chunk,
+            (center[0] + dx - size // 2, center[1] + dy - size // 2),
+        )
+
+
+def draw_damage_direction(
+    screen: pygame.Surface,
+    indicators,
+    *,
+    palette: str = PALETTE_DEFAULT,
+    mode: str = RENDERER_SPRITES,
+) -> None:
+    """Edge-of-board chevrons pointing at whoever hit the hero.
+
+    ``indicators`` are ``core.damage_direction.IndicatorState``
+    values already resolved to board pixels. Shape carries the
+    meaning — position on the edge plus a double chevron and arc
+    whose tip points at the attacker — with the palette ``aim``
+    color (vermillion in the colorblind set), a dark outline,
+    and a pale hairline on top. Both renderers: this is
+    information, like the floating damage number, so shapes and
+    reduced motion keep it (steady/short, resolved in core).
+    Drawn by the caller after the board blit, so board shake
+    never moves it, and under the HUD/menus.
+    """
+    del mode  # identical in sprites and shapes, by design
+    aim = semantic_color(palette, "aim")
+    for state in indicators:
+        if state.alpha <= 0:
+            continue
+        points = [point for chevron in state.chevrons for point in chevron]
+        points.extend(state.arc)
+        pad = 12
+        left = max(0, round(min(p[0] for p in points)) - pad)
+        top = max(0, round(min(p[1] for p in points)) - pad)
+        right = min(
+            screen.get_width(), round(max(p[0] for p in points)) + pad
+        )
+        bottom = min(
+            screen.get_height(), round(max(p[1] for p in points)) + pad
+        )
+        if right <= left or bottom <= top:
+            continue
+        overlay = pygame.Surface((right - left, bottom - top), pygame.SRCALPHA)
+
+        def local(point, left=left, top=top):
+            return (point[0] - left, point[1] - top)
+
+        # (polyline, width, pale hairline?) — the arc stays a
+        # plain bracket; only the chevrons get the hairline, so
+        # the marker does not turn into zebra stripes.
+        strokes = [
+            (state.arc, 2, False),
+            *[(c, 4, True) for c in state.chevrons],
+        ]
+        # Dark outline first (wider), then aim color, then a pale
+        # hairline: readable over lit floors, walls, and vignette
+        # in either palette.
+        for color, extra, alpha, hairline_pass in (
+            (COLOR_OUTLINE, 4, state.alpha, False),
+            (aim, 0, state.alpha, False),
+            ((255, 246, 230), -2, round(state.alpha * 0.85), True),
+        ):
+            for polyline, width, hairline in strokes:
+                if hairline_pass and not hairline:
+                    continue
+                pygame.draw.lines(
+                    overlay,
+                    (*color, alpha),
+                    False,
+                    [local(point) for point in polyline],
+                    max(1, width + extra),
+                )
+        # Diamond at the tip, oriented along the direction.
+        unit = state.unit
+        perp = (-unit[1], unit[0])
+        tip = local(state.anchor)
+        diamond = [
+            (tip[0] + unit[0] * 6, tip[1] + unit[1] * 6),
+            (tip[0] + perp[0] * 4, tip[1] + perp[1] * 4),
+            (tip[0] - unit[0] * 6, tip[1] - unit[1] * 6),
+            (tip[0] - perp[0] * 4, tip[1] - perp[1] * 4),
+        ]
+        pygame.draw.polygon(overlay, (*COLOR_OUTLINE, state.alpha), diamond)
+        inner = [
+            (tip[0] + unit[0] * 3.5, tip[1] + unit[1] * 3.5),
+            (tip[0] + perp[0] * 2, tip[1] + perp[1] * 2),
+            (tip[0] - unit[0] * 3.5, tip[1] - unit[1] * 3.5),
+            (tip[0] - perp[0] * 2, tip[1] - perp[1] * 2),
+        ]
+        pygame.draw.polygon(overlay, (*aim, state.alpha), inner)
+        screen.blit(overlay, (left, top))
 
 
 def draw_floater(
@@ -1003,7 +1189,21 @@ def draw_trap(
     color = dim(base, 2) if dimmed or trap.triggered else base
     if mode == RENDERER_SPRITES:
         try:
-            if trap.damage > 0:  # spike trap: three spikes on a plate
+            if trap.effect == "dart":  # wall slit + bolt; raised when armed
+                pygame.draw.rect(screen, dim(color, 2), (left + 3, top + 3, tile - 6, 5))
+                pygame.draw.line(screen, color, (left + 5, top + tile // 2), (left + tile - 5, top + tile // 2), 2)
+                pygame.draw.polygon(screen, color, [(left + tile - 5, top + tile // 2 - 3), (left + tile - 2, top + tile // 2), (left + tile - 5, top + tile // 2 + 3)])
+                if trap.armed:
+                    pygame.draw.circle(screen, color, center, 3)
+            elif trap.effect == "alarm":  # bell: dome + clapper
+                pygame.draw.arc(screen, color, (left + 5, top + 4, tile - 10, tile - 8), 0, 3.15, 2)
+                pygame.draw.line(screen, color, (left + 4, top + tile - 7), (left + tile - 4, top + tile - 7), 2)
+                pygame.draw.circle(screen, color, (center[0], top + tile - 4), 2)
+            elif trap.effect == "teleport":  # rune circle + star
+                pygame.draw.circle(screen, color, center, 8, 2)
+                for dx, dy in ((0, -6), (0, 6), (-6, 0), (6, 0)):
+                    pygame.draw.line(screen, color, center, (center[0] + dx, center[1] + dy), 2)
+            elif trap.damage > 0:  # spike trap: three spikes on a plate
                 plate = dim(color, 2)
                 pygame.draw.rect(screen, plate, (left + 3, top + tile - 7, tile - 6, 3))
                 height = 4 if trap.triggered else 11
