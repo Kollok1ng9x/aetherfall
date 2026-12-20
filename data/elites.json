@@ -8,5 +8,60 @@
     "ranged_attack_bonus": 2,
     "drop_item": "health_potion",
     "marker": "star"
+  },
+  "affixes": {
+    "vampiric": {
+      "name": "Vampiric",
+      "marker": "droplet",
+      "description": "Heals for half the damage it deals.",
+      "weight": 1.0,
+      "hp_multiplier": 1.6,
+      "attack_bonus": 1,
+      "ranged_attack_bonus": 1,
+      "drain_fraction": 0.5
+    },
+    "thorns": {
+      "name": "Thorned",
+      "marker": "spikes",
+      "description": "Melee attackers take 1 thorn damage per hit.",
+      "weight": 1.0,
+      "hp_multiplier": 1.6,
+      "attack_bonus": 1,
+      "ranged_attack_bonus": 1,
+      "thorns_damage": 1
+    },
+    "swift": {
+      "name": "Swift",
+      "marker": "chevrons",
+      "description": "Moves an extra tile each turn (no extra attack).",
+      "weight": 1.0,
+      "hp_multiplier": 1.6,
+      "attack_bonus": 1,
+      "ranged_attack_bonus": 1,
+      "speed_bonus": 3,
+      "extra_steps": 1
+    },
+    "armored": {
+      "name": "Armored",
+      "marker": "shield",
+      "description": "Plated: +2 defense.",
+      "weight": 1.0,
+      "hp_multiplier": 1.6,
+      "attack_bonus": 1,
+      "ranged_attack_bonus": 1,
+      "defense_bonus": 2
+    },
+    "explosive": {
+      "name": "Explosive",
+      "marker": "burst",
+      "description": "Its corpse bursts 2 turns after death, hurting everything on the marked tiles. Move clear!",
+      "weight": 1.0,
+      "hp_multiplier": 1.6,
+      "attack_bonus": 1,
+      "ranged_attack_bonus": 1,
+      "blast_damage": 5,
+      "blast_radius": 1,
+      "fuse_turns": 2
+    }
   }
 }
