@@ -6,6 +6,35 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-19
+
+### Added
+
+- Guided first-run tutorial floor (pure `core/tutorial.py`): a
+  scripted safe room teaching move, attack, potion, and stairs;
+  Esc skips (targeting cancel still wins), replayable from the
+  menu, never saved into a real run.
+- Hero abilities: dash (**O**, then a direction) leaps two tiles
+  over the intermediate tile — telegraphed archer shots and armed
+  dart traps miss a dashing hero that enemy phase, melee still
+  lands — and whirlwind (**;**) hits every adjacent enemy. Both
+  cost a turn on success, failed tries are free, cooldowns (5/8)
+  show as HUD pips with class-flavored names; additive save field,
+  old saves load with both ready.
+- Elite affixes (data-driven in `data/elites.json`, own
+  floor-seeded RNG stream so which enemies are elite is unchanged
+  for a seed): Vampiric heals half the damage it deals, Thorned
+  reflects 1 to melee attackers (bow is safe), Swift moves an
+  extra tile (never an extra attack), Armored has +2 defense, and
+  Explosive primes its corpse — hatched blast tiles, brackets, and
+  countdown pips telegraph a 5-damage burst 2 player turns after
+  death, friendly fire and chain priming included. Affixes are
+  named in the enemy title, badged by distinct shape on the elite
+  ring (never color alone), and explained in inspect; affixed
+  elites keep only part of the plain elite bonus (HP x1.6, +1
+  attack instead of x2.0/+2), so Normal is not harder overall.
+  Older saves load as plain elites.
+
 ## [0.26.0] - 2026-12-19
 
 ### Added

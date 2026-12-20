@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.26.0). Descend floor by floor, fight what
+> Status: early development (v0.27.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -262,6 +262,17 @@ actively looked after:
   remappable fullscreen action (F11 always works as fallback).
   A headless balance simulator (`tools/balance_sim.py`) auto-plays
   cautious/aggressive bot policies for tuning.
+  Learn & fight (0.27.0): a guided first-run tutorial floor teaches
+  move/attack/potion/stairs in a scripted safe room (Esc skips,
+  replayable from the menu). Hero abilities — **O** then a direction
+  dashes two tiles (telegraphed shots and armed darts miss you that
+  phase) and **;** whirlwinds every adjacent enemy — cost a turn on
+  success, fail free, and show cooldown pips in the HUD. Elites now
+  roll one affix (Vampiric/Thorned/Swift/Armored/Explosive) named in
+  their title, badged by shape on the elite ring, and explained in
+  inspect; affixed elites trade part of the plain elite bonus, so
+  Normal is not harder overall. Explosive corpses telegraph their
+  blast with hatching, brackets, and countdown pips.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -618,6 +629,7 @@ ruff check src tests tools
 - [x] Eased movement glides, framed shape-marker minimap, room variety (pillars/vault/decor), Pyre Tyrant second boss, shrine/boss-seal/low-HP sound cues, corrupt-save robustness, bestiary (0.24.0)
 - [x] Hero classes with per-class records, depth events (darkness/rich veins/haunted/quiet), dart/alarm/teleport traps, animated title backdrop, damage-direction chevron, enemy death dissolve (0.25.0)
 - [x] Boss health bar + intro banner, enemy spawn-in reveal, lore/flavor text (en/pt-BR, F7), animation speed + log export accessibility, balance-sim bots (0.26.0)
+- [x] Guided tutorial floor, hero dash/whirlwind abilities with cooldowns, elite affixes (vampiric/thorns/swift/armored/explosive) (0.27.0)
 
 ## Contributing
 
