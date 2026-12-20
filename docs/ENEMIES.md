@@ -21,8 +21,16 @@ How to read the columns:
   victim lose its next action, and frozen skips two actions but
   shatters early on any damage.
 - From level 3, any non-boss enemy can spawn **elite** (12%,
-  `data/elites.json`): double HP, +2 melee/ranged attack, an `Elite`
-  name prefix, a star marker, and a guaranteed health-potion drop.
+  `data/elites.json`): an `Elite` name prefix, a star marker, and a
+  guaranteed health-potion drop. Each elite also rolls one **affix**
+  — Vampiric (heals for half the damage it deals), Thorned (melee
+  attackers take 1 thorn damage), Swift (an extra movement tile per
+  turn, never an extra attack), Armored (+2 defense), or Explosive
+  (its corpse bursts on the marked tiles 2 turns after death) —
+  named in its name (`Vampiric Elite Goblin Skirmisher`), shown by a
+  shape badge on its ring, and explained in the inspect overlay. In
+  exchange, an affixed elite keeps only part of the plain elite
+  bonus (HP x1.6 and +1 attack instead of x2.0/+2).
 
 | Key | Name | Tier | HP | Attack | Defense | Speed | Ranged | Status on hit | Boss |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |

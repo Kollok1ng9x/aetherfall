@@ -527,6 +527,27 @@ like any run, so yesterday's daily is reproducible by entering its
 seed. D is `move_right` in game; on the menu the fixed menu keys
 take precedence over bindings, so there is no conflict.
 
+## Guided tutorial (`core/tutorial.py`)
+
+First launch opens a scripted, safe training floor instead of the
+menu: one open room, two harmless training dummies (they never move
+or strike back; only status ticks resolve), a spare potion, and the
+stairs. Five soft-sequenced lessons — move, bump attack, bow shot,
+health potion (a scripted nick makes the heal matter), descend —
+prompt in the log and HUD with the player's actual keybindings.
+Doing a later verb early jumps the sequence past it, and entering a
+lesson restocks whatever it needs, so the tutorial cannot
+soft-lock. **Esc** skips (targeting cancel still wins while aiming).
+Finishing or skipping resets hero/pack/turns/kills and starts a
+fresh real floor 1 with the chosen seed/difficulty/class, so a
+seed's dungeon is byte-identical with or without the lesson.
+Starting the tutorial writes `tutorial_seen` to the shared settings
+file, so it auto-starts once only and never hijacks an explicit
+`--seed`/`--daily`; **0** on the menu (or `--tutorial`) replays it,
+`--no-tutorial` suppresses the first-launch lesson. Mid-lesson
+saves carry additive `tutorial_active`/`tutorial_step` fields;
+older saves load as a real run.
+
 ## Palettes (`core/palette.py`)
 
 Two palettes: `default` (data-file/front-end colors, unchanged) and
