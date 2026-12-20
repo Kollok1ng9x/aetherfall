@@ -64,6 +64,14 @@ Three phases, all rendering-only:
   moves never slide. Reduced motion stills slides/shake/rising
   text (numbers appear statically and fade); the shapes fallback
   gets the same slide/lunge/flash/numbers as sprites.
+* Spawn-in reveal: an enemy's first appearance in view
+  materializes over ~200ms — fade + rise + scale with an
+  expanding shape ring (circle / elite diamond / boss double
+  octagon) and converging motes (``core/spawn_animation.py``).
+  First reveal only (re-entering view never re-animates, floor
+  entry/load baselines silently), reduced motion is instant,
+  intensity scales only the motes, and unseen enemies are never
+  animated, so nothing is revealed early.
 * Damage direction + death dissolve: an explicitly noted enemy
   hit on the hero raises an edge-of-board chevron pointing at
   the attacker (``core/damage_direction.py``; steady/short
@@ -111,6 +119,13 @@ from aetherfall.core.motion import (
     slide_visual_position,
 )
 from aetherfall.core.motion import slide_offset as _slide_offset_px
+from aetherfall.core.spawn_animation import (
+    SPAWN_MS,
+    SpawnState,
+    is_first_reveal,
+    resolve_spawn,
+    spawn_seed,
+)
 
 Color = tuple[int, int, int]
 
@@ -533,6 +548,22 @@ class _Slide:
 
 
 @dataclass
+class _Spawn:
+    # One enemy's first-reveal animation (core/spawn_animation.py).
+    # ``position`` tracks the fighter's current tile so the ring
+    # follows a step taken during the 200ms; ``seed`` stays hashed
+    # from the reveal tile so the motes never jump.
+    start_ms: int
+    seed: int
+    name: str
+    key: str
+    is_elite: bool
+    is_boss: bool
+    color: tuple[int, int, int]
+    position: tuple[int, int]
+
+
+@dataclass
 class VisualEffects:
     """Frame-to-frame observer turning HP/death changes into effects.
 
@@ -558,6 +589,11 @@ class VisualEffects:
     _pending_indicators: list[
         tuple[tuple[int, int], tuple[int, int], int]
     ] = field(default_factory=list)
+    # Spawn-in reveal: active animations by fighter id, plus the
+    # ids already revealed this floor (first reveal only; reset
+    # on a new floor/load re-baselines everyone silently).
+    _spawns: dict[int, _Spawn] = field(default_factory=dict)
+    _revealed: set[int] = field(default_factory=set)
 
     def reset(self) -> None:
         self._seen.clear()
@@ -569,6 +605,8 @@ class VisualEffects:
         # A noted hit belongs to the floor it happened on; a new
         # floor/load must never point at the old floor's attacker.
         self._pending_indicators.clear()
+        self._spawns.clear()
+        self._revealed.clear()
         # Pending bursts survive a reset on purpose: descending
         # resets the observer for the new floor, then queues the
         # descend burst to materialise on the next rendered frame.
@@ -608,16 +646,24 @@ class VisualEffects:
         )
         return True
 
-    def observe(self, entries, now_ms: int, *, shrines=()):
+    def observe(
+        self, entries, now_ms: int, *, shrines=(),
+        reduced_motion: bool = False,
+    ):
         """Record one frame; return the hits seen this frame.
 
         ``entries`` is an iterable of ``(fighter, is_hero, visible)``.
         A fighter seen for the first time only sets a baseline (no
         effect), and changes that happen out of sight update the
         baseline silently, so effects never reveal unseen action.
-        ``shrines`` is an iterable of ``(shrine, visible)``; a shrine
-        flipping to spent while visible bursts particles, a first
-        sighting or an unseen flip only sets the baseline.
+        The one exception is an enemy's first reveal (unseen ->
+        visible, or a new fighter appearing in sight after a
+        baseline frame), which starts its spawn-in animation (see
+        ``core/spawn_animation.py``) unless ``reduced_motion``
+        makes the reveal instant. ``shrines`` is an iterable of
+        ``(shrine, visible)``; a shrine flipping to spent while
+        visible bursts particles, a first sighting or an unseen
+        flip only sets the baseline.
 
         The return value lists ``(damage, is_hero, killed)`` for
         each visible hit observed, so the front end can trigger
@@ -629,6 +675,10 @@ class VisualEffects:
             # Clock went backwards (tests, new session): start clean
             # rather than expiring everything oddly.
             self.reset()
+        # A spawn-in only starts once a baseline frame exists, so
+        # floor entry/load (first frame after a reset) never fades
+        # in every visible enemy at once.
+        had_baseline = self._last_ms is not None
         self._last_ms = now_ms
         for kind, position in self._pending_bursts:
             self._effects.append(
@@ -720,6 +770,11 @@ class VisualEffects:
             )
             self._seen[id(fighter)] = current
             self._track_slide(fighter, previous, current, visible, now_ms)
+            self._track_spawn(
+                fighter, is_hero, previous, current, visible,
+                now_ms, had_baseline=had_baseline,
+                reduced_motion=reduced_motion,
+            )
             if previous is None or not visible:
                 continue
             if previous.alive and not current.alive:
@@ -804,7 +859,128 @@ class VisualEffects:
             ) != (0, 0)
             or now_ms - slide.start_ms < 1
         }
+        # Spawn-ins expire on their own timer; reveal bookkeeping
+        # is pruned to fighters still on the floor so a recycled
+        # id can never suppress a future enemy's reveal.
+        self._spawns = {
+            fighter_id: spawn
+            for fighter_id, spawn in self._spawns.items()
+            if fighter_id in by_id
+            and now_ms - spawn.start_ms < SPAWN_MS
+        }
+        self._revealed &= set(by_id)
         return impacts
+
+    def _track_spawn(
+        self, fighter, is_hero, previous, current, visible,
+        now_ms, *, had_baseline, reduced_motion,
+    ):
+        """Start/cancel one enemy's first-reveal animation.
+
+        A reveal starts only per ``is_first_reveal`` (living
+        enemy, first appearance in view, baseline frame exists);
+        reduced motion records nothing, so the reveal is instant
+        and toggling it off mid-window cannot resurrect a fade.
+        Going unseen or dying mid-animation cancels it — the
+        death dissolve owns the tile from there — and an active
+        animation's tile follows the fighter if it steps.
+        """
+        fighter_id = id(fighter)
+        if not visible or not current.alive:
+            self._spawns.pop(fighter_id, None)
+            return
+        spawn = self._spawns.get(fighter_id)
+        if spawn is not None:
+            spawn.position = current.position
+        if is_hero:
+            return
+        if is_first_reveal(
+            is_hero=is_hero,
+            alive=current.alive,
+            visible=visible,
+            previously_visible=(
+                previous.visible if previous is not None else None
+            ),
+            already_revealed=fighter_id in self._revealed,
+            had_baseline=had_baseline,
+        ) and not reduced_motion:
+            key = getattr(fighter, "key", "")
+            self._spawns[fighter_id] = _Spawn(
+                start_ms=now_ms,
+                seed=spawn_seed(key, fighter.name, current.position),
+                name=fighter.name,
+                key=key,
+                is_elite=bool(getattr(fighter, "is_elite", False)),
+                is_boss=bool(getattr(fighter, "is_boss", False)),
+                color=tuple(getattr(fighter, "color", (255, 255, 255))),
+                position=current.position,
+            )
+        self._revealed.add(fighter_id)
+
+    def spawn_state(
+        self, fighter, now_ms: int, *, intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> SpawnState | None:
+        """``fighter``'s reveal state this frame, or ``None``.
+
+        ``None`` means draw the fighter normally at full opacity:
+        no reveal in progress, it expired, reduced motion makes
+        the reveal instant, or the fighter is not currently
+        visible/alive in the last observed frame (an unseen
+        enemy is never animated). ``intensity`` is the raw
+        0/50/100 preference and scales only the motes.
+        """
+        spawn = self._spawns.get(id(fighter))
+        seen = self._seen.get(id(fighter))
+        if spawn is None or seen is None:
+            return None
+        if not seen.visible or not seen.alive:
+            return None
+        state = resolve_spawn(
+            fighter.position,
+            spawn.name,
+            spawn.key,
+            spawn.start_ms,
+            now_ms,
+            is_elite=spawn.is_elite,
+            is_boss=spawn.is_boss,
+            color=spawn.color,
+            seed=spawn.seed,
+            intensity=intensity,
+            reduced_motion=reduced_motion,
+        )
+        if state is None and now_ms - spawn.start_ms >= SPAWN_MS:
+            self._spawns.pop(id(fighter), None)
+        return state
+
+    def spawns(
+        self, now_ms: int, *, intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[SpawnState, ...]:
+        """All active reveal states (visible living enemies only)."""
+        result = []
+        for fighter_id, spawn in list(self._spawns.items()):
+            seen = self._seen.get(fighter_id)
+            if seen is None or not seen.visible or not seen.alive:
+                continue
+            state = resolve_spawn(
+                spawn.position,
+                spawn.name,
+                spawn.key,
+                spawn.start_ms,
+                now_ms,
+                is_elite=spawn.is_elite,
+                is_boss=spawn.is_boss,
+                color=spawn.color,
+                seed=spawn.seed,
+                intensity=intensity,
+                reduced_motion=reduced_motion,
+            )
+            if state is not None:
+                result.append(state)
+            elif now_ms - spawn.start_ms >= SPAWN_MS:
+                self._spawns.pop(fighter_id, None)
+        return tuple(result)
 
     def _track_slide(self, fighter, previous, current, visible, now_ms):
         """Start/retarget/clear one fighter's tile slide.

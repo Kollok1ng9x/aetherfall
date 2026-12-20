@@ -5,7 +5,7 @@ headless core so selection, persistence, and the color tables can be
 unit-tested without a display; ``sprites.py``/``main.py`` only render
 what this module resolves.
 
-Two palettes exist:
+Three palettes exist:
 
 * ``default`` — each fighter/item/trap keeps the color from its data
   file (or the front end's constants), exactly as before 0.9.0.
@@ -17,6 +17,10 @@ Two palettes exist:
   brightness, and the existing silhouettes/glyphs/labels (hero ``H``,
   trap and shrine glyphs, status shapes, ``BOSS``/``TARGET``/elite
   star) remain as non-color signals.
+* ``high_contrast`` — black floors/HUD, white walls/text, and bright
+  saturated entity/marker colors. The renderer also suppresses torch
+  falloff, vignette, and biome grading in this palette, so contrast
+  never depends on lighting. Shapes/glyphs/labels remain as above.
 
 Selection is reachable without editing code: press **C** on the
 difficulty menu (or in game, remappable as the ``palette`` action), or
@@ -44,12 +48,15 @@ import os
 from functools import cache
 from pathlib import Path
 
+from aetherfall.core.accessibility import normalize_animation_speed
 from aetherfall.core.brightness import normalize_brightness
 from aetherfall.core.effects import normalize_effects_intensity
+from aetherfall.core.lore import normalize_language
 
 PALETTE_DEFAULT = "default"
 PALETTE_COLORBLIND = "colorblind"
-PALETTES = (PALETTE_DEFAULT, PALETTE_COLORBLIND)
+PALETTE_HIGH_CONTRAST = "high_contrast"
+PALETTES = (PALETTE_DEFAULT, PALETTE_COLORBLIND, PALETTE_HIGH_CONTRAST)
 
 SETTINGS_FORMAT = "aetherfall-settings"
 SETTINGS_VERSION = 1
@@ -138,6 +145,64 @@ _COLORBLIND_STATUSES: dict[str, Color] = {
     "frozen": _SKY_BLUE,
 }
 
+# High contrast: maximum-luminance saturated colors on black. Every
+# enemy keeps a distinct color; silhouettes/glyphs/labels still carry
+# identity, so this is a contrast aid, not a color-only code.
+_HIGH_CONTRAST_HERO: Color = (255, 255, 0)
+_HIGH_CONTRAST_ENEMIES: dict[str, Color] = {
+    "cave_bat": (0, 191, 255),
+    "goblin_skirmisher": (0, 255, 128),
+    "slime": (127, 255, 212),
+    "skeleton_archer": (255, 255, 255),
+    "cultist": (255, 64, 0),
+    "ember_imp": (255, 165, 0),
+    "frost_wraith": (173, 216, 255),
+    "obsidian_golem": (65, 105, 255),
+    "venom_viper": (173, 255, 47),
+    "aether_warden": (255, 0, 255),
+    "pyre_tyrant": (255, 0, 0),
+    "thornback_beetle": (255, 215, 0),
+}
+_HIGH_CONTRAST_ITEMS: dict[str, Color] = {
+    "health_potion": (255, 0, 0),
+    "greater_health_potion": (255, 127, 0),
+    "elixir_of_vigor": (255, 255, 0),
+    "regeneration_potion": (0, 191, 255),
+    "blink_scroll": (255, 0, 255),
+    "frost_bomb": (173, 216, 255),
+    "brass_key": (255, 215, 0),
+    "smoke_bomb": (220, 220, 220),
+    "antidote": (0, 255, 255),
+}
+_HIGH_CONTRAST_ITEM_KINDS: dict[str, Color] = {
+    "potion": (255, 0, 0),
+    "scroll": (255, 0, 255),
+    "smoke": (220, 220, 220),
+    "key": (255, 215, 0),
+    "bomb": (255, 255, 255),
+    "ammo": (255, 190, 100),
+    "armor": (65, 105, 255),
+    "melee_weapon": (127, 212, 255),
+    "weapon": (0, 255, 128),
+}
+_HIGH_CONTRAST_TRAPS: dict[str, Color] = {
+    "spike_trap": (255, 255, 255),
+    "snare_trap": (255, 165, 0),
+    "dart_trap": (255, 0, 0),
+    "alarm_trap": (0, 191, 255),
+    "teleport_trap": (255, 0, 255),
+}
+_HIGH_CONTRAST_SHRINES: dict[str, Color] = {
+    "healing_shrine": (0, 255, 128),
+    "ward_shrine": (0, 191, 255),
+}
+_HIGH_CONTRAST_STATUSES: dict[str, Color] = {
+    "poison": (0, 255, 128),
+    "regeneration": (0, 191, 255),
+    "stun": (255, 255, 0),
+    "frozen": (173, 216, 255),
+}
+
 # Front-end semantic colors that are not tied to a data entry. The
 # default values mirror the constants in main.py/sprites.py; the
 # colorblind values keep the same meaning readable by hue+brightness.
@@ -182,26 +247,55 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine_spent": (150, 150, 160),
         "minimap_ward_shrine": _SKY_BLUE,
     },
+    PALETTE_HIGH_CONTRAST: {
+        "hero": _HIGH_CONTRAST_HERO,
+        "boss": (255, 0, 255),
+        "elite": (255, 255, 255),
+        "target": (0, 255, 255),
+        "aim": (255, 0, 0),
+        "stairs": (255, 255, 255),
+        "floor": (0, 0, 0),
+        "wall": (255, 255, 255),
+        "minimap_hero": (255, 255, 0),
+        "minimap_stairs": (255, 255, 255),
+        "minimap_boss": (255, 0, 255),
+        "minimap_trap": (255, 165, 0),
+        "minimap_trap_spent": (190, 190, 190),
+        "door": (255, 165, 0),
+        "minimap_door": (255, 215, 0),
+        "minimap_shrine": (0, 255, 128),
+        "minimap_shrine_spent": (190, 190, 190),
+        "minimap_ward_shrine": (0, 191, 255),
+    },
 }
 
 
 def normalize_palette(value: object) -> str:
-    """A valid palette name for any input; unknown means ``default``."""
+    """A valid palette name for any input; unknown means ``default``.
+
+    ``high-contrast`` is accepted as a friendly alias for the
+    canonical ``high_contrast`` settings/CLI value.
+    """
+    if value == "high-contrast":
+        return PALETTE_HIGH_CONTRAST
     return value if value in PALETTES else PALETTE_DEFAULT  # type: ignore[return-value]
 
 
 def palette_label(palette: str) -> str:
     """Human label for menus/HUD, e.g. ``Colorblind-friendly``."""
-    if normalize_palette(palette) == PALETTE_COLORBLIND:
+    normalized = normalize_palette(palette)
+    if normalized == PALETTE_COLORBLIND:
         return "Colorblind-friendly"
+    if normalized == PALETTE_HIGH_CONTRAST:
+        return "High contrast"
     return "Default"
 
 
 def next_palette(palette: str) -> str:
-    """The other palette (the C toggle flips between the two)."""
-    if normalize_palette(palette) == PALETTE_COLORBLIND:
-        return PALETTE_DEFAULT
-    return PALETTE_COLORBLIND
+    """Next palette in the C cycle: default/colorblind/high contrast."""
+    normalized = normalize_palette(palette)
+    index = PALETTES.index(normalized)
+    return PALETTES[(index + 1) % len(PALETTES)]
 
 
 @cache
@@ -220,7 +314,12 @@ def fighter_color(
     the colorblind palette remaps by enemy key (hero separately), with
     a vermillion fallback for enemies added purely through data.
     """
-    if normalize_palette(palette) != PALETTE_COLORBLIND:
+    normalized = normalize_palette(palette)
+    if normalized == PALETTE_HIGH_CONTRAST:
+        if is_hero:
+            return _HIGH_CONTRAST_HERO
+        return _HIGH_CONTRAST_ENEMIES.get(key, (255, 0, 0))
+    if normalized != PALETTE_COLORBLIND:
         return default_color
     if is_hero:
         return _COLORBLIND_HERO
@@ -231,7 +330,12 @@ def item_color(
     palette: str, *, key: str, kind: str, default_color: Color
 ) -> Color:
     """Display color for a floor item under ``palette`` (by key, then kind)."""
-    if normalize_palette(palette) != PALETTE_COLORBLIND:
+    normalized = normalize_palette(palette)
+    if normalized == PALETTE_HIGH_CONTRAST:
+        if key in _HIGH_CONTRAST_ITEMS:
+            return _HIGH_CONTRAST_ITEMS[key]
+        return _HIGH_CONTRAST_ITEM_KINDS.get(kind, (255, 255, 255))
+    if normalized != PALETTE_COLORBLIND:
         return default_color
     if key in _COLORBLIND_ITEMS:
         return _COLORBLIND_ITEMS[key]
@@ -240,21 +344,30 @@ def item_color(
 
 def trap_color(palette: str, *, key: str, default_color: Color) -> Color:
     """Display color for a revealed trap under ``palette``."""
-    if normalize_palette(palette) != PALETTE_COLORBLIND:
+    normalized = normalize_palette(palette)
+    if normalized == PALETTE_HIGH_CONTRAST:
+        return _HIGH_CONTRAST_TRAPS.get(key, (255, 165, 0))
+    if normalized != PALETTE_COLORBLIND:
         return default_color
     return _COLORBLIND_TRAPS.get(key, _ORANGE)
 
 
 def shrine_color(palette: str, *, key: str, default_color: Color) -> Color:
     """Display color for a shrine under ``palette``, by kind."""
-    if normalize_palette(palette) != PALETTE_COLORBLIND:
+    normalized = normalize_palette(palette)
+    if normalized == PALETTE_HIGH_CONTRAST:
+        return _HIGH_CONTRAST_SHRINES.get(key, (0, 255, 128))
+    if normalized != PALETTE_COLORBLIND:
         return default_color
     return _COLORBLIND_SHRINES.get(key, _BLUISH_GREEN)
 
 
 def status_color(palette: str, status_key: str, default_color: Color) -> Color:
     """Display color for a status marker under ``palette``."""
-    if normalize_palette(palette) != PALETTE_COLORBLIND:
+    normalized = normalize_palette(palette)
+    if normalized == PALETTE_HIGH_CONTRAST:
+        return _HIGH_CONTRAST_STATUSES.get(status_key, (255, 255, 255))
+    if normalized != PALETTE_COLORBLIND:
         return default_color
     return _COLORBLIND_STATUSES.get(status_key, default_color)
 
@@ -410,4 +523,48 @@ def save_effects_intensity_preference(
     """Persist the effects intensity atomically; False if write failed."""
     return _save_settings(
         {"effects_intensity": normalize_effects_intensity(intensity)}, path
+    )
+
+
+def load_lore_preference(path: Path | None = None) -> bool:
+    """Saved lore flag; missing/corrupt settings mean lore on.
+
+    Only an explicit ``false`` silences the intro/biome/boss/item
+    flavor text, so older settings files get the story.
+    """
+    return _load_settings(path).get("lore") is not False
+
+
+def save_lore_preference(lore: bool, path: Path | None = None) -> bool:
+    """Persist the lore flag atomically; False if write failed."""
+    return _save_settings({"lore": bool(lore)}, path)
+
+
+def load_language_preference(path: Path | None = None) -> str:
+    """Saved lore language (``en``/``pt``); corrupt means English."""
+    return normalize_language(_load_settings(path).get("language"))
+
+
+def save_language_preference(
+    language: str, path: Path | None = None
+) -> bool:
+    """Persist the lore language atomically; False if write failed."""
+    return _save_settings(
+        {"language": normalize_language(language)}, path
+    )
+
+
+def load_animation_speed_preference(path: Path | None = None) -> int:
+    """Saved animation speed (50/100/150); missing/corrupt means 100."""
+    return normalize_animation_speed(
+        _load_settings(path).get("animation_speed")
+    )
+
+
+def save_animation_speed_preference(
+    speed: int, path: Path | None = None
+) -> bool:
+    """Persist the animation speed atomically; False if write failed."""
+    return _save_settings(
+        {"animation_speed": normalize_animation_speed(speed)}, path
     )

@@ -41,7 +41,11 @@ import math
 from dataclasses import dataclass
 
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
-from aetherfall.core.palette import PALETTE_COLORBLIND, normalize_palette
+from aetherfall.core.palette import (
+    PALETTE_COLORBLIND,
+    PALETTE_HIGH_CONTRAST,
+    normalize_palette,
+)
 
 Color = tuple[int, int, int]
 Point = tuple[int, int]
@@ -332,6 +336,9 @@ def frame_colors(
     biome tint automatically; the label is the border brightened
     (near-white under large text) so the biome tag stays legible.
     """
+    if normalize_palette(palette) == PALETTE_HIGH_CONTRAST:
+        # No biome tint: white frame/ticks/label on the black panel.
+        return (255, 255, 255), (255, 255, 255), (255, 255, 0), (255, 255, 255)
     border = biome_border_color(
         biome, palette=palette, large_text=large_text
     )
@@ -342,7 +349,11 @@ def frame_colors(
 
 
 def tile_color(
-    *, is_floor: bool, visible: bool, large_text: bool = False
+    *,
+    is_floor: bool,
+    visible: bool,
+    large_text: bool = False,
+    palette: str = "default",
 ) -> Color:
     """Explored-tile color: visible brighter, walls above floors.
 
@@ -351,6 +362,12 @@ def tile_color(
     test pins the luminance ladder), so memory geometry and the
     current view never swap readability.
     """
+    if normalize_palette(palette) == PALETTE_HIGH_CONTRAST:
+        # Black floors, white walls; explored memory is dimmer but
+        # still far from the panel/floor black.
+        if visible:
+            return (0, 0, 0) if is_floor else (255, 255, 255)
+        return (64, 64, 64) if is_floor else (192, 192, 192)
     if large_text:
         if visible:
             return COLOR_VISIBLE_FLOOR_LARGE if is_floor else COLOR_VISIBLE_WALL_LARGE
