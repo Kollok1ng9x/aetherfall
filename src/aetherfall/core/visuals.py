@@ -95,6 +95,13 @@ Three phases, all rendering-only:
   Reduced motion dampens it to a near-static drape, intensity 0
   removes it, teleports re-seed it, and it draws under entities
   and telegraphs. Nothing saved; no RNG stream.
+* Footprint / scuff trails: visible steps leave alternating
+  boot prints (hero), claw pads (enemies), and dash scuffs in
+  the biome's ground material — dust, moss, ash, frost, aether
+  (``core/footprints.py``). Recorded only for steps visible at
+  both ends and drawn only on currently visible tiles, so a
+  trail never reports unseen movement; capped, fading, stepped
+  under reduced motion, removed at intensity 0, nothing saved.
 * Damage direction + death dissolve: an explicitly noted enemy
   hit on the hero raises an edge-of-board chevron pointing at
   the attacker (``core/damage_direction.py``; steady/short
@@ -128,6 +135,7 @@ from aetherfall.core.death_dissolve import (
     resolve_dissolve,
 )
 from aetherfall.core.effects import scale_flash, scale_shake
+from aetherfall.core.footprints import FootprintTracker, ResolvedPrint
 from aetherfall.core.glide import (
     glide_duration_ms,
     glide_hop_px,
@@ -668,6 +676,9 @@ class VisualEffects:
     # hero, advanced once per rendered frame by hero_cloak().
     _cloak: CloakSim = field(default_factory=CloakSim)
     _cloak_hero_id: int | None = None
+    # Footprint/scuff trails (core/footprints.py): bounded memory
+    # of recent visible steps, resolved per frame by footprints().
+    _footprints: FootprintTracker = field(default_factory=FootprintTracker)
 
     def reset(self) -> None:
         self._seen.clear()
@@ -691,6 +702,9 @@ class VisualEffects:
         # stands instead of streaking from the old floor.
         self._cloak.reset()
         self._cloak_hero_id = None
+        # Prints belong to the floor they were stepped on; a new
+        # floor/load starts with clean ground.
+        self._footprints.reset()
         # Pending bursts survive a reset on purpose: descending
         # resets the observer for the new floor, then queues the
         # descend burst to materialise on the next rendered frame.
@@ -781,7 +795,7 @@ class VisualEffects:
 
     def observe(
         self, entries, now_ms: int, *, shrines=(),
-        reduced_motion: bool = False,
+        reduced_motion: bool = False, biome_key: str = "stone_crypt",
     ):
         """Record one frame; return the hits seen this frame.
 
@@ -797,6 +811,10 @@ class VisualEffects:
         ``(shrine, visible)``; a shrine flipping to spent while
         visible bursts particles, a first sighting or an unseen
         flip only sets the baseline.
+
+        ``biome_key`` names the floor's ground material for
+        footprint trails (``core/footprints.py``); it only tints
+        prints, never rules.
 
         The return value lists ``(damage, is_hero, killed)`` for
         each visible hit observed, so the front end can trigger
@@ -927,6 +945,10 @@ class VisualEffects:
                 is_hero,
             )
             self._seen[id(fighter)] = current
+            self._track_footprints(
+                fighter, is_hero, previous, current, visible, now_ms,
+                biome_key=biome_key,
+            )
             self._track_slide(fighter, is_hero, previous, current, visible, now_ms)
             self._track_spawn(
                 fighter, is_hero, previous, current, visible,
@@ -1035,6 +1057,7 @@ class VisualEffects:
             and now_ms - spawn.start_ms < SPAWN_MS
         }
         self._revealed &= set(by_id)
+        self._footprints.prune_owners(by_id)
         # Any dash note not matched to a glide this frame (lethal
         # landing, unseen, teleported) expires: it must never
         # streak a later, unrelated jump.
@@ -1732,6 +1755,72 @@ class VisualEffects:
         # (faintest) ghosts under newer, brighter ones.
         result.sort(key=lambda ghost: (-ghost.index, ghost.name, ghost.key))
         return tuple(result)
+
+    def _track_footprints(
+        self, fighter, is_hero, previous, current, visible, now_ms,
+        *, biome_key,
+    ):
+        """Record a print for one visible step (core/footprints.py).
+
+        Mirrors the slide's visibility rules exactly: the fighter
+        must be living and visible before *and* after the step,
+        so unseen movement, first sightings, deaths, and
+        teleports leave no print. Runs before ``_track_slide``
+        consumes a noted dash, so a real dash scuffs while a fast
+        double-step merely prints both tiles.
+        """
+        if (
+            previous is None
+            or not visible
+            or not previous.visible
+            or not previous.alive
+            or not current.alive
+            or previous.position == current.position
+        ):
+            return
+        dash = any(
+            noted_id == id(fighter) and destination == current.position
+            for noted_id, _origin, destination in self._pending_dashes
+        )
+        self._footprints.note_step(
+            id(fighter),
+            previous.position,
+            current.position,
+            now_ms,
+            is_hero=is_hero,
+            key=getattr(fighter, "key", ""),
+            name=fighter.name,
+            color=tuple(getattr(fighter, "color", (255, 255, 255))),
+            is_elite=bool(getattr(fighter, "is_elite", False)),
+            is_boss=bool(getattr(fighter, "is_boss", False)),
+            biome_key=biome_key,
+            dash=dash,
+        )
+
+    def footprints(
+        self,
+        now_ms: int,
+        *,
+        visible,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[ResolvedPrint, ...]:
+        """Live footprint/scuff prints on visible tiles, oldest first.
+
+        ``visible`` is the current FOV set: prints on tiles no
+        longer watched are withheld, never drawn from explored
+        memory, so a trail cannot report an enemy's passage
+        through an unwatched room. Raw ``intensity`` like the
+        glow trails (0 removes prints, 50 keeps the newest half
+        fainter); reduced motion keeps a shorter trail with a
+        stepped fade. Pure presentation: nothing saved, no RNG.
+        """
+        return self._footprints.resolve(
+            now_ms,
+            visible=visible,
+            intensity=intensity,
+            reduced_motion=reduced_motion,
+        )
 
     def hero_cloak(
         self,
