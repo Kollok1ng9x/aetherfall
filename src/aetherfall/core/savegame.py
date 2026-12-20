@@ -25,7 +25,8 @@ Layout (version 1)::
       "shrines": [ ...shrine... ], // additive; older saves load with none
       // "daily" (daily-run flag), "smoke_turns" (active smoke),
       // fighter
-      // "is_elite"/"elite_drop"/"elite_drop_claimed", item
+      // "is_elite"/"elite_drop"/"elite_drop_claimed" and the elite
+      // affix fields ("elite_affix", "affix_*"), item
       // "effect" (scrolls), and status "breaks_on_damage" (frozen)
       // are likewise additive optional fields
       "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
@@ -109,6 +110,16 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
         "elite_drop_claimed": fighter.elite_drop_claimed,
+        "elite_affix": fighter.elite_affix,
+        "affix_marker": fighter.affix_marker,
+        "affix_drain_fraction": fighter.affix_drain_fraction,
+        "affix_thorns_damage": fighter.affix_thorns_damage,
+        "affix_extra_steps": fighter.affix_extra_steps,
+        "affix_blast_damage": fighter.affix_blast_damage,
+        "affix_blast_radius": fighter.affix_blast_radius,
+        "affix_fuse_turns": fighter.affix_fuse_turns,
+        "affix_fuse": fighter.affix_fuse,
+        "affix_primed_turn": fighter.affix_primed_turn,
         "stun_immunity": fighter.stun_immunity,
         "armor_bonus": fighter.armor_bonus,
         "armor_key": fighter.armor_key,
@@ -309,6 +320,45 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
     _require(
         isinstance(weapon_name, str), f"Save field '{field}.weapon_name' must be text."
     )
+    # Elite affix fields are additive: older saves load as plain
+    # elites (no affix, all parameters zero, no primed blast).
+    elite_affix = data.get("elite_affix", "")  # type: ignore[union-attr]
+    affix_marker = data.get("affix_marker", "")  # type: ignore[union-attr]
+    _require(
+        isinstance(elite_affix, str),
+        f"Save field '{field}.elite_affix' must be text.",
+    )
+    _require(
+        isinstance(affix_marker, str),
+        f"Save field '{field}.affix_marker' must be text.",
+    )
+    _require(
+        is_elite or not elite_affix,
+        f"Save field '{field}' has an elite affix but is not elite.",
+    )
+    affix_drain = data.get("affix_drain_fraction", 0.0)  # type: ignore[union-attr]
+    _require(
+        isinstance(affix_drain, (int, float))
+        and not isinstance(affix_drain, bool)
+        and 0.0 <= affix_drain <= 1.0,
+        f"Save field '{field}.affix_drain_fraction' must be 0..1.",
+    )
+    # Caps keep a hand-edited save from priming a floor-wide blast
+    # or a hundred-step enemy; real affixes are far below these.
+    for affix_field, cap in (
+        ("affix_thorns_damage", 99),
+        ("affix_extra_steps", 3),
+        ("affix_blast_damage", 99),
+        ("affix_blast_radius", 3),
+        ("affix_fuse_turns", 9),
+        ("affix_fuse", 9),
+    ):
+        value = data.get(affix_field, 0)  # type: ignore[union-attr]
+        _require(
+            isinstance(value, int) and not isinstance(value, bool)
+            and value <= cap,
+            f"Save field '{field}.{affix_field}' must be <= {cap}.",
+        )
     return Fighter(
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
         hp=hp,
@@ -336,6 +386,36 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         elite_drop=elite_drop,
         elite_drop_claimed=_as_bool(
             data.get("elite_drop_claimed", False), f"{field}.elite_drop_claimed"  # type: ignore[union-attr]
+        ),
+        elite_affix=elite_affix,
+        affix_marker=affix_marker,
+        affix_drain_fraction=float(affix_drain),
+        affix_thorns_damage=_as_int(
+            data.get("affix_thorns_damage", 0),  # type: ignore[union-attr]
+            f"{field}.affix_thorns_damage", minimum=0,
+        ),
+        affix_extra_steps=_as_int(
+            data.get("affix_extra_steps", 0),  # type: ignore[union-attr]
+            f"{field}.affix_extra_steps", minimum=0,
+        ),
+        affix_blast_damage=_as_int(
+            data.get("affix_blast_damage", 0),  # type: ignore[union-attr]
+            f"{field}.affix_blast_damage", minimum=0,
+        ),
+        affix_blast_radius=_as_int(
+            data.get("affix_blast_radius", 0),  # type: ignore[union-attr]
+            f"{field}.affix_blast_radius", minimum=0,
+        ),
+        affix_fuse_turns=_as_int(
+            data.get("affix_fuse_turns", 0),  # type: ignore[union-attr]
+            f"{field}.affix_fuse_turns", minimum=0,
+        ),
+        affix_fuse=_as_int(
+            data.get("affix_fuse", 0), f"{field}.affix_fuse", minimum=0  # type: ignore[union-attr]
+        ),
+        affix_primed_turn=_as_int(
+            data.get("affix_primed_turn", 0),  # type: ignore[union-attr]
+            f"{field}.affix_primed_turn", minimum=0,
         ),
         stun_immunity=_as_int(
             data.get("stun_immunity", 0), f"{field}.stun_immunity", minimum=0  # type: ignore[union-attr]

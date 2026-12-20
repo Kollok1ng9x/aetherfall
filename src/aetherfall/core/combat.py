@@ -45,6 +45,23 @@ class Fighter:
     is_elite: bool = False
     elite_drop: str = ""
     elite_drop_claimed: bool = False
+    # Elite affix (see core/elites.py): key/marker for naming and the
+    # shape badge, plus the mechanical parameters snapshotted at
+    # spawn (all zero for plain elites and everyone else).
+    # ``affix_fuse`` > 0 means an explosive corpse is primed and will
+    # burst when the fuse reaches 0; ``affix_primed_turn`` is the
+    # turn it was primed, so the fuse only ticks on later player
+    # turns (the hero always gets a chance to move clear).
+    elite_affix: str = ""
+    affix_marker: str = ""
+    affix_drain_fraction: float = 0.0
+    affix_thorns_damage: int = 0
+    affix_extra_steps: int = 0
+    affix_blast_damage: int = 0
+    affix_blast_radius: int = 0
+    affix_fuse_turns: int = 0
+    affix_fuse: int = 0
+    affix_primed_turn: int = 0
     # Turns of stun immunity left after recovering from stun; prevents
     # repeated stuns from locking a fighter out of the game.
     stun_immunity: int = 0
@@ -106,6 +123,34 @@ def resolve_attack(
     message = f"{attacker.name} {verb} {defender.name} for {damage} damage."
     if not defender.is_alive:
         message += f" {defender.name} is defeated!"
+    # Elite affixes (core/elites.py), parameter-driven: a vampiric
+    # attacker heals for a fraction of the damage dealt (even on a
+    # killing blow, never above max HP); a thorned defender reflects
+    # flat damage to a *melee* attacker only (``damage_value`` is
+    # None exactly for melee), even if the blow killed it — ranged
+    # attacks are the safe answer to thorns. Both are named in the
+    # log so the affix is never a silent number change.
+    if attacker.affix_drain_fraction > 0 and attacker.is_alive:
+        drained = min(
+            attacker.max_hp - attacker.hp,
+            max(1, int(damage * attacker.affix_drain_fraction)),
+        )
+        if drained > 0:
+            attacker.hp += drained
+            message += f" {attacker.name} drains {drained} HP."
+    if (
+        defender.affix_thorns_damage > 0
+        and damage_value is None
+        and attacker.is_alive
+    ):
+        attacker.hp = max(0, attacker.hp - defender.affix_thorns_damage)
+        message += (
+            f" Thorns bite {attacker.name} "
+            f"for {defender.affix_thorns_damage} damage."
+        )
+        if not attacker.is_alive:
+            message += f" {attacker.name} is defeated!"
+    if not defender.is_alive:
         return message
     # Damage shatters frozen before any new status from this hit is
     # applied, so a frost-inflicting hit could still freeze afresh.

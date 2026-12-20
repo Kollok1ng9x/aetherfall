@@ -568,3 +568,20 @@ def save_animation_speed_preference(
     return _save_settings(
         {"animation_speed": normalize_animation_speed(speed)}, path
     )
+
+
+def load_tutorial_seen_preference(path: Path | None = None) -> bool:
+    """Saved tutorial-seen flag; missing/corrupt means first launch.
+
+    The guided tutorial auto-starts only while this is False, so a
+    settings file from before the tutorial existed gets the lesson
+    once; afterwards it is a menu option (0), never forced again.
+    """
+    return _load_settings(path).get("tutorial_seen") is True
+
+
+def save_tutorial_seen_preference(
+    seen: bool = True, path: Path | None = None
+) -> bool:
+    """Persist the tutorial-seen flag atomically; False if write failed."""
+    return _save_settings({"tutorial_seen": bool(seen)}, path)
