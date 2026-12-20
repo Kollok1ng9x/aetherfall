@@ -364,6 +364,18 @@ enemy intent (pure `core/status_display.py`). All presentation or
 settings-file state; nothing enters the run save and no gameplay
 RNG is consumed.
 
+Dressed rooms & cloth (0.29.0): room decor (pure
+`core/room_decor.py`, rendering `room_decor_render.py`) hash-places
+rugs, wall banners, and pooled floor patches on explored tiles,
+drawn over tiles under vignette/entities/telegraphs and skipped by
+shapes/high-contrast; the hero cloak (pure `core/cloak.py`) is a
+verlet ribbon that lags glides, streams on dashes, and sways at
+idle (reduced motion = static drape, intensity 0 = removed); light
+shafts (pure `core/light_shafts.py`, rendering
+`light_shafts_render.py`) cast additive diagonal beams with dust
+motes from visible torches/grates, clipped at unseen/solid tiles.
+All presentation-only: no gameplay RNG, no save fields.
+
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
 Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
