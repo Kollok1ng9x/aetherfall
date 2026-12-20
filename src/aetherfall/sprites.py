@@ -99,6 +99,7 @@ from functools import lru_cache
 import pygame
 
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
+from aetherfall.core.cloak import cloak_colors
 from aetherfall.core.combat import Fighter
 from aetherfall.core.death_dissolve import (
     DISSOLVE_COLS,
@@ -1335,6 +1336,85 @@ def draw_glow_trails(
                 overlay, (*color, color_alpha), True, points, 2
             )
         screen.blit(overlay, (center[0] - reach, center[1] - reach))
+
+
+def draw_hero_cloak(
+    screen: pygame.Surface,
+    segments,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Hero cloak cloth ribbon, under entities and telegraphs.
+
+    ``segments`` are ``core.cloak.CloakSegment`` quads already
+    resolved by the verlet sim (shoulder -> hem); reduced motion
+    arrives as a near-static drape and intensity 0 as no
+    segments, so this never re-checks settings. Sprites mode
+    paints each quad in the palette cloak color shaded by its
+    fold factor, with a gold/yellow trim line down one edge and
+    across the hem — the scarf edge that ties the ribbon to the
+    hero. Shapes mode and high contrast keep a flat fill with a
+    stronger outline and trim, so the flat fallback and the
+    readability palette never get a gradient. Drawn by the
+    caller above tiles/glows/trails but below every entity,
+    particle, and telegraph: the cloth can never hide a fighter
+    or a marker, and the hero sprite's own cloak body covers
+    the shoulder pin.
+    """
+    if not segments:
+        return
+    high_contrast = normalize_palette(palette) == PALETTE_HIGH_CONTRAST
+    flat = mode != RENDERER_SPRITES or high_contrast
+    base, trim = cloak_colors(palette)
+    points = [point for segment in segments for point in segment.polygon]
+    min_x = min(point[0] for point in points)
+    min_y = min(point[1] for point in points)
+    max_x = max(point[0] for point in points)
+    max_y = max(point[1] for point in points)
+    pad = 3
+    overlay = pygame.Surface(
+        (
+            max(1, round(max_x - min_x) + pad * 2),
+            max(1, round(max_y - min_y) + pad * 2),
+        ),
+        pygame.SRCALPHA,
+    )
+
+    def local(point):
+        return (point[0] - min_x + pad, point[1] - min_y + pad)
+
+    # Hem first, shoulders last, so overlaps fold the right way.
+    for segment in reversed(segments):
+        quad = [local(point) for point in segment.polygon]
+        color = base if flat else shade(base, segment.shade)
+        pygame.draw.polygon(overlay, (*color, segment.alpha), quad)
+        pygame.draw.lines(
+            overlay,
+            (*COLOR_OUTLINE, round(segment.alpha * (0.9 if flat else 0.35))),
+            True,
+            quad,
+            2 if flat else 1,
+        )
+    # Trim down the left edge and across the hem.
+    edge = [local(segment.polygon[0]) for segment in segments]
+    edge.append(local(segments[-1].polygon[3]))
+    hem = [
+        local(segments[-1].polygon[3]),
+        local(segments[-1].polygon[2]),
+    ]
+    trim_alpha = min(255, segments[0].alpha + 20)
+    trim_width = 2 if flat else 1
+    pygame.draw.lines(
+        overlay, (*trim, trim_alpha), False, edge, trim_width
+    )
+    pygame.draw.lines(
+        overlay, (*trim, trim_alpha), False, hem, trim_width
+    )
+    screen.blit(
+        overlay, (round(min_x) - pad, round(min_y) - pad)
+    )
 
 
 def draw_dust_motes(

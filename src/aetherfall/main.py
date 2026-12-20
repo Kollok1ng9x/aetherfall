@@ -94,6 +94,10 @@ from aetherfall.core.items import (
     item_from_template,
     use_item,
 )
+from aetherfall.core.light_shafts import (
+    grate_positions,
+    resolve_light_shafts,
+)
 from aetherfall.core.lore import (
     LANGUAGES,
     biome_lore,
@@ -166,6 +170,7 @@ from aetherfall.core.records import (
     run_summary_line,
     update_record,
 )
+from aetherfall.core.room_decor import room_decor
 from aetherfall.core.room_features import (
     DECOR_KINDS,
     place_decor,
@@ -263,6 +268,7 @@ from aetherfall.keybindings import (
     load_keybindings,
     move_keys_text,
 )
+from aetherfall.light_shafts_render import draw_grate, draw_light_shafts
 from aetherfall.low_health_render import draw_low_health_vignette
 from aetherfall.menu_render import (
     draw_death_banner as draw_death_screen,
@@ -270,6 +276,7 @@ from aetherfall.menu_render import (
 from aetherfall.menu_render import (
     draw_difficulty_menu as draw_menu_title_screen,
 )
+from aetherfall.room_decor_render import draw_room_decor
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
     RENDERER_SPRITES,
@@ -283,6 +290,7 @@ from aetherfall.sprites import (
     draw_floater,
     draw_glow,
     draw_glow_trails,
+    draw_hero_cloak,
     draw_hp_bar,
     draw_item,
     draw_minimap,
@@ -1814,8 +1822,8 @@ class Game:
                 "other floors may roll darkness/rich/haunted/quiet."
             ),
             (
-                "Locked doors guard loot: a brass key opens one; "
-                "vaults/pillars need none; decor harmless."
+                "Doors guard loot: brass key opens; vaults/pillars "
+                "free; rugs/banners/decor harmless."
             ),
             (
                 "Traps hide until you step beside one; dart: "
@@ -5369,7 +5377,18 @@ def draw(
     reduced motion is instant, shapes keeps ring/fade/rise), and
     gliding fighters leave glow trails with dash afterimages
     (core/glow_trails.py; under entities/telegraphs, removed by
-    reduced motion or effects intensity 0).
+    reduced motion or effects intensity 0), the hero wears a
+    verlet cloak ribbon that lags glides, streams on dashes, and
+    sways at idle (core/cloak.py; reduced motion dampens it to a
+    static drape, intensity 0 removes it), rooms are dressed
+    with hash-placed rugs, wall banners, and pooled floor patches
+    (core/room_decor.py; over tiles, under vignette/entities/
+    telegraphs, explored-only, skipped by shapes/high-contrast),
+    and visible wall torches/grates cast soft additive diagonal
+    light shafts with dust motes inside (core/light_shafts.py;
+    clipped at unseen/solid tiles, alpha scaled by effects
+    intensity, stilled by reduced motion, absent in
+    shapes/high-contrast).
     ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
@@ -5458,6 +5477,17 @@ def draw(
         if position not in door_tiles and position not in game.pillars
     ]
     visible_torches = [p for p in wall_torches if p in game.visible]
+    # Decorative wall grates (own seed stream, decoration only):
+    # never sharing a tile with a torch/door/pillar, drawn only
+    # once explored, and their light shafts only while visible.
+    wall_grates = [
+        position
+        for position in grate_positions(
+            game.grid,
+            game._level_seed(),
+            exclude=set(wall_torches) | door_tiles | set(game.pillars),
+        )
+    ]
     biome = game.biome  # once per frame, not once per tile
     for y, row in enumerate(game.grid):
         for x, tile_value in enumerate(row):
@@ -5546,6 +5576,39 @@ def draw(
                     else ()
                 ),
             )
+    if sprites_mode and not game.tutorial_active:
+        # Room dressing (core/room_decor.py): rugs, wall banners,
+        # and pooled floor patches, hash-placed from the level
+        # seed — no RNG stream, no save field. Drawn over the
+        # tiles but under the vignette/grade and everything
+        # readable, explored-only and dimmed from memory, and
+        # kept off stairs/shrines/doors/torches/existing decor,
+        # so it can never obscure or be mistaken for a marker.
+        # The guided tutorial room stays bare so the lesson reads
+        # exactly as scripted.
+        draw_room_decor(
+            board,
+            room_decor(
+                game.grid,
+                game.rooms,
+                seed=game._level_seed(),
+                biome_key=biome.key,
+                depth=game.level,
+                excluded=frozenset(
+                    door_tiles
+                    | set(wall_torches)
+                    | set(game.decor)
+                    | {game.stairs}
+                    | {shrine.position for shrine in game.shrines}
+                ),
+            ),
+            tile=TILE_SIZE,
+            mode=mode,
+            palette=palette,
+            biome_key=biome.key,
+            explored=game.explored,
+            visible=game.visible,
+        )
     if lit:
         # Vignette over tiles, under everything that must stay
         # readable (entities, telegraphs, markers, HUD).
@@ -5584,6 +5647,27 @@ def draw(
             ],
             tile=TILE_SIZE, mode=mode,
         )
+        # Volumetric light shafts (core/light_shafts.py): soft
+        # additive diagonal beams with dust motes inside, from
+        # visible wall torches (warm, shallow) and grates (cool,
+        # steep), clipped at unseen/solid tiles so they never
+        # reveal layout. Alpha follows the effects-intensity
+        # setting (0 removes them); reduced motion stills the
+        # flicker and mote drift. Below torches/entities/
+        # telegraphs/markers, like the atmosphere layer.
+        draw_light_shafts(
+            board,
+            resolve_light_shafts(
+                wall_torches,
+                wall_grates,
+                game.grid,
+                game.visible,
+                now_ms,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            ),
+            tile=TILE_SIZE, mode=mode, palette=palette,
+        )
     for torch_position in wall_torches:
         if torch_position in game.explored:
             draw_wall_torch(
@@ -5591,6 +5675,13 @@ def draw(
                 dimmed=torch_position not in game.visible,
                 palette=palette, now_ms=now_ms,
                 reduced_motion=game.reduced_motion,
+            )
+    for grate_position in wall_grates:
+        if grate_position in game.explored:
+            draw_grate(
+                board, grate_position, tile=TILE_SIZE, mode=mode,
+                dimmed=grate_position not in game.visible,
+                palette=palette,
             )
     if game.stairs in game.visible:
         # Glow only while visible (0.20.0): memory stairs stay
@@ -5764,6 +5855,24 @@ def draw(
         ),
         tile=TILE_SIZE, mode=mode, palette=palette,
     )
+    # Hero cloak cloth (core/cloak.py): verlet ribbon pinned at
+    # the shoulders, lagging glides, streaming on a noted dash,
+    # swaying at idle. Above trails but below every entity and
+    # telegraph, so it never hides a fighter or marker; reduced
+    # motion dampens it to a static drape, intensity 0 removes
+    # it, and the hero sprite covers the shoulder pin.
+    if game.player.is_alive:
+        draw_hero_cloak(
+            board,
+            game.visual_effects.hero_cloak(
+                game.player,
+                now_ms,
+                tile_size=TILE_SIZE,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            ),
+            tile=TILE_SIZE, mode=mode, palette=palette,
+        )
     entities = []
     for shrine in game.shrines:
         if shrine.position in game.explored:
