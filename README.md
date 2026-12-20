@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.28.0). Descend floor by floor, fight what
+> Status: early development (v0.29.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -283,6 +283,16 @@ actively looked after:
   summary, and drifting embers. All presentation-only:
   deterministic rules, seeds, and saves are unchanged, and
   reduced motion / effects intensity calm every new effect.
+  Dressed rooms & cloth (0.29.0): rooms gain hash-placed rugs,
+  wall banners, and pooled floor patches (explored tiles only,
+  always under entities and telegraphs); the hero wears a
+  verlet cloak ribbon that lags glides, streams on dashes, and
+  sways at idle; and visible wall torches/grates cast soft
+  diagonal light shafts with dust motes, clipped at unseen or
+  solid tiles. Presentation-only again — rules, seeds, and
+  saves unchanged; reduced motion stills/dampens the motion,
+  effects intensity 0 removes cloak and shafts, and the
+  shapes/high-contrast modes skip decor and shafts.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -641,6 +651,7 @@ ruff check src tests tools
 - [x] Boss health bar + intro banner, enemy spawn-in reveal, lore/flavor text (en/pt-BR, F7), animation speed + log export accessibility, balance-sim bots (0.26.0)
 - [x] Guided tutorial floor, hero dash/whirlwind abilities with cooldowns, elite affixes (vampiric/thorns/swift/armored/explosive) (0.27.0)
 - [x] Biome/depth tile decals, movement glow trails + dash afterimages, sprite animation pass 2 (gaits/attack arcs/boss intro/death chunks), victory/death end-screen polish (0.28.0)
+- [x] Room decor (rugs/banners/floor patches), hero verlet cloak trail, volumetric torch/grate light shafts with dust motes (0.29.0)
 
 ## Contributing
 

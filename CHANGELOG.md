@@ -6,6 +6,27 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-19
+
+### Added
+
+- Room decor dressing (pure `core/room_decor.py`, rendering in
+  `room_decor_render.py`): hash-placed rugs, wall banners, and
+  pooled floor patches dress explored rooms, drawn over tiles
+  but under the vignette, entities, and telegraphs; skipped by
+  the shapes fallback and high-contrast palette. Deterministic
+  from position; no RNG stream or save change.
+- Hero cloak cloth trail (pure `core/cloak.py`): a verlet
+  ribbon lags movement glides, streams behind dashes, and
+  sways gently at idle. Reduced motion dampens it to a static
+  drape and effects intensity 0 removes it.
+- Volumetric light shafts (pure `core/light_shafts.py`,
+  rendering in `light_shafts_render.py`): visible wall torches
+  and grates cast soft additive diagonal shafts with dust
+  motes inside, clipped at unseen/solid tiles, alpha scaled by
+  effects intensity, stilled by reduced motion, and absent in
+  shapes/high-contrast modes.
+
 ## [0.28.0] - 2026-12-19
 
 ### Added
