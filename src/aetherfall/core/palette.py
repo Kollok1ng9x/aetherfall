@@ -226,6 +226,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine": (95, 235, 170),
         "minimap_shrine_spent": (130, 130, 140),
         "minimap_ward_shrine": (150, 140, 255),
+        "chest": (255, 190, 70),
+        "minimap_chest": (255, 200, 80),
+        "xp": (170, 120, 255),
     },
     PALETTE_COLORBLIND: {
         "hero": _COLORBLIND_HERO,
@@ -246,6 +249,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine": _BLUISH_GREEN,
         "minimap_shrine_spent": (150, 150, 160),
         "minimap_ward_shrine": _SKY_BLUE,
+        "chest": _ORANGE,
+        "minimap_chest": _YELLOW,
+        "xp": _REDDISH_PURPLE,
     },
     PALETTE_HIGH_CONTRAST: {
         "hero": _HIGH_CONTRAST_HERO,
@@ -266,6 +272,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine": (0, 255, 128),
         "minimap_shrine_spent": (190, 190, 190),
         "minimap_ward_shrine": (0, 191, 255),
+        "chest": (255, 165, 0),
+        "minimap_chest": (255, 215, 0),
+        "xp": (255, 0, 255),
     },
 }
 

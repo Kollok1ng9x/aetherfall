@@ -8,12 +8,13 @@ renders identically in tests and in play. ``menu_render.py`` only
 draws what this module resolves; ``main.py`` owns the menu text
 and input, which are unchanged.
 
-The menu has no cursor: 1/2/3 pick a difficulty directly and
-Enter/Esc starts on the recommended default. The "selected" row
-is therefore that recommended difficulty (or the seed-entry row
-while typing a seed), and it is marked by shape as well as color
-—a triangle marker in the gutter, a filled/bordered row panel,
-and bold text—so it never reads by color alone in either palette.
+The menu is a three-step flow (hero, difficulty, Enter) with an
+arrow-key cursor over the six selectable rows; 4/5/6 and 1/2/3
+remain as direct shortcuts. The "selected" row is the one the
+cursor rests on (or the seed-entry row while typing a seed),
+and it is marked by shape as well as color—a triangle marker in
+the gutter, a filled/bordered row panel, and bold text—so it
+never reads by color alone in either palette.
 
 Reduced motion stills everything here: particles freeze at their
 scatter points, the title glow and bob become static. The shapes
@@ -45,11 +46,14 @@ RIGHT_PAD = 18
 TOP_PAD = 16
 BOTTOM_PAD = 18
 ROW_SPACING = 28
-ROW_SPACING_LARGE = 34
+# Large text packs its rows a little tighter (30px for a 24px
+# font) so the full step-by-step menu — steps, how-to, and the
+# MORE OPTIONS block — fits the window without clipping.
+ROW_SPACING_LARGE = 30
 TITLE_FONT_SIZE = 56
 TITLE_FONT_SIZE_LARGE = 62
 TITLE_BLOCK = 104  # title + subtitle + rule, above the first row
-TITLE_BLOCK_LARGE = 112
+TITLE_BLOCK_LARGE = 104
 
 # Atmosphere caps: menu decoration must never compete with text.
 PARTICLE_COUNT = 56

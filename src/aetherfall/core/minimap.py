@@ -422,6 +422,15 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx + r, cy + r),
             (cx - r, cy + r),
         )
+    if kind == "chest":
+        # Square like the door, but the renderer fills it and adds
+        # a lid line + clasp, so a boss chest never reads as a door.
+        return (
+            (cx - r, cy - r),
+            (cx + r, cy - r),
+            (cx + r, cy + r),
+            (cx - r, cy + r),
+        )
     if kind == "shrine":
         return ((cx, cy - r), (cx + r, cy + r - 1), (cx - r, cy + r - 1))
     if kind == "ward_shrine":
