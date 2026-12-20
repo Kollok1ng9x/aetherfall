@@ -6,6 +6,43 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-19
+
+### Added
+
+- Hit-stop and effects intensity: impactful hits freeze animation
+  timers briefly (40-70ms, event loop never blocked) with scaled
+  hit flash and board shake. **F4** cycles effects intensity
+  100/50/0% (remappable `effects_intensity`, `--effects-intensity`,
+  persisted); F3 reduced motion overrides to an effective 0.
+  Math in pure `core/effects.py`.
+- Brightness setting: **F6** cycles dim/normal/bright/vivid
+  (remappable `brightness`, `--brightness`, persisted), scaling
+  torch falloff and vignette with a hard ambient floor so visible
+  threats stay readable at every level. Pure `core/brightness.py`.
+- Richer sprites: palette-derived shading, glints, and per-type
+  detail for fighters/items/tiles, distinct in the default and
+  colorblind palettes; shapes fallback unchanged.
+- Title-menu and death-screen polish: title glow, drifting
+  particles, selection row panels, wrapped settings lines, and
+  an overlay header rule (pure layout in `core/menu.py`,
+  rendering in `menu_render.py`).
+- Low-health vignette (pulsing red edge at low HP, steady under
+  reduced motion) and pickup sparkle; pure `core/low_health.py`.
+- Status duration pips in the HUD and enemy intent labels
+  (aiming/hunting/fleeing) in the inspect overlay, carried by
+  shape and words, not color alone; pure `core/status_display.py`.
+
+### Changed
+
+- Presentation/settings only: gameplay, balance, turn order,
+  field of view, pathfinding, seeds, spawns, and the save format
+  are unchanged from 0.22.0, and 0.22.0 saves load exactly as
+  before (new settings live in the settings file, never the run).
+  README screenshot regenerated. The claimable good first issues
+  were left untouched for newcomers; no outside contributor work
+  was merged in this release.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added

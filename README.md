@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.22.0). Descend floor by floor, fight what
+> Status: early development (v0.23.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -201,7 +201,20 @@ actively looked after:
   aether motes swirl in the Aether Deep (the Stone Crypt keeps its
   dust), under a subtle per-biome color grade capped so threats
   stay plainly visible; particles sit below entities and markers,
-  show only on visible tiles with lighting on, and still under F3
+  show only on visible tiles with lighting on, and still under F3.
+  Juice & clarity (0.23.0): impactful hits land with a brief
+  hit-stop freeze and scaled flash/shake, tunable with **F4**
+  effects intensity (100/50/0%, `--effects-intensity`, saved;
+  F3 reduced motion overrides to 0); **F6** cycles brightness
+  (dim/normal/bright/vivid, `--brightness`, saved) over the torch
+  falloff and vignette with a hard ambient floor so visible
+  threats never wash out. Sprites gain palette-derived shading,
+  glints, and per-type detail in both palettes; the title menu
+  and death screen get glow, drifting particles, row panels, and
+  a header rule; dropping to low HP pulses a red-edged vignette
+  (steady under F3) and pickups sparkle. Status effects show
+  duration pips and the inspect overlay names each enemy's
+  intent (aiming, hunting, fleeing) in words, not color alone
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -554,6 +567,7 @@ ruff check src tests tools
 - [x] Stone & glow: tile texture variants, item/stairs/shrine glow, beveled panels, HUD HP bar (0.20.0)
 - [x] Ambient depth: wall ambient occlusion + dust motes in torchlight (0.21.0)
 - [x] Telegraph clarity overlay + per-biome ambient particles/color grade (0.22.0)
+- [x] Hit-stop + F4 effects intensity, F6 brightness, richer sprites, menu/death polish, low-HP vignette, status pips + enemy intent (0.23.0)
 
 ## Contributing
 
