@@ -86,6 +86,17 @@ SOUNDS = {
     # Metallic clink-clunk for equipping armor.
     "equip": lambda: _tone(1180, 1180, 0.06, volume=0.34, noise=0.3, seed=9)
     + _tone(740, 520, 0.12, volume=0.4, noise=0.2, seed=10),
+    # Warm bell arpeggio for a shrine spending its blessing.
+    "shrine": lambda: _tone(523, 523, 0.14, volume=0.36)
+    + _tone(659, 659, 0.14, volume=0.36)
+    + _tone(784, 784, 0.26, volume=0.38),
+    # Heavy metallic clang for the boss ward sealing the stairs.
+    "boss_seal": lambda: _tone(196, 98, 0.3, volume=0.55, noise=0.3, seed=11)
+    + _tone(147, 73, 0.34, volume=0.5, noise=0.18, seed=12),
+    # Subtle double heartbeat pulse for low HP (kept quiet on
+    # purpose; SOUND_VOLUMES scales it down further).
+    "low_hp": lambda: _tone(110, 82, 0.16, volume=0.34)
+    + _tone(98, 73, 0.2, volume=0.3),
     # Deep descending tones for going down the stairs.
     "descend": lambda: _tone(330, 330, 0.12, volume=0.45)
     + _tone(247, 247, 0.12, volume=0.45)
