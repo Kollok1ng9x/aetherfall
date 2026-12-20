@@ -6,6 +6,48 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-19
+
+### Added
+
+- Hero classes at run start (pure `core/hero_classes.py`):
+  Wanderer (identical to the pre-class hero, so balance and
+  default runs are unchanged), Warden (tougher and steadier,
+  softer hits, fewer arrows), and Pyromancer (harder ember
+  arrows, deeper pack, fragile), with per-class best-run
+  records. Classes never change generation, scaling, or
+  difficulty numbers — the same seed builds the same dungeon
+  for every class.
+- Depth events (pure `core/depth_events.py`): from level 2,
+  some floors roll one modifier, never on boss floors —
+  darkness (shorter sight), rich veins (bonus non-healing
+  loot), haunted (earlier, likelier elites), or quiet (fewer
+  enemies). Own floor-seeded RNG stream, so event-free floors
+  generate exactly as before; announced in the log and HUD.
+- Trap variety: dart, alarm (aggro), and teleport traps join
+  spike/snare on deeper floors, data-driven in
+  `data/traps.json` with level gating.
+- Animated title backdrop: a dim dungeon silhouette with
+  flickering wall torches and drifting fog behind the menu
+  panel (pure `core/title_backdrop.py`, hash-placed, contrast
+  guard pinned in tests; shapes fallback draws it flat,
+  reduced motion stills it).
+- Damage-direction chevron: a hit from the side flashes a
+  shape-first double chevron at the board edge pointing
+  toward the attacker (pure `core/damage_direction.py`);
+  effects intensity scales it but never hides it, reduced
+  motion makes it steady and short.
+- Enemy death dissolve: defeated enemies break into
+  deterministic blocks with drifting chunks instead of a
+  fading ghost (pure `core/death_dissolve.py`).
+
+### Changed
+
+- Save format stays version 1 and additive (`hero_class` and
+  `floor_event` fields; older saves load as Wanderer with no
+  event). Normal/Hard balance numbers are unchanged.
+  README screenshot regenerated.
+
 ## [0.24.0] - 2026-12-19
 
 ### Added

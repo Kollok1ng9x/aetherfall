@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.24.0). Descend floor by floor, fight what
+> Status: early development (v0.25.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -214,7 +214,7 @@ actively looked after:
   a header rule; dropping to low HP pulses a red-edged vignette
   (steady under F3) and pickups sparkle. Status effects show
   duration pips and the inspect overlay names each enemy's
-  intent (aiming, hunting, fleeing) in words, not color alone
+  intent (aiming, hunting, fleeing) in words, not color alone.
   Depth & motion (0.24.0): movement glides ease in and out over
   ~120ms (double-steps glide as one, blinks snap, F3 reduced
   motion is instant; logical tiles, rules, and saves never see
@@ -233,6 +233,22 @@ actively looked after:
   save files fail gracefully with a readable error instead of
   crashing, and a sync-tested [bestiary](docs/ENEMIES.md) lists
   every enemy's base stats.
+  Classes & omens (0.25.0): pick a hero class at run start —
+  Wanderer (the classic hero, unchanged), Warden (tougher,
+  softer hits, fewer arrows), or Pyromancer (harder ember
+  arrows, deeper pack, fragile) — with per-class best-run
+  records; the same seed builds the same dungeon for every
+  class. From level 2, some floors roll a depth event (never
+  on boss floors): darkness shrinks your sight, rich veins add
+  bonus non-healing loot, haunted floors breed earlier,
+  likelier elites, and quiet floors spawn fewer enemies.
+  New traps join deeper floors: dart, alarm (wakes the floor),
+  and teleport. The title screen sits over an animated
+  dungeon-silhouette backdrop with flickering torches and
+  drifting fog, hits from the side flash a shape-first
+  damage-direction chevron at the board edge, and defeated
+  enemies dissolve into blocks and drifting chunks instead of
+  popping away.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -587,6 +603,7 @@ ruff check src tests tools
 - [x] Telegraph clarity overlay + per-biome ambient particles/color grade (0.22.0)
 - [x] Hit-stop + F4 effects intensity, F6 brightness, richer sprites, menu/death polish, low-HP vignette, status pips + enemy intent (0.23.0)
 - [x] Eased movement glides, framed shape-marker minimap, room variety (pillars/vault/decor), Pyre Tyrant second boss, shrine/boss-seal/low-HP sound cues, corrupt-save robustness, bestiary (0.24.0)
+- [x] Hero classes with per-class records, depth events (darkness/rich veins/haunted/quiet), dart/alarm/teleport traps, animated title backdrop, damage-direction chevron, enemy death dissolve (0.25.0)
 
 ## Contributing
 
