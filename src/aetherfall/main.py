@@ -19,6 +19,13 @@ from aetherfall.ambient_render import (
 from aetherfall.core.ambient import ambient_particles, color_grade
 from aetherfall.core.biomes import biome_for_depth
 from aetherfall.core.blink import choose_blink_destination
+from aetherfall.core.brightness import (
+    BRIGHTNESS_LEVELS,
+    DEFAULT_BRIGHTNESS,
+    next_brightness,
+    normalize_brightness,
+    vignette_strength,
+)
 from aetherfall.core.combat import Fighter, resolve_attack
 from aetherfall.core.difficulty import (
     DEFAULT_DIFFICULTY,
@@ -27,6 +34,13 @@ from aetherfall.core.difficulty import (
     difficulty_settings,
 )
 from aetherfall.core.doors import LockedDoor, door_at, place_locked_door, unlock_door
+from aetherfall.core.effects import (
+    HitStopClock,
+    cycle_effects_intensity,
+    effective_intensity,
+    hitstop_duration_ms,
+    normalize_effects_intensity,
+)
 from aetherfall.core.elites import (
     EliteSettings,
     apply_elite,
@@ -41,12 +55,15 @@ from aetherfall.core.items import (
     item_from_template,
     use_item,
 )
+from aetherfall.core.low_health import intensity as low_hp_intensity
 from aetherfall.core.map_gen import FLOOR, WALL, generate_dungeon, is_walkable
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTES,
     default_settings_path,
     item_color,
+    load_brightness_preference,
+    load_effects_intensity_preference,
     load_fullscreen_preference,
     load_large_text_preference,
     load_lighting_preference,
@@ -56,6 +73,8 @@ from aetherfall.core.palette import (
     next_palette,
     normalize_palette,
     palette_label,
+    save_brightness_preference,
+    save_effects_intensity_preference,
     save_fullscreen_preference,
     save_large_text_preference,
     save_lighting_preference,
@@ -120,6 +139,12 @@ from aetherfall.core.status import (
     status_from_template,
     tick_statuses,
 )
+from aetherfall.core.status_display import (
+    aiming_tag,
+    intent_label,
+    pip_text,
+    status_label,
+)
 from aetherfall.core.traps import Trap, place_traps, reveal_adjacent_traps, trap_at
 from aetherfall.core.visuals import (
     VisualEffects,
@@ -138,6 +163,13 @@ from aetherfall.keybindings import (
     controls_text,
     load_keybindings,
     move_keys_text,
+)
+from aetherfall.low_health_render import draw_low_health_vignette
+from aetherfall.menu_render import (
+    draw_death_banner as draw_death_screen,
+)
+from aetherfall.menu_render import (
+    draw_difficulty_menu as draw_menu_title_screen,
 )
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
@@ -506,6 +538,8 @@ class Game:
         fullscreen: bool = False,
         lighting: bool = True,
         reduced_motion: bool = False,
+        effects_intensity: int = 100,
+        brightness: str = DEFAULT_BRIGHTNESS,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -566,9 +600,24 @@ class Game:
         # animation. Both are rendering-only (core/visuals.py).
         self.lighting = bool(lighting)
         self.reduced_motion = bool(reduced_motion)
+        # Effects intensity (0/50/100): scales board shake, hit
+        # flash, and hit-stop; shares the settings file, never
+        # saved in the run. Reduced motion overrides it to an
+        # effective 0 (see core/effects.py).
+        self.effects_intensity = normalize_effects_intensity(
+            effects_intensity
+        )
+        # Brightness/gamma level (F6 cycles dim/normal/bright/
+        # vivid); scales torch falloff + vignette with a hard
+        # ambient floor, presentation only, never saved in the run.
+        self.brightness = normalize_brightness(brightness)
         # Transient animation observer: baselines/effects only,
         # reset on every new floor, never saved, never read by rules.
         self.visual_effects = VisualEffects()
+        # Hit-stop clock: maps real ticks to the animation clock
+        # draw() renders with, freezing it briefly on impactful
+        # hits. Transient, never saved, input never waits on it.
+        self.hit_stop = HitStopClock()
         self._new_record_note = ""
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
@@ -779,8 +828,9 @@ class Game:
         F3), or at launch with ``--reduced-motion``. Reduced motion
         stills tile slides, the idle bob, lunges/recoil, the
         hero-damage board shake, and rising damage numbers/death
-        ghosts (numbers still appear statically and fade, and the
-        hit flash remains). Animation never delays input either way.
+        ghosts (numbers still appear statically and fade). It also
+        overrides the effects intensity to 0, so no hit flash or
+        hit-stop either. Animation never delays input either way.
         """
         self.reduced_motion = not self.reduced_motion
         message = (
@@ -794,6 +844,64 @@ class Game:
             message += " (Could not save the preference.)"
         self.log.append(message)
         return self.reduced_motion
+
+    @property
+    def effects_intensity_label(self) -> str:
+        return f"{self.effects_intensity}%"
+
+    def cycle_effects_intensity(self) -> int:
+        """Cycle effects intensity 100 -> 50 -> 0; free, persisted.
+
+        Reachable from the difficulty menu (fixed **F4**) and in
+        game (the remappable ``effects_intensity`` action, default
+        F4), or at launch with ``--effects-intensity``. Scales the
+        hero-damage board shake, the hit flash, and the hit-stop
+        freeze on impactful hits; reduced motion (F3) overrides
+        it to an effective 0 regardless. Presentation only: rules,
+        seeds, and saves are identical at every intensity, and
+        cycling never spends a turn.
+        """
+        self.effects_intensity = cycle_effects_intensity(
+            self.effects_intensity
+        )
+        message = (
+            f"Effects intensity: {self.effects_intensity_label} "
+            "(F4 cycles 100/50/0)."
+        )
+        if self.reduced_motion and self.effects_intensity:
+            message += " Reduced motion overrides it to 0 for now."
+        if self.palette_path is not None and (
+            not save_effects_intensity_preference(
+                self.effects_intensity, self.palette_path
+            )
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.effects_intensity
+
+    @property
+    def brightness_label(self) -> str:
+        return self.brightness
+
+    def cycle_brightness(self) -> str:
+        """Cycle brightness dim->normal->bright->vivid; free, persisted.
+
+        Reachable from the difficulty menu (fixed **F6**) and in
+        game (the remappable ``brightness`` action, default F6),
+        or at launch with ``--brightness LEVEL``. Scales the torch
+        falloff and softens/strengthens the vignette inversely;
+        the ambient floor in core/brightness.py means no visible
+        tile ever drops below the edge readability guarantee, so
+        threats stay visible at every level.
+        """
+        self.brightness = next_brightness(self.brightness)
+        message = f"Brightness: {self.brightness} (F6 cycles)."
+        if self.palette_path is not None and not save_brightness_preference(
+            self.brightness, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.brightness
 
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
@@ -987,22 +1095,21 @@ class Game:
             "(melee only)."
         )
         entries = [
-            (
-                f"{status.name} ({status.turns_remaining} "
-                f"{'turn' if status.turns_remaining == 1 else 'turns'} left)"
-            )
+            status_label(status.name, status.turns_remaining)
             for status in self.player.statuses
         ]
         if self.player.stun_immunity > 0:
             entries.append(
                 f"Steadied ({self.player.stun_immunity} "
-                f"{'turn' if self.player.stun_immunity == 1 else 'turns'}; "
+                f"{'turn' if self.player.stun_immunity == 1 else 'turns'} "
+                f"{pip_text(self.player.stun_immunity)}; "
                 "stun/freeze will not take hold)"
             )
         if self.smoke_turns > 0:
             entries.append(
                 f"Smoke ({self.smoke_turns} "
-                f"{'turn' if self.smoke_turns == 1 else 'turns'}; "
+                f"{'turn' if self.smoke_turns == 1 else 'turns'} "
+                f"{pip_text(self.smoke_turns)}; "
                 "ranged aim suppressed)"
             )
         if not entries:
@@ -1048,9 +1155,12 @@ class Game:
                 f"{self._key_text('help')}; palette "
                 f"{self._key_text('palette')}; large text "
                 f"{self._key_text('large_text')}. "
-                f"Sound {self._key_text('mute')}; torch lighting "
-                f"{self._key_text('lighting')}; reduced motion "
-                f"{self._key_text('reduced_motion')}."
+                f"Sound {self._key_text('mute')}; light "
+                f"{self._key_text('lighting')}; motion "
+                f"{self._key_text('reduced_motion')}; fx "
+                f"{self._key_text('effects_intensity')} "
+                f"({self.effects_intensity_label}); bright "
+                f"{self._key_text('brightness')}."
             ),
             (
                 f"Inspect {self._key_text('inspect')} (cycles visible "
@@ -1062,11 +1172,12 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily seed, C palette, T large text, M sound,"
+                "D daily, C palette, T text, M sound,"
             ),
             (
                 "I inventory, L inspect, P past runs, F1 help, "
-                "F2 lighting, F3 reduced motion, F11 fullscreen."
+                "F2 lighting, F3 motion, F4 effects, F6 bright, "
+                "F11 fullscreen."
             ),
             (
                 "Goal: find the stairs (>) and descend deep. "
@@ -1114,7 +1225,7 @@ class Game:
             ),
             (
                 "Free actions: targeting/cancel, palette, large text, "
-                "mute, lighting, motion, F11, overlays."
+                "mute, lighting, motion, effects, F11, overlays."
             ),
             self._overlay_footer("help"),
         ]
@@ -1229,26 +1340,34 @@ class Game:
             lines.append(
                 f"Elite: tougher than its kind; drops a {drop_name}."
             )
-        if enemy.aiming:
-            lines.append(
-                "Aiming at you: it fires next turn if the shot "
-                "stays legal."
+        # Intent is always stated (aiming / suppressed / will aim /
+        # melee / loses its action), so the overlay answers "what
+        # happens next" in text, never by marker color alone.
+        skip = next(
+            (s for s in enemy.statuses if s.skips_turn), None
+        )
+        lines.append(
+            intent_label(
+                aiming=enemy.aiming,
+                ranged_range=enemy.ranged_range,
+                smoke_turns=(
+                    self.smoke_turns
+                    if aim_suppressed(self.smoke_turns)
+                    else 0
+                ),
+                skip_turns=skip.turns_remaining if skip else 0,
+                skip_name=skip.name if skip else "",
             )
-        elif enemy.ranged_range and aim_suppressed(self.smoke_turns):
-            word = "turn" if self.smoke_turns == 1 else "turns"
-            lines.append(
-                f"Smoke: aiming suppressed ({self.smoke_turns} "
-                f"{word} left); it must close in to hurt you."
-            )
+        )
         entries = [
-            (
-                f"{status.name} ({status.turns_remaining} "
-                f"{'turn' if status.turns_remaining == 1 else 'turns'} left)"
-            )
+            status_label(status.name, status.turns_remaining)
             for status in enemy.statuses
         ]
         if enemy.stun_immunity > 0:
-            entries.append("Steadied (next stun/freeze will not take hold)")
+            entries.append(
+                "Steadied (next stun/freeze will not take hold) "
+                f"{pip_text(enemy.stun_immunity)}"
+            )
         if not entries:
             lines.append("Active statuses: none.")
         else:
@@ -1335,7 +1454,11 @@ class Game:
                     "(F11 toggles); torch lighting "
                     f"{self.lighting_label} ({self._key_text('lighting')}); "
                     f"motion {self.motion_label} "
-                    f"({self._key_text('reduced_motion')})."
+                    f"({self._key_text('reduced_motion')}); effects "
+                    f"intensity {self.effects_intensity_label} "
+                    f"({self._key_text('effects_intensity')}); "
+                    f"brightness {self.brightness_label} "
+                    f"({self._key_text('brightness')})."
                 ),
                 (
                     f"Press {self._key_text('inventory')} to inspect "
@@ -1490,6 +1613,12 @@ class Game:
             "(F3 toggles; --reduced-motion also works)"
         )
         lines.append(
+            f"Effects intensity: {self.effects_intensity_label} "
+            "(F4 cycles 100/50/0)  "
+            f"Brightness: {self.brightness_label} "
+            "(F6 cycles; --brightness also works)"
+        )
+        lines.append(
             "I inventory. L inspect. P past runs. F1 help. "
             "(Free; Esc closes.)"
         )
@@ -1620,7 +1749,10 @@ class Game:
         game.fullscreen = False
         game.lighting = True
         game.reduced_motion = False
+        game.effects_intensity = 100
+        game.brightness = DEFAULT_BRIGHTNESS
         game.visual_effects = VisualEffects()
+        game.hit_stop = HitStopClock()
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
             raise SaveError("Save field 'new_record_note' must be text.")
@@ -3024,6 +3156,9 @@ class Game:
                 self.log.append(message)
                 if equipped:
                     self._play("equip")
+                    self.visual_effects.queue_burst(
+                        "pickup", self.player.position
+                    )
                     if replaced_key:
                         # The old equipment drops here; not destroyed.
                         # It joins `remaining` after this pickup pass, so
@@ -3049,6 +3184,9 @@ class Game:
                 else:
                     self.log.append(f"You pick up a {item.name}.")
                 self._play("pickup")
+                self.visual_effects.queue_burst(
+                    "pickup", self.player.position
+                )
             else:
                 remaining.append(item)
         self.items = remaining
@@ -3341,6 +3479,24 @@ class Game:
             ),
         }
 
+    def aiming_warning(self) -> str:
+        """HUD aiming warning, or ``""`` when nobody visible aims.
+
+        Only enemies the hero can actually see are named (same rule
+        as inspect). Shown on the target line in ``draw`` rather
+        than the effects line, which has no room beside the minimap
+        once status pips ride along.
+        """
+        if not self.player.is_alive:
+            return ""
+        return aiming_tag(
+            [
+                enemy.name
+                for enemy in self.visible_enemies()
+                if enemy.aiming
+            ]
+        )
+
     def hud_lines(self) -> list[str]:
         """HUD text lines (status, inventory/armor, effects, controls).
 
@@ -3354,35 +3510,46 @@ class Game:
         stun = get_status(self.player, "stun")
         frozen = get_status(self.player, "frozen")
         effects = []
+        # Duration pips ride beside every count: shape + text, so
+        # remaining turns read at a glance in either palette.
         if stun is not None:
             effects.append(
-                f"STUNNED ({stun.turns_remaining} turn) — next action lost, "
+                f"STUNNED ({stun.turns_remaining} turn "
+                f"{pip_text(stun.turns_remaining)}) — next action lost, "
                 f"{self._key_text('wait')} recovers"
             )
         if frozen is not None:
             effects.append(
-                f"FROZEN ({frozen.turns_remaining} turns) — damage "
+                f"FROZEN ({frozen.turns_remaining} turns "
+                f"{pip_text(frozen.turns_remaining)}) — damage "
                 f"shatters the ice, {self._key_text('wait')} recovers"
             )
         if poison is not None:
             effects.append(
-                f"POISONED ({poison.turns_remaining} turns, "
+                f"POISONED ({poison.turns_remaining} turns "
+                f"{pip_text(poison.turns_remaining)}, "
                 f"{self._key_text('heal')} cures)"
             )
         if regeneration is not None:
             effects.append(
                 f"REGENERATING (+{regeneration.healing_per_turn} HP/turn, "
-                f"{regeneration.turns_remaining} turns)"
+                f"{regeneration.turns_remaining} turns "
+                f"{pip_text(regeneration.turns_remaining)})"
             )
         if self.player.stun_immunity > 0 and stun is None and frozen is None:
             effects.append(
                 f"STEADIED ({self.player.stun_immunity} "
-                f"{'turn' if self.player.stun_immunity == 1 else 'turns'}; "
+                f"{'turn' if self.player.stun_immunity == 1 else 'turns'} "
+                f"{pip_text(self.player.stun_immunity)}; "
                 "stun/freeze will not take hold)"
             )
         if self.smoke_turns > 0:
             word = "turn" if self.smoke_turns == 1 else "turns"
-            effects.append(f"SMOKE ({self.smoke_turns} {word})")
+            effects.append(
+                f"SMOKE ({self.smoke_turns} {word} "
+                f"{pip_text(self.smoke_turns)})"
+            )
+
         # An explored shrine is named in the HUD (ready vs spent) so
         # its state is never color/glyph alone; an unexplored shrine
         # is never hinted at.
@@ -3494,10 +3661,19 @@ class Game:
                 f"({self._key_text('palette')})  "
                 f"Sound: {self.sound_label} "
                 f"({self._key_text('mute')})  "
-                f"{self._key_text('inventory')} inventory  "
-                f"{self._key_text('inspect')} inspect  "
-                f"{self._key_text('records')} past runs  "
-                f"{self._key_text('help')} help"
+                + (
+                    # With status pips riding along, only the
+                    # inspect hint fits beside the minimap; the
+                    # other overlay keys stay in help/onboarding.
+                    f"{self._key_text('inspect')} inspect"
+                    if effects
+                    else (
+                        f"{self._key_text('inventory')} inventory  "
+                        f"{self._key_text('inspect')} inspect  "
+                        f"{self._key_text('records')} past runs  "
+                        f"{self._key_text('help')} help"
+                    )
+                )
             ),
             controls_text(self.keybindings),
         ]
@@ -3546,9 +3722,18 @@ def draw(
     color_boss = semantic_color(palette, "boss")
     sprites_mode = mode == RENDERER_SPRITES
     lit = sprites_mode and game.lighting
+    # Hit-stop: render on the animation clock, which freezes for
+    # 40-70ms (scaled by effects intensity) after an impactful
+    # hit. Only this clock pauses — input and turns never wait.
+    # Intensity 0 / reduced motion disables the freeze entirely.
+    real_ms = now_ms
+    intensity = effective_intensity(
+        game.effects_intensity, reduced_motion=game.reduced_motion
+    )
+    now_ms = game.hit_stop.animation_ms(real_ms, enabled=intensity > 0)
     # Animation observer: baselines first, effects from HP/death
     # changes since the last frame. Unseen changes stay silent.
-    game.visual_effects.observe(
+    impacts = game.visual_effects.observe(
         [(game.player, True, True)]
         + [
             (enemy, False, enemy.position in game.visible)
@@ -3560,13 +3745,24 @@ def draw(
             for shrine in game.shrines
         ],
     )
+    if impacts and intensity > 0:
+        # One freeze per frame, sized by the hardest hit seen.
+        game.hit_stop.trigger(
+            real_ms,
+            max(
+                hitstop_duration_ms(
+                    damage, killed=killed, intensity=intensity
+                )
+                for damage, _is_hero, killed in impacts
+            ),
+        )
     screen.fill(COLOR_BACKGROUND)
     # Hero-damage shake shifts the board only: draw it to a scratch
     # surface and blit it offset, so the HUD/log/minimap (drawn
     # after, on ``screen``) never move or get obscured. No shake
     # (the common case) draws straight to the screen as before.
     shake = game.visual_effects.screen_shake(
-        now_ms, reduced_motion=game.reduced_motion
+        now_ms, reduced_motion=game.reduced_motion, intensity=intensity
     )
     board = screen
     if shake != (0, 0):
@@ -3595,6 +3791,7 @@ def draw(
                     hero_distance,
                     now_ms=now_ms,
                     reduced_motion=game.reduced_motion,
+                    brightness_level=game.brightness,
                 )
                 warmth = torch_warmth(hero_distance)
                 for torch_x, torch_y in visible_torches:
@@ -3607,6 +3804,7 @@ def draw(
                             radius=3.5,
                             now_ms=now_ms + torch_x * 131 + torch_y * 57,
                             reduced_motion=game.reduced_motion,
+                            brightness_level=game.brightness,
                         )
                         if pool > brightness:
                             brightness = pool
@@ -3675,6 +3873,7 @@ def draw(
                 hero_y * TILE_SIZE + TILE_SIZE // 2,
             ),
             radius=8 * TILE_SIZE,
+            strength=vignette_strength(game.brightness),
         )
     if lit:
         # Per-biome atmosphere: a subtle color grade plus ambient
@@ -3760,7 +3959,7 @@ def draw(
         # reduced motion zeroes the offsets inside fighter_offset.
         offset, flash = game.visual_effects.fighter_offset(
             fighter, now_ms, tile_size=TILE_SIZE,
-            reduced_motion=game.reduced_motion,
+            reduced_motion=game.reduced_motion, intensity=intensity,
         )
         shadow_offset = game.visual_effects.slide_offset(
             fighter, now_ms, tile_size=TILE_SIZE,
@@ -3975,6 +4174,24 @@ def draw(
             area=(0, 0, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
         )
 
+    # Low-health vignette (#45): board edges only, fixed to the
+    # screen (shake-proof), under HUD/menus/overlays. Steady under
+    # reduced motion; brackets + LOW HP plate carry it beyond color.
+    if game.player.is_alive and not game.choosing_difficulty:
+        draw_low_health_vignette(
+            screen,
+            GRID_WIDTH * TILE_SIZE,
+            GRID_HEIGHT * TILE_SIZE,
+            font,
+            strength=low_hp_intensity(
+                game.player.hp,
+                game.player.max_hp,
+                now_ms,
+                reduced_motion=game.reduced_motion,
+            ),
+            palette=palette,
+        )
+
     hud_top = GRID_HEIGHT * TILE_SIZE
     # Large text: bigger bold font on a black panel (high contrast),
     # with the compact hud_lines layout; normal text is unchanged.
@@ -3999,6 +4216,13 @@ def draw(
             f"{game._key_text('stun')} stun   "
             f"{game._key_text('frost')} frost   "
             f"{game._key_text('cancel')} cancel"
+        )
+    elif game.aiming_warning():
+        # Intent warning outranks the control hint and the boss
+        # line: a shot landing next turn is the urgent fact.
+        target_text = (
+            f"{game.aiming_warning()}  "
+            f"({game._key_text('inspect')} inspect)"
         )
     elif boss is not None:
         target_text = (
@@ -4089,9 +4313,13 @@ def draw(
         and not game.choosing_difficulty
         and game.overlay is None
     ):
-        _draw_death_banner(screen, game, font, palette, mode=mode)
+        _draw_death_banner(
+            screen, game, font, palette, mode=mode, now_ms=now_ms
+        )
     if game.choosing_difficulty:
-        _draw_difficulty_menu(screen, game, font, palette, mode=mode)
+        _draw_difficulty_menu(
+            screen, game, font, palette, mode=mode, now_ms=now_ms
+        )
     if game.overlay is not None:
         # Overlays sit above the board and the difficulty menu.
         _draw_overlay(screen, game, font, palette, mode=mode)
@@ -4163,76 +4391,76 @@ def _draw_overlay(
             font.render(fitted, True, color),
             (left + 24, top + 20 + index * spacing),
         )
+        if index == 0 and len(lines) > 1:
+            # Header rule: same panel language as menu/death.
+            rule_y = top + 20 + spacing - 6
+            pygame.draw.line(
+                screen, color_target,
+                (left + 24, rule_y), (left + width - 24, rule_y), 1,
+            )
 
 
 def _draw_death_banner(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
     palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,
+    now_ms: int = 0,
 ) -> None:
-    """Death screen: title, copy-friendly share line, restart hint.
+    """Death screen: title, share line, restart footer hint.
 
-    Centered panel over the board; the share line is the middle
-    line, untruncated at both text sizes for ordinary seeds (the
-    fit guard only trims pathological hand-edited saves). The same
-    line is the HUD effects line and the last log line.
+    Text stays here (``death_banner_lines``); geometry is in
+    ``core/menu.py`` and drawing in ``menu_render.py``, in the
+    title screen's panel language. The share line is the middle
+    line, untruncated at both text sizes for ordinary seeds.
     """
-    lines = game.death_banner_lines()
-    banner_font = pygame.font.SysFont(None, 24, bold=True)
-    width = min(
-        GRID_WIDTH * TILE_SIZE - 32,
-        max(banner_font.size(line)[0] for line in lines) + 48,
+    draw_death_screen(
+        screen,
+        game.death_banner_lines(),
+        board_size=(GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
+        text_color=COLOR_TEXT,
+        large_text=game.large_text,
+        palette=palette,
+        mode=mode,
+        now_ms=now_ms,
+        reduced_motion=game.reduced_motion,
     )
-    height = 56 + len(lines) * 26
-    left = (GRID_WIDTH * TILE_SIZE - width) // 2
-    top = max(12, (GRID_HEIGHT * TILE_SIZE - height) // 2)
-    background = (0, 0, 0) if game.large_text else (18, 18, 30)
-    draw_panel(
-        screen, (left, top, width, height), background,
-        semantic_color(palette, "target"), mode=mode,
-    )
-    for index, text in enumerate(lines):
-        color = (
-            semantic_color(palette, "target")
-            if index == 1
-            else (255, 255, 255)
-            if game.large_text
-            else COLOR_TEXT
-        )
-        fitted = _fit_overlay_line(banner_font, text, width - 48)
-        rendered = banner_font.render(fitted, True, color)
-        screen.blit(
-            rendered,
-            (
-                left + (width - rendered.get_width()) // 2,
-                top + 20 + index * 26,
-            ),
-        )
-
-
 def _draw_difficulty_menu(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
     palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,
+    now_ms: int = 0,
 ) -> None:
-    """Run-start overlay: difficulty (1/2/3), best records, seed entry."""
+    """Run-start title screen: difficulty, records, seed entry.
+
+    Text and input stay here; layout/animation math is in
+    ``core/menu.py`` and drawing in ``menu_render.py``. There is
+    no cursor—1/2/3 choose directly—so the marked row is the
+    recommended difficulty Enter/Esc would start, or the
+    seed-entry row while typing a seed.
+    """
     lines = game.difficulty_menu_lines()
-    if game.large_text:
-        font = pygame.font.SysFont(None, 24, bold=True)
-    width = 980 if game.large_text else 800
-    height = 64 + len(lines) * 30
-    left = (GRID_WIDTH * TILE_SIZE - width) // 2
-    top = (GRID_HEIGHT * TILE_SIZE - height) // 2
-    color_target = semantic_color(palette, "target")
-    draw_panel(
-        screen, (left, top, width, height), (18, 18, 30), color_target,
-        mode=mode,
+    difficulty_start = 2 + (1 if game.seed_message else 0)
+    option_rows = tuple(
+        difficulty_start + offset
+        for offset in range(len(DIFFICULTY_ORDER))
     )
-    for index, text in enumerate(lines):
-        highlighted = index == 0 or (
-            game.entering_seed and index == len(lines) - 1
-        )
-        color = color_target if highlighted else COLOR_TEXT
-        line = font.render(text, True, color)
-        screen.blit(line, (left + 24, top + 20 + index * 30))
+    selected_row = (
+        len(lines) - 1
+        if game.entering_seed
+        else difficulty_start + DIFFICULTY_ORDER.index(DEFAULT_DIFFICULTY)
+    )
+    draw_menu_title_screen(
+        screen,
+        lines,
+        board_size=(GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
+        font=font,
+        text_color=COLOR_TEXT,
+        large_text=game.large_text,
+        palette=palette,
+        mode=mode,
+        now_ms=now_ms,
+        reduced_motion=game.reduced_motion,
+        option_rows=option_rows,
+        selected_row=selected_row,
+    )
 
 
 def handle_key(
@@ -4321,7 +4549,8 @@ def handle_key(
         menu_keys = {pygame.K_1: "story", pygame.K_2: "normal", pygame.K_3: "hard"}
         fixed_menu_keys = {
             *menu_keys, pygame.K_s, pygame.K_d, pygame.K_c, pygame.K_t,
-            pygame.K_m, pygame.K_F2, pygame.K_F3,
+            pygame.K_m, pygame.K_F2, pygame.K_F3, pygame.K_F4,
+            pygame.K_F6,
             pygame.K_RETURN, pygame.K_KP_ENTER,
             pygame.K_ESCAPE,
         }
@@ -4361,6 +4590,10 @@ def handle_key(
             game.toggle_lighting()
         elif key == pygame.K_F3:
             game.toggle_reduced_motion()
+        elif key == pygame.K_F4:
+            game.cycle_effects_intensity()
+        elif key == pygame.K_F6:
+            game.cycle_brightness()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -4392,6 +4625,10 @@ def handle_key(
         game.toggle_lighting()
     elif action == "reduced_motion":
         game.toggle_reduced_motion()
+    elif action == "effects_intensity":
+        game.cycle_effects_intensity()
+    elif action == "brightness":
+        game.cycle_brightness()
     elif action in ("inventory", "help", "inspect", "records"):
         game.toggle_overlay(action)
     elif action == "frost":
@@ -4421,6 +4658,8 @@ def handle_key(
             loaded.fullscreen = game.fullscreen
             loaded.lighting = game.lighting
             loaded.reduced_motion = game.reduced_motion
+            loaded.effects_intensity = game.effects_intensity
+            loaded.brightness = game.brightness
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
             loaded.history_path = game.history_path
@@ -4447,6 +4686,8 @@ def handle_key(
             fullscreen=game.fullscreen,
             lighting=game.lighting,
             reduced_motion=game.reduced_motion,
+            effects_intensity=game.effects_intensity,
+            brightness=game.brightness,
         )
         # Keep the in-memory history too: it may hold a run whose
         # history write failed, which a reload would lose.
@@ -4560,6 +4801,33 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--effects-intensity",
+        type=int,
+        choices=(0, 50, 100),
+        default=None,
+        metavar="{0,50,100}",
+        help=(
+            "effects intensity percent: scales the board shake, "
+            "hit flash, and hit-stop freeze. Overrides the saved "
+            "preference and is saved for future launches; reduced "
+            "motion overrides it to 0. Pressing F4 in game cycles "
+            "100/50/0 too."
+        ),
+    )
+    parser.add_argument(
+        "--brightness",
+        choices=BRIGHTNESS_LEVELS,
+        default=None,
+        help=(
+            "brightness/gamma level for torch lighting and the "
+            "vignette (dim, normal, bright, vivid). Overrides the "
+            "saved preference and is saved for future launches. "
+            "Pressing F6 in game cycles levels too. A minimum "
+            "ambient floor keeps visible threats readable at "
+            "every level."
+        ),
+    )
+    parser.add_argument(
         "--version", action="version", version=f"aetherfall {__version__}"
     )
     return parser.parse_args(argv)
@@ -4647,6 +4915,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.reduced_motion is not None:
         save_reduced_motion_preference(reduced_motion, settings_path)
+    effects_intensity = (
+        args.effects_intensity
+        if args.effects_intensity is not None
+        else load_effects_intensity_preference(settings_path)
+    )
+    if args.effects_intensity is not None:
+        save_effects_intensity_preference(effects_intensity, settings_path)
+    brightness = (
+        args.brightness
+        if args.brightness is not None
+        else load_brightness_preference(settings_path)
+    )
+    if args.brightness is not None:
+        save_brightness_preference(brightness, settings_path)
     pygame.init()
     screen = apply_display_mode(fullscreen)
     pygame.display.set_caption("Aetherfall")
@@ -4668,6 +4950,8 @@ def main(argv: list[str] | None = None) -> None:
         fullscreen=fullscreen,
         lighting=lighting,
         reduced_motion=reduced_motion,
+        effects_intensity=effects_intensity,
+        brightness=brightness,
     )
     game.sounds = sounds
     for error in binding_errors:
