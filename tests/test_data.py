@@ -152,7 +152,7 @@ def test_traps_have_required_fields():
         assert len(trap["glyph"]) == 1, key
         assert len(trap["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in trap["color"]), key
-        assert trap.get("damage", 0) > 0 or "status_on_hit" in trap, key
+        assert trap.get("damage", 0) > 0 or "status_on_hit" in trap or trap.get("effect") in ("dart", "alarm", "teleport"), key
         if "status_on_hit" in trap:
             assert trap["status_on_hit"] in statuses, key
     assert traps["spike_trap"]["damage"] > 0

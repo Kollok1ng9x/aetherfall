@@ -159,6 +159,10 @@ def test_no_elites_before_level_three(level):
         game = Game(seed=seed)
         game.level = level
         game._generate_level()
+        # Haunted depth-event floors are the one exception: elites
+        # may stalk level 2 there (announced on arrival).
+        if game.floor_event and game.floor_event.key == "haunted":
+            continue
         assert not any(e.is_elite for e in game.enemies)
 
 

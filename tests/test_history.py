@@ -72,6 +72,7 @@ def test_append_and_load_newest_first(tmp_path):
     assert data["runs"][0] == {
         "difficulty": "hard", "depth": 4, "kills": 9, "turns": 37,
         "seed": 1234, "date": "2026-12-19", "outcome": "fallen",
+        "hero_class": "wanderer",
     }
     assert not path.with_suffix(".json.tmp").exists()  # atomic write
     assert runs[0].describe("Hard") == (
@@ -213,7 +214,7 @@ def test_death_appends_history_exactly_once(tmp_path):
     handle_key(pygame.K_p, fresh)
     text = "\n".join(fresh.overlay_lines())
     assert "Hard: best: depth 4, 9 kills" in text
-    assert "Hard: depth 4, 9 kills, 37 turns, seed 1234, fallen" in text
+    assert "Hard Wanderer: depth 4, 9 kills, 37 turns, seed 1234, fallen" in text
 
 
 def test_history_appends_even_without_new_best(tmp_path):

@@ -176,7 +176,7 @@ def test_share_line_per_difficulty_on_death(difficulty, label):
     game.player.hp = 0
     game._announce_death()
     expected = (
-        f"Aetherfall {__version__} | {label} | seed 1234 | depth 4 | "
+        f"Aetherfall {__version__} | {label} Wanderer | seed 1234 | depth 4 | "
         "9 kills | 37 turns | fallen"
     )
     assert game.share_summary_line() == expected
