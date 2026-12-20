@@ -89,6 +89,12 @@ Three phases, all rendering-only:
   real attack site like the damage chevron, so trap/poison
   damage never swings a phantom weapon, and unseen attackers
   are never noted, so nothing is revealed early.
+* Hero cloak cloth: a verlet-segmented ribbon pinned at the
+  hero's shoulders lags behind glides, streams on a noted dash,
+  and sways in deterministic wind at idle (``core/cloak.py``).
+  Reduced motion dampens it to a near-static drape, intensity 0
+  removes it, teleports re-seed it, and it draws under entities
+  and telegraphs. Nothing saved; no RNG stream.
 * Damage direction + death dissolve: an explicitly noted enemy
   hit on the hero raises an edge-of-board chevron pointing at
   the attacker (``core/damage_direction.py``; steady/short
@@ -107,6 +113,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from aetherfall.core.brightness import apply_brightness
+from aetherfall.core.cloak import CloakSegment, CloakSim
 from aetherfall.core.damage_direction import (
     INDICATOR_MS,
     MAX_INDICATORS,
@@ -657,6 +664,10 @@ class VisualEffects:
     # whose intro already played this floor (first sight only).
     _boss_intros: dict[int, tuple] = field(default_factory=dict)
     _boss_intro_seen: set[int] = field(default_factory=set)
+    # Hero cloak cloth (core/cloak.py): one verlet chain for the
+    # hero, advanced once per rendered frame by hero_cloak().
+    _cloak: CloakSim = field(default_factory=CloakSim)
+    _cloak_hero_id: int | None = None
 
     def reset(self) -> None:
         self._seen.clear()
@@ -676,6 +687,10 @@ class VisualEffects:
         self._revealed.clear()
         self._boss_intros.clear()
         self._boss_intro_seen.clear()
+        # New floor/load: the cloak re-drapes where the hero
+        # stands instead of streaking from the old floor.
+        self._cloak.reset()
+        self._cloak_hero_id = None
         # Pending bursts survive a reset on purpose: descending
         # resets the observer for the new floor, then queues the
         # descend burst to materialise on the next rendered frame.
@@ -1380,6 +1395,11 @@ class VisualEffects:
             note for note in self._pending_dashes
             if note[0] != id(fighter)
         ]
+        # A blink must not drag the cloak across the floor either:
+        # it re-drapes at the destination on the next frame.
+        if self._cloak_hero_id == id(fighter):
+            self._cloak.reset()
+            self._cloak_hero_id = None
         seen = self._seen.get(id(fighter))
         if seen is not None:
             seen.position = fighter.position
@@ -1712,3 +1732,70 @@ class VisualEffects:
         # (faintest) ghosts under newer, brighter ones.
         result.sort(key=lambda ghost: (-ghost.index, ghost.name, ghost.key))
         return tuple(result)
+
+    def hero_cloak(
+        self,
+        fighter,
+        now_ms: int,
+        *,
+        tile_size: int = 24,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[CloakSegment, ...]:
+        """Advance + resolve the hero's cloak ribbon for one frame.
+
+        The shoulder pin rides the same drawn position as the
+        sprite (glide + bob + lunge via :meth:`fighter_offset`),
+        so the cloth lags movement and streams on a dash without
+        the game layer noting anything new; the dash flutter keys
+        off the explicitly noted dash slide, never a guessed
+        double-step. Call once per rendered frame (a repeat call
+        at the same ``now_ms`` holds the cloth still). Reduced
+        motion dampens to a near-static drape; raw intensity 0
+        removes the ribbon. A dead hero wears no cloak.
+        """
+        if not fighter.is_alive:
+            self._cloak.reset()
+            self._cloak_hero_id = None
+            return ()
+        if self._cloak_hero_id != id(fighter):
+            self._cloak.reset()
+            self._cloak_hero_id = id(fighter)
+        offset, _flash = self.fighter_offset(
+            fighter, now_ms, tile_size=tile_size,
+            reduced_motion=reduced_motion, intensity=intensity,
+        )
+        anchor = (
+            fighter.position[0] * tile_size
+            + tile_size / 2
+            + offset[0]
+            - 3 * tile_size / 24,  # over the left shoulder
+            fighter.position[1] * tile_size
+            + tile_size / 2
+            + offset[1]
+            - 3 * tile_size / 24,  # shoulders, under the hood arc
+        )
+        dash = False
+        dash_direction = None
+        slide = self._slides.get(id(fighter))
+        if (
+            slide is not None
+            and slide.dash
+            and slide.to_position == fighter.position
+            # Flutter through the glide and a short settle after.
+            and now_ms - slide.start_ms < slide.duration_ms + 180
+        ):
+            dash = True
+            dash_direction = (
+                slide.to_position[0] - slide.from_position[0],
+                slide.to_position[1] - slide.from_position[1],
+            )
+        return self._cloak.step(
+            anchor,
+            now_ms,
+            tile_size=tile_size,
+            dash=dash,
+            dash_direction=dash_direction,
+            reduced_motion=reduced_motion,
+            intensity=intensity,
+        )
