@@ -6,6 +6,37 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-19
+
+### Added
+
+- Torch smoke wisps (pure `core/torch_smoke.py`, rendering in
+  `torch_smoke_render.py`): visible wall torches trail soft,
+  hash-phased smoke that rises, curls, and fades up the wall
+  face, below torches/entities/telegraphs/markers. Alpha
+  follows effects intensity (0 removes it), reduced motion
+  stills the plume, and shapes/high-contrast skip it.
+- Elite/boss aura rings (pure `core/elite_aura.py`, rendering
+  in `elite_aura_render.py`): a subtle pulsing ground ring
+  under each visible living elite (diamond, 4 vertex pips)
+  and boss (double octagon, 8 pips) — tier by shape, not
+  color alone. Reduced motion holds it steady and effects
+  intensity 0 removes it.
+- Loot rarity beams (pure `core/loot_beams.py`, rendering in
+  `loot_beams_render.py`): visible floor loot raises a soft
+  beam with a tier-shaped ground ring and rising sparkle
+  motes; height/shape encode tier, not color alone.
+  Intensity 0 leaves the classic item glow.
+- Death-dissolve motes (pure `core/death_dissolve.py`,
+  rendering in `death_dissolve_render.py`): slain enemies
+  dissolve into drifting motes under the telegraphs.
+- Floor-descent transition (pure `core/floor_transition.py`,
+  rendering in `floor_transition_render.py`): taking the
+  stairs plays a ~600ms iris transition with a depth/biome
+  banner; reduced motion fades instead, effects intensity 0
+  cuts instantly, and any keypress skips. Presentation-only:
+  no gameplay RNG or save change.
+
 ## [0.30.0] - 2026-12-19
 
 ### Added
