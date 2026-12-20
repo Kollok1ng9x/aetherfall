@@ -72,6 +72,8 @@ import math
 import random
 from dataclasses import dataclass, field
 
+from aetherfall.core.brightness import apply_brightness
+from aetherfall.core.effects import scale_flash, scale_shake
 from aetherfall.core.motion import (
     MAX_FLOATERS,
     cap_floaters,
@@ -157,6 +159,7 @@ def torch_brightness(
     *,
     now_ms: int | None = None,
     reduced_motion: bool = False,
+    brightness_level: str = "normal",
 ) -> float:
     """Brightness multiplier for a visible tile ``distance`` away.
 
@@ -180,7 +183,12 @@ def torch_brightness(
     if now_ms is not None:
         flicker = torch_flicker(now_ms, reduced_motion=reduced_motion)
         brightness *= 1.0 + (flicker - 1.0) * (1.0 - fraction)
-    return max(TORCH_EDGE_BRIGHTNESS, brightness)
+    # Brightness/gamma preference scales the falloff, but the
+    # ambient floor in apply_brightness keeps every visible tile
+    # at or above the edge readability guarantee.
+    return apply_brightness(
+        max(TORCH_EDGE_BRIGHTNESS, brightness), brightness_level
+    )
 
 
 def torch_warmth(distance: float, radius: float = TORCH_RADIUS) -> float:
@@ -521,8 +529,8 @@ class VisualEffects:
         """
         self._pending_bursts.append((kind, position))
 
-    def observe(self, entries, now_ms: int, *, shrines=()) -> None:
-        """Record one frame.
+    def observe(self, entries, now_ms: int, *, shrines=()):
+        """Record one frame; return the hits seen this frame.
 
         ``entries`` is an iterable of ``(fighter, is_hero, visible)``.
         A fighter seen for the first time only sets a baseline (no
@@ -531,7 +539,13 @@ class VisualEffects:
         ``shrines`` is an iterable of ``(shrine, visible)``; a shrine
         flipping to spent while visible bursts particles, a first
         sighting or an unseen flip only sets the baseline.
+
+        The return value lists ``(damage, is_hero, killed)`` for
+        each visible hit observed, so the front end can trigger
+        hit-stop (``core/effects.py``) without re-deriving HP
+        changes; callers that do not care may ignore it.
         """
+        impacts: list[tuple[int, bool, bool]] = []
         if self._last_ms is not None and now_ms < self._last_ms:
             # Clock went backwards (tests, new session): start clean
             # rather than expiring everything oddly.
@@ -596,6 +610,7 @@ class VisualEffects:
                 )
             delta = current.hp - previous.hp
             if delta < 0 and previous.alive:
+                impacts.append((-delta, is_hero, not current.alive))
                 if is_hero:
                     # Board shake on hero damage only (see
                     # screen_shake); enemy hits never shake.
@@ -650,6 +665,7 @@ class VisualEffects:
             ) != (0, 0)
             or now_ms - slide.start_ms < 1
         }
+        return impacts
 
     def _track_slide(self, fighter, previous, current, visible, now_ms):
         """Start/retarget/clear one fighter's tile slide.
@@ -728,11 +744,21 @@ class VisualEffects:
         )
 
     def screen_shake(
-        self, now_ms: int, *, reduced_motion: bool = False
+        self, now_ms: int, *, reduced_motion: bool = False,
+        intensity: int = 100,
     ) -> tuple[int, int]:
-        """Board-shake offset from the latest hero damage."""
-        return shake_offset(
-            self._shake_start_ms, now_ms, reduced_motion=reduced_motion
+        """Board-shake offset from the latest hero damage.
+
+        Scaled by the effects ``intensity`` (0/50/100); intensity 0
+        or reduced motion means the board never moves.
+        """
+        return scale_shake(
+            shake_offset(
+                self._shake_start_ms, now_ms,
+                reduced_motion=reduced_motion,
+            ),
+            intensity,
+            reduced_motion=reduced_motion,
         )
 
     @staticmethod
@@ -759,14 +785,16 @@ class VisualEffects:
 
     def fighter_offset(
         self, fighter, now_ms: int, *, tile_size: int = 24,
-        reduced_motion: bool = False,
+        reduced_motion: bool = False, intensity: int = 100,
     ) -> tuple[tuple[int, int], float]:
         """(pixel offset, hit-flash 0..1) for one fighter this frame.
 
         The offset combines the tile slide, idle bob, and
-        lunge/recoil; reduced motion zeroes all three (the flash
-        remains, paired with the floating number). Same in both
-        renderers: the caller applies it for sprites and shapes.
+        lunge/recoil; reduced motion zeroes all three. The flash
+        is scaled by the effects ``intensity`` (0/50/100), and
+        reduced motion overrides the intensity to 0, so no flash
+        either (the floating number still marks the hit). Same in
+        both renderers: the caller applies it for sprites/shapes.
         """
         phase = (
             fighter.position[0] * 31
@@ -801,7 +829,9 @@ class VisualEffects:
                     offset[0] + effect.direction[0] * shove,
                     offset[1] + effect.direction[1] * shove,
                 )
-        return offset, flash
+        return offset, scale_flash(
+            flash, intensity, reduced_motion=reduced_motion
+        )
 
     def floaters(self, now_ms: int, *, reduced_motion: bool = False):
         """Active floating numbers: (position, text, heal, rise_px, alpha)."""
@@ -845,7 +875,8 @@ class VisualEffects:
         """Active burst particles.
 
         Each is ``(position, dx_px, dy_px, radius_px, alpha, kind)``
-        where kind is ``"death"`` / ``"shrine"`` / ``"descend"``.
+        where kind is ``"death"`` / ``"shrine"`` / ``"descend"`` /
+        ``"pickup"`` (a small rising sparkle, issue #43).
         Directions are a deterministic golden-angle fan (no RNG, so
         a frame renders identically every time), easing outward and
         drifting up as they fade. Reduced motion disables bursts
@@ -861,8 +892,9 @@ class VisualEffects:
             fraction = effect.fraction(now_ms)
             if fraction >= 1.0:
                 continue
-            count = 14 if effect.name == "descend" else 10
-            spread = 13.0 if effect.name == "descend" else 10.0
+            count = {"descend": 14, "pickup": 8}.get(effect.name, 10)
+            spread = {"descend": 13.0, "pickup": 8.0}.get(effect.name, 10.0)
+            rise = 11.0 if effect.name == "pickup" else 6.0
             for index in range(count):
                 angle = index * 2.399963 + (index % 3) * 0.35
                 distance = spread * _ease_out(fraction) * (0.55 + 0.15 * (index % 4))
@@ -870,7 +902,7 @@ class VisualEffects:
                     (
                         effect.position,
                         round(math.cos(angle) * distance),
-                        round(math.sin(angle) * distance - 6 * fraction),
+                        round(math.sin(angle) * distance - rise * fraction),
                         2 if index % 3 else 3,
                         round(230 * (1.0 - fraction)),
                         effect.name,

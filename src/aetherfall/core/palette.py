@@ -43,6 +43,9 @@ import json
 import os
 from pathlib import Path
 
+from aetherfall.core.brightness import normalize_brightness
+from aetherfall.core.effects import normalize_effects_intensity
+
 PALETTE_DEFAULT = "default"
 PALETTE_COLORBLIND = "colorblind"
 PALETTES = (PALETTE_DEFAULT, PALETTE_COLORBLIND)
@@ -358,8 +361,44 @@ def load_reduced_motion_preference(path: Path | None = None) -> bool:
     return _load_settings(path).get("reduced_motion") is True
 
 
+def load_brightness_preference(path: Path | None = None) -> str:
+    """Saved brightness level; missing/corrupt settings mean normal."""
+    return normalize_brightness(_load_settings(path).get("brightness"))
+
+
+def save_brightness_preference(
+    brightness: str, path: Path | None = None
+) -> bool:
+    """Persist the brightness level atomically; False if write failed."""
+    return _save_settings(
+        {"brightness": normalize_brightness(brightness)}, path
+    )
+
+
 def save_reduced_motion_preference(
     reduced_motion: bool, path: Path | None = None
 ) -> bool:
     """Persist the reduced-motion flag atomically; False if write failed."""
     return _save_settings({"reduced_motion": bool(reduced_motion)}, path)
+
+
+def load_effects_intensity_preference(path: Path | None = None) -> int:
+    """Saved effects intensity (0/50/100); missing/corrupt means 100.
+
+    Scales the board shake / hit flash / hit-stop (see
+    ``core/effects.py``); settings files from before this
+    preference existed have no ``effects_intensity`` key and get
+    full intensity, the previous look.
+    """
+    return normalize_effects_intensity(
+        _load_settings(path).get("effects_intensity")
+    )
+
+
+def save_effects_intensity_preference(
+    intensity: int, path: Path | None = None
+) -> bool:
+    """Persist the effects intensity atomically; False if write failed."""
+    return _save_settings(
+        {"effects_intensity": normalize_effects_intensity(intensity)}, path
+    )
