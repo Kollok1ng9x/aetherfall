@@ -320,6 +320,19 @@ presentation math is headless and consumes no gameplay RNG;
 reduced motion stills or simplifies every new effect. Save
 format stays version 1, additive.
 
+Bosses & story (0.26.0): boss health bar/intro banner (pure
+`core/boss_bar.py`, rendering `boss_bar_render.py`; reveal
+contract pinned in tests), enemy spawn-in reveal (pure
+`core/spawn_animation.py`, visual anchors only), lore/flavor
+text (pure `core/lore.py`, en/pt-BR table, settings-file
+preference, never in the run save), accessibility (pure
+`core/accessibility.py`: animation-speed clock scaling only
+the renderer's animation time, plain-text log export), and
+`tools/balance_sim.py` auto-play bot policies. All new
+presentation math is headless, consumes no gameplay RNG, and
+reduced motion stills or simplifies every new effect. Save
+format stays version 1, additive.
+
 Telegraph clarity (0.22.0, math in pure `core/telegraph.py`,
 rendering in `telegraph.py`): the telegraphed-shot overlay draws
 after lighting/glow/grade so markers never wash out — dashed
