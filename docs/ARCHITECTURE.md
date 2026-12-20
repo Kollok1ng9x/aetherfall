@@ -355,7 +355,10 @@ timers pause, never the event loop), brightness levels (pure
 `core/brightness.py`; F6 dim/normal/bright/vivid with an ambient
 floor), richer palette-derived sprite shading in `sprites.py`,
 menu/death layout (pure `core/menu.py`, rendering
-`menu_render.py`), low-HP vignette + pickup sparkle (pure
+`menu_render.py`), end-screen banner (pure `core/end_screen.py`:
+staggered entrance, star/diamond outcome emblem, rising embers
+vs sinking ash, framed run-summary row; fallen today, victory
+ready for a future victory flow), low-HP vignette + pickup sparkle (pure
 `core/low_health.py`, `low_health_render.py`), and status pips /
 enemy intent (pure `core/status_display.py`). All presentation or
 settings-file state; nothing enters the run save and no gameplay
