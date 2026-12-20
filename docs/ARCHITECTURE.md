@@ -431,6 +431,46 @@ plume's shape is a fixed function of its torch, so its faint
 haze over the unseen wall above reveals no layout. No gameplay
 RNG, no save fields. (Distinct from `core/smoke.py`, the
 smoke-bomb item.)
+Parallax backdrop (pure `core/parallax.py`, rendering
+`parallax_render.py`): two layers of faint distant architecture
+(arches/pillars/towers/stalagmites/crystals by biome) stand in
+the unexplored dark beyond the walls and shift a few px against
+the hero's offset from board centre — near layer twice the far,
+capped under a fifth of a tile — so the darkness reads as a
+cavern with depth. Placement is a hash of seed/biome/slot and
+never consults the grid, and the renderer clears every explored
+tile from the overlay, so silhouettes can only show in darkness
+and can never reveal layout or cover explored tiles/entities/
+telegraphs/markers. Alpha is capped and scaled by effects
+intensity (0 removes it); reduced motion zeroes the offset
+(static backdrop); shapes/high-contrast and the tutorial skip
+it. No gameplay RNG, no save fields.
+Bloom & vignette: soft additive halos (pure `core/bloom.py`,
+rendering `bloom_render.py`) spill from visible torches/grates,
+the hero's carried light, ready shrines, stairs, items (magic
+kinds stronger), and magic/elite/boss enemies — named, capped
+sources blitted from cached radial sprites (alpha-bucketed, no
+full-screen blur or per-frame allocation), scaled by effects
+intensity/brightness, pulse stilled by reduced motion, absent
+in shapes/high-contrast, drawn below entities/telegraphs. The
+torch vignette feather is the smoothstep `vignette_alpha` curve
+in the same module (starts just inside the torch radius, capped
+so corners never crush memory to black), and its cached overlay
+is keyed by strength so brightness cycling re-bakes. All
+presentation-only: no gameplay RNG, no save fields.
+Per-class hero sprites (table in pure `core/class_sprites.py`,
+rendering in `sprites.py`): Wanderer/Warden/Pyromancer/Shadow each
+have a distinct cloak tint and hem pattern, body silhouette,
+headwear, chest/shield emblem, off-hand prop, signature weapon
+(sword/mace/ember staff/paired curved daggers), and class-styled
+equipped dagger/sword/axe tiers; the verlet cloak ribbon uses the
+same class colors, and shapes mode keeps the `H` glyph plus a
+shape-coded class badge (diamond/square/triangle/crescent).
+Shadow is defined in the appearance table ahead of its gameplay
+class merge, so the renderer needs no change when that class
+lands; unknown class keys fall back to Wanderer. Presentation
+only: no gameplay RNG, no save fields beyond the existing
+additive `hero_class`.
 
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
