@@ -556,6 +556,10 @@ class _Effect:
     duration_ms: int
     text: str = ""
     heal: bool = False
+    # XP award floater ("+10 XP"): kept apart from damage/heal
+    # numbers so it can wear the XP violet and be suppressed
+    # under reduced motion (see ``xp_floaters``).
+    xp: bool = False
     fighter_key: str = ""
     name: str = ""
     is_hero: bool = False
@@ -654,6 +658,11 @@ class VisualEffects:
     _pending_bursts: list[tuple[str, tuple[int, int]]] = field(
         default_factory=list
     )
+    # (tile, amount) XP awards noted during a turn, materialised
+    # on the next observed frame like bursts.
+    _pending_xp: list[tuple[tuple[int, int], int]] = field(
+        default_factory=list
+    )
     # (hero tile, attacker tile, damage) noted during a turn,
     # materialised on the next observed frame like bursts.
     _pending_indicators: list[
@@ -699,6 +708,8 @@ class VisualEffects:
         # floor/load must never streak across it.
         self._pending_dashes.clear()
         self._pending_attacks.clear()
+        # An XP award belongs to the floor it was earned on.
+        self._pending_xp.clear()
         self._spawns.clear()
         self._revealed.clear()
         self._boss_intros.clear()
@@ -723,6 +734,18 @@ class VisualEffects:
         and is dropped silently if no frame is ever drawn.
         """
         self._pending_bursts.append((kind, position))
+
+    def queue_xp(
+        self, position: tuple[int, int], amount: int
+    ) -> None:
+        """Queue a ``+N XP`` floater for the next observed frame.
+
+        Called by the game at the kill site, so the number rises
+        from the slain enemy's tile; rendering-only, like bursts.
+        Non-positive awards queue nothing.
+        """
+        if amount > 0:
+            self._pending_xp.append((position, amount))
 
     def note_hero_damage(
         self,
@@ -847,6 +870,18 @@ class VisualEffects:
                 )
             )
         self._pending_bursts.clear()
+        for position, amount in self._pending_xp:
+            self._effects.append(
+                _Effect(
+                    kind="floater",
+                    position=position,
+                    start_ms=now_ms,
+                    duration_ms=FLOATER_MS,
+                    text=f"+{amount} XP",
+                    xp=True,
+                )
+            )
+        self._pending_xp.clear()
         for hero_pos, attacker_pos, damage in self._pending_indicators:
             unit = direction_vector(hero_pos, attacker_pos)
             if unit is None:
@@ -1570,13 +1605,35 @@ class VisualEffects:
         """Active floating numbers: (position, text, heal, rise_px, alpha)."""
         result = []
         for effect in self._effects:
-            if effect.kind != "floater":
+            if effect.kind != "floater" or effect.xp:
                 continue
             rise, alpha = floater_rise_alpha(
                 effect.start_ms,
                 now_ms,
                 effect.duration_ms,
                 reduced_motion=reduced_motion,
+            )
+            if alpha <= 0:
+                continue
+            result.append(
+                (effect.position, effect.text, effect.heal, rise, alpha)
+            )
+        return cap_floaters(result)
+
+    def xp_floaters(self, now_ms: int, *, reduced_motion: bool = False):
+        """Active ``+N XP`` floaters, same tuple shape as ``floaters``.
+
+        Suppressed entirely under reduced motion — the log line
+        carries the award there instead of a rising number.
+        """
+        if reduced_motion:
+            return []
+        result = []
+        for effect in self._effects:
+            if effect.kind != "floater" or not effect.xp:
+                continue
+            rise, alpha = floater_rise_alpha(
+                effect.start_ms, now_ms, effect.duration_ms
             )
             if alpha <= 0:
                 continue
