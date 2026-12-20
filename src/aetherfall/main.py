@@ -79,6 +79,13 @@ from aetherfall.core.elites import (
     roll_affix,
     should_spawn_elite,
 )
+from aetherfall.core.entity_shadows import (
+    grate_light,
+    hero_light,
+    resolve_entity_shadow,
+    shadow_scale,
+    torch_light,
+)
 from aetherfall.core.fov import compute_fov
 from aetherfall.core.hero_classes import (
     DEFAULT_HERO_CLASS,
@@ -122,6 +129,7 @@ from aetherfall.core.palette import (
     PALETTE_HIGH_CONTRAST,
     PALETTES,
     default_settings_path,
+    fighter_color,
     item_color,
     load_animation_speed_preference,
     load_brightness_preference,
@@ -259,6 +267,9 @@ from aetherfall.core.visuals import (
     torch_warmth,
     wall_torch_positions,
 )
+from aetherfall.core.wet_floor import reflection_streaks, wet_tiles
+from aetherfall.entity_shadows_render import draw_entity_shadow
+from aetherfall.footprints_render import draw_footprints
 from aetherfall.keybindings import (
     DEFAULT_KEYBINDINGS,
     MOVE_DELTAS,
@@ -309,6 +320,7 @@ from aetherfall.sprites import (
     resolve_renderer,
 )
 from aetherfall.telegraph import draw_explosion_telegraphs, draw_telegraphs
+from aetherfall.wet_floor_render import draw_wet_floor
 
 GRID_WIDTH = 44
 GRID_HEIGHT = 28
@@ -5388,6 +5400,22 @@ def draw(
     light shafts with dust motes inside (core/light_shafts.py;
     clipped at unseen/solid tiles, alpha scaled by effects
     intensity, stilled by reduced motion, absent in
+    shapes/high-contrast), fighters cast dynamic soft
+    shadows steered by the nearest visible torches/grates and
+    the hero's torchlight (core/entity_shadows.py; boss/elite
+    shadows scale up, geometry never flickers, intensity 0 /
+    lighting off / shapes / high-contrast keep the classic
+    fixed drop shadow), and visible steps leave fading
+    footprint/scuff trails in the biome's ground material
+    (core/footprints.py; boot/claw/dash-scuff silhouettes over
+    tiles/decor, under vignette/entities/telegraphs, drawn only
+    on currently visible tiles so unseen movement never shows,
+    stepped fade under reduced motion, removed at intensity 0),
+    and damp floor tiles pool into puddles/sheen by biome and
+    depth, smearing hero/enemy/torch light downward as broken
+    specular reflection streaks (core/wet_floor.py; visible
+    floor only, markers stay dry, alpha scaled by effects
+    intensity, shimmer stilled by reduced motion, absent in
     shapes/high-contrast).
     ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
@@ -5434,6 +5462,7 @@ def draw(
             for shrine in game.shrines
         ],
         reduced_motion=game.reduced_motion,
+        biome_key=game.biome.key,
     )
     if impacts and intensity > 0:
         # One freeze per frame, sized by the hardest hit seen.
@@ -5488,6 +5517,23 @@ def draw(
             exclude=set(wall_torches) | door_tiles | set(game.pillars),
         )
     ]
+    # Dynamic entity shadows (core/entity_shadows.py): visible
+    # wall torches/grates plus the hero's carried torchlight
+    # steer each fighter's soft shadow. Only while lit (sprites,
+    # lighting on, not high-contrast) — every other path keeps
+    # the classic fixed drop shadow exactly. Visible sources
+    # only, so a shadow can never mark unseen layout.
+    shadow_lights = (
+        [torch_light(position) for position in visible_torches]
+        + [
+            grate_light(position)
+            for position in wall_grates
+            if position in game.visible
+        ]
+        + [hero_light((hero_x, hero_y))]
+        if lit
+        else []
+    )
     biome = game.biome  # once per frame, not once per tile
     for y, row in enumerate(game.grid):
         for x, tile_value in enumerate(row):
@@ -5609,6 +5655,26 @@ def draw(
             explored=game.explored,
             visible=game.visible,
         )
+    # Footprint / scuff trails (core/footprints.py): fading boot
+    # prints, enemy claw pads, and dash scuffs in the biome's
+    # ground material (dust/moss/ash/frost/aether), over the
+    # tiles and room dressing but under the vignette/grade,
+    # torches, stairs, traps, doors, entities, and telegraphs,
+    # so a print can never hide anything readable. Resolved only
+    # for currently visible tiles — never from explored memory —
+    # so a trail cannot report an enemy's passage through a room
+    # the hero no longer watches. Raw intensity like the glow
+    # trails; reduced motion steps the fade.
+    draw_footprints(
+        board,
+        game.visual_effects.footprints(
+            now_ms,
+            visible=game.visible,
+            intensity=game.effects_intensity,
+            reduced_motion=game.reduced_motion,
+        ),
+        tile=TILE_SIZE, mode=mode, palette=palette,
+    )
     if lit:
         # Vignette over tiles, under everything that must stay
         # readable (entities, telegraphs, markers, HUD).
@@ -5668,6 +5734,80 @@ def draw(
             ),
             tile=TILE_SIZE, mode=mode, palette=palette,
         )
+    if sprites_mode and not high_contrast and not game.tutorial_active:
+        # Wet floor (core/wet_floor.py): hash-placed damp tiles
+        # by biome/depth pooling into puddles/sheen, with broken
+        # specular streaks where hero/enemy/torch light smears
+        # across wet stone. Visible floor only and kept off
+        # stairs/shrines/doors/traps/items/decor/pillars, so it
+        # can never reveal layout or be mistaken for a marker;
+        # alpha follows effects intensity (0 removes it) and
+        # reduced motion stills the shimmer/ripple. Above tiles,
+        # dressing, and light shafts; below torches, entities,
+        # telegraphs, and markers. The tutorial room stays dry.
+        damp = wet_tiles(
+            game.grid,
+            game.visible,
+            biome_key=biome.key,
+            depth=game.level,
+            seed=game._level_seed(),
+            excluded=frozenset(
+                door_tiles
+                | set(game.decor)
+                | set(game.pillars)
+                | {game.stairs}
+                | {shrine.position for shrine in game.shrines}
+                | {trap.position for trap in game.traps if trap.revealed}
+                | {item.position for item in game.items}
+            ),
+            now_ms=now_ms,
+            intensity=game.effects_intensity,
+            reduced_motion=game.reduced_motion,
+        )
+        if damp:
+            draw_wet_floor(
+                board,
+                damp,
+                reflection_streaks(
+                    [
+                        (
+                            "hero",
+                            game.player.position,
+                            fighter_color(
+                                palette,
+                                key=game.player.key,
+                                default_color=game.player.color,
+                                is_hero=True,
+                            ),
+                        )
+                    ]
+                    + [
+                        ("torch", position, (255, 210, 140))
+                        for position in visible_torches
+                    ]
+                    + [
+                        (
+                            "enemy",
+                            enemy.position,
+                            fighter_color(
+                                palette,
+                                key=enemy.key,
+                                default_color=enemy.color,
+                            ),
+                        )
+                        for enemy in game.enemies
+                        if enemy.is_alive
+                        and enemy.position in game.visible
+                    ],
+                    damp,
+                    game.grid,
+                    game.visible,
+                    now_ms,
+                    intensity=game.effects_intensity,
+                    reduced_motion=game.reduced_motion,
+                ),
+                tile=TILE_SIZE, mode=mode, palette=palette,
+            )
     for torch_position in wall_torches:
         if torch_position in game.explored:
             draw_wall_torch(
@@ -5787,6 +5927,30 @@ def draw(
         base_scale = spawn.scale if spawn is not None else 1.0
         if intro is not None:
             base_scale *= intro.scale_pulse
+        # Dynamic soft shadow from the visible light sources,
+        # resolved at the drawn (glide) position so it swings
+        # smoothly as the fighter slides past a torch. The hero's
+        # own light never steers the hero's shadow. Intensity 0
+        # resolves to None and the classic shadow draws instead.
+        entity_shadow = None
+        if shadow_lights:
+            visual = game.visual_effects.visual_position(
+                fighter, now_ms, tile_size=TILE_SIZE,
+                reduced_motion=game.reduced_motion,
+            )
+            entity_shadow = resolve_entity_shadow(
+                visual,
+                [
+                    light for light in shadow_lights
+                    if not (is_hero and light.kind == "hero")
+                ],
+                now_ms,
+                scale=shadow_scale(
+                    is_boss=fighter.is_boss, is_elite=fighter.is_elite
+                ),
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            )
 
         def draw_one():
             if spawn is not None:
@@ -5796,6 +5960,17 @@ def draw(
                     board, spawn, tile=TILE_SIZE, mode=mode,
                     palette=palette, offset=shadow_offset,
                 )
+            if entity_shadow is not None:
+                # Under the sprite (and its markers/telegraphs),
+                # travelling with the slide and fading/growing
+                # with the spawn reveal, like the classic shadow.
+                draw_entity_shadow(
+                    board, fighter.position, entity_shadow,
+                    tile=TILE_SIZE, mode=mode, palette=palette,
+                    offset=shadow_offset,
+                    alpha=spawn.alpha if spawn is not None else 255,
+                    scale=base_scale,
+                )
             draw_fighter(
                 board, fighter, font, tile=TILE_SIZE, mode=mode,
                 is_hero=is_hero, palette=palette, offset=offset,
@@ -5804,6 +5979,7 @@ def draw(
                 scale=base_scale * (walk.scale_x if walk else 1.0),
                 scale_y=base_scale * (walk.scale_y if walk else 1.0),
                 walk=walk,
+                ground_shadow=entity_shadow is None,
             )
 
         return draw_one

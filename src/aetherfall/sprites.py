@@ -3507,6 +3507,7 @@ def draw_fighter(
     scale: float = 1.0,
     scale_y: float | None = None,
     walk=None,
+    ground_shadow: bool = True,
 ) -> None:
     """Draw one fighter (sprite or shapes circle + glyph).
 
@@ -3521,17 +3522,21 @@ def draw_fighter(
     squash rides ``scale``/``scale_y``. At the defaults (full
     opacity, full size, no pose — every settled fighter) the
     body draws straight to ``screen`` exactly as before.
+    ``ground_shadow=False`` skips the classic fixed drop shadow
+    because the caller already drew a dynamic one
+    (core/entity_shadows.py) under this fighter.
     """
     alpha = max(0, min(255, alpha))
     scale = max(0.1, min(2.0, scale))
     scale_y = scale if scale_y is None else max(0.1, min(2.0, scale_y))
     if alpha <= 0:
         return
-    draw_shadow(
-        screen, fighter.position, tile=tile, mode=mode,
-        scale=(1.15 if fighter.is_boss else 1.0) * scale,
-        offset=shadow_offset, alpha=round(110 * alpha / 255),
-    )
+    if ground_shadow:
+        draw_shadow(
+            screen, fighter.position, tile=tile, mode=mode,
+            scale=(1.15 if fighter.is_boss else 1.0) * scale,
+            offset=shadow_offset, alpha=round(110 * alpha / 255),
+        )
     base_center = _center(fighter.position, tile)
     center = (base_center[0] + offset[0], base_center[1] + offset[1])
     if walk is not None:
