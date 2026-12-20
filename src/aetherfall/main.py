@@ -114,6 +114,15 @@ from aetherfall.core.items import (
     item_from_template,
     use_item,
 )
+from aetherfall.core.leveling import (
+    BOSS_DROP_ITEMS,
+    choose_chest_loot,
+    growth_for_level,
+    rank_for_level,
+    xp_for_kill,
+    xp_fraction,
+    xp_to_next,
+)
 from aetherfall.core.light_shafts import (
     grate_positions,
     resolve_light_shafts,
@@ -314,6 +323,7 @@ from aetherfall.sprites import (
     RENDERER_SPRITES,
     draw_attack_arc,
     draw_boss_intro,
+    draw_chest,
     draw_damage_direction,
     draw_death_dissolve,
     draw_decor,
@@ -337,6 +347,7 @@ from aetherfall.sprites import (
     draw_vault_trim,
     draw_vignette,
     draw_wall_torch,
+    draw_xp_bar,
     minimap_rect,
     resolve_renderer,
 )
@@ -888,6 +899,14 @@ class Game:
         )
         self.entering_seed = False
         self.seed_entry = ""
+        # Arrow-key menu cursor: an index over the six selectable
+        # rows (the three hero classes, then the three difficulties).
+        # Moving the cursor onto a row selects it — a class row
+        # equips that class, a difficulty row arms that difficulty —
+        # and Enter starts on the armed difficulty. Transient UI
+        # state, never saved, never read by generation or rules.
+        self.menu_cursor = HERO_CLASS_ORDER.index(self.hero_class)
+        self.menu_difficulty = self.difficulty
         # Free-action overlay ("inventory" / "help" / "inspect" /
         # "records" / None); transient UI, never saved, and
         # opening/closing never spends a turn.
@@ -947,6 +966,16 @@ class Game:
         self.dash_mode = False
         self._dash_i_frames = False
         self._boss_reward_claimed = False
+        # Hero progression (core/leveling.py): XP and hero level
+        # persist across floors for the whole run and are saved
+        # additively; stat growth is applied to the hero fighter
+        # itself at level-up, so it rides the fighter save fields.
+        self.hero_xp = 0
+        self.hero_level = 1
+        # Boss chest (core/leveling.py): set when the floor's boss
+        # falls, opened by stepping onto it; per-floor state, saved
+        # additively, reset with each new floor.
+        self.boss_chest: dict | None = None
         # Set when a poison tick shatters the hero's frozen status at
         # the start of an attempted action: statuses already ticked
         # for this turn, so _finish_player_turn must not tick again.
@@ -1191,9 +1220,54 @@ class Game:
         if not self.choosing_difficulty or hero_class not in HERO_CLASSES:
             return False
         self.hero_class = hero_class
+        self.menu_cursor = HERO_CLASS_ORDER.index(hero_class)
         self.player = self._starting_hero()
         self.inventory = self.class_settings.starting_inventory
         self.log = self._opening_log()
+        return True
+
+    # -- menu cursor (arrow-key navigation) ---------------------------
+
+    def _apply_menu_cursor(self) -> None:
+        """Select whatever row the menu cursor is resting on."""
+        if self.menu_cursor < len(HERO_CLASS_ORDER):
+            self.choose_hero_class(HERO_CLASS_ORDER[self.menu_cursor])
+        else:
+            index = self.menu_cursor - len(HERO_CLASS_ORDER)
+            self.menu_difficulty = DIFFICULTY_ORDER[index]
+
+    def menu_move_cursor(self, delta: int) -> bool:
+        """Move the menu highlight by ``delta`` rows (Up/Down).
+
+        Wraps around the six selectable rows; landing on a row
+        selects it, so the highlight and the [selected] markers
+        always agree. Only valid while the menu is open.
+        """
+        if not self.choosing_difficulty:
+            return False
+        total = len(HERO_CLASS_ORDER) + len(DIFFICULTY_ORDER)
+        self.menu_cursor = (self.menu_cursor + delta) % total
+        self._apply_menu_cursor()
+        return True
+
+    def menu_adjust(self, delta: int) -> bool:
+        """Cycle the selection within its section (Left/Right).
+
+        On a class row, Left/Right switch to the previous/next
+        class; on a difficulty row, to the previous/next
+        difficulty. The cursor follows the new selection.
+        """
+        if not self.choosing_difficulty:
+            return False
+        if self.menu_cursor < len(HERO_CLASS_ORDER):
+            index = HERO_CLASS_ORDER.index(self.hero_class)
+            index = (index + delta) % len(HERO_CLASS_ORDER)
+            self.choose_hero_class(HERO_CLASS_ORDER[index])
+        else:
+            index = DIFFICULTY_ORDER.index(self.menu_difficulty)
+            index = (index + delta) % len(DIFFICULTY_ORDER)
+            self.menu_difficulty = DIFFICULTY_ORDER[index]
+            self.menu_cursor = len(HERO_CLASS_ORDER) + index
         return True
 
     @property
@@ -2222,6 +2296,7 @@ class Game:
         if not self.choosing_difficulty or difficulty not in DIFFICULTIES:
             return False
         self.difficulty = difficulty
+        self.menu_difficulty = difficulty
         self.tutorial_active = False
         self.tutorial_step = TUTORIAL_DONE
         self.choosing_difficulty = False
@@ -2289,75 +2364,120 @@ class Game:
         self._generate_level()
         return f"Daily seed: {self.seed}."
 
-    def difficulty_menu_lines(self) -> list[str]:
-        """Run-start menu text: class, difficulties, records, seed.
+    def _menu_build(
+        self,
+    ) -> tuple[list[str], tuple[int, ...], tuple[int, ...], int | None]:
+        """Run-start menu text plus its row structure.
 
-        Kept as data so tests can assert records/seed wording
-        headlessly and ``draw`` only has to blit lines. Keys 4/5/6
-        pick the hero class (marked ``[selected]`` in text, never
-        by color alone); 1/2/3 then start on a difficulty.
+        The menu reads top-to-bottom as three steps: STEP 1 pick a
+        hero class, STEP 2 pick a difficulty, STEP 3 press Enter.
+        A short HOW TO PLAY block sits between the steps and the
+        secondary settings, which are grouped under MORE OPTIONS.
+        Returns ``(lines, option_rows, header_rows, selected_row)``
+        so ``draw`` only has to blit: option rows are the six
+        selectable class/difficulty lines (drawn as panels), header
+        rows are the step/section headings (drawn bold), and the
+        selected row is the one the arrow-key cursor rests on (the
+        seed-entry line while typing a seed). Keys 4/5/6 still pick
+        the class and 1/2/3 still start at once; both selections
+        carry a ``[selected]`` marker in text, never color alone.
         """
-        lines = ["Choose class and difficulty", self.seed_label]
+        lines: list[str] = []
+        options: list[int] = []
+        headers: list[int] = []
+
+        def add(text: str, *, header: bool = False, option: bool = False) -> None:
+            if header:
+                headers.append(len(lines))
+            if option:
+                options.append(len(lines))
+            lines.append(text)
+
+        add("STEP 1 — CHOOSE YOUR HERO", header=True)
         if self.seed_message:
-            lines.append(self.seed_message)
+            add(self.seed_message)
+        class_rows: dict[str, int] = {}
         for index, hero_class in enumerate(HERO_CLASS_ORDER):
             settings = HERO_CLASSES[hero_class]
             marker = (
                 " [selected]" if hero_class == self.hero_class else ""
             )
-            arrows = settings.starting_inventory.get("arrows", 0)
             defense = settings.defense + settings.armor_bonus
-            lines.append(
+            class_rows[hero_class] = len(lines)
+            add(
                 f"{index + 4}. {settings.label}{marker} — "
+                f"{settings.description} "
                 f"{settings.max_hp} HP, atk {settings.attack}, "
-                f"def {defense}; {settings.trait_text}; "
-                f"{arrows} arrows."
+                f"def {defense}; {settings.trait_text}.",
+                option=True,
             )
+        add("STEP 2 — CHOOSE DIFFICULTY", header=True)
+        difficulty_rows: dict[str, int] = {}
         for index, key in enumerate(DIFFICULTY_ORDER):
             settings = DIFFICULTIES[key]
-            marker = " (recommended)" if key == DEFAULT_DIFFICULTY else ""
-            lines.append(
-                f"{index + 1}. {settings.label}{marker} — "
-                f"{settings.description} ({best_text(self.records, key)})"
+            marker = " [selected]" if key == self.menu_difficulty else ""
+            recommended = (
+                " (recommended)" if key == DEFAULT_DIFFICULTY else ""
             )
-        lines.append(
+            difficulty_rows[key] = len(lines)
+            add(
+                f"{index + 1}. {settings.label}{marker}{recommended} — "
+                f"{settings.description} ({best_text(self.records, key)})",
+                option=True,
+            )
+        add(
+            "HOW TO PLAY — Find the stairs, go as deep as you can.",
+            header=True,
+        )
+        add("Move with arrows or WASD — walk into an enemy to attack it.")
+        add("A boss guards the stairs every 5 floors — heal up first.")
+        add("STEP 3 — PRESS ENTER TO START", header=True)
+        add("MORE OPTIONS — S seed, D daily seed", header=True)
+        add(self.seed_label)
+        add(
             f"Palette: {self.palette_label} (C toggles)  "
             "Large text: "
             + ("on" if self.large_text else "off")
             + " (T toggles)"
         )
-        lines.append(
+        add(
             f"Sound: {self.sound_label} (M toggles)  "
             f"Fullscreen: {self.fullscreen_label} (F11 toggles)"
         )
-        lines.append(
-            f"Torch lighting: {self.lighting_label} "
-            "(F2 toggles; --no-lighting also works)  "
-            f"Motion: {self.motion_label} "
-            "(F3 toggles; --reduced-motion also works)"
+        add(
+            f"Torch lighting: {self.lighting_label} (F2 toggles)  "
+            f"Motion: {self.motion_label} (F3 toggles)"
         )
-        lines.append(
+        add(
             f"Effects: {self.effects_intensity_label} (F4)  "
             f"Brightness: {self.brightness_label} (F6)  "
             f"Animation: {self.animation_speed_label} "
             "(F10; F12 log)"
         )
-        lines.append(
+        add(
             "I inventory. L inspect. P past runs. F1 help. "
-            "F7 lore. (Free; Esc closes.)"
+            "F7 lore. 0 tutorial."
         )
         if self.entering_seed:
-            lines.append(
+            add(
                 f"Enter seed: {self.seed_entry}_ "
                 "(digits, Enter confirms, Esc cancels)"
             )
+            selected: int | None = len(lines) - 1
         else:
-            lines.append(
-                "Press 4/5/6 class, 1/2/3 start. "
-                "Enter/Esc Normal. S seed. D daily seed. "
-                "0 tutorial."
+            add(
+                "Arrows move the highlight, Enter starts. "
+                "Shortcuts: 4/5/6 class, 1/2/3 difficulty."
             )
-        return lines
+            if self.menu_cursor < len(HERO_CLASS_ORDER):
+                selected = class_rows[self.hero_class]
+            else:
+                selected = difficulty_rows[self.menu_difficulty]
+        return lines, tuple(options), tuple(headers), selected
+
+    def difficulty_menu_lines(self) -> list[str]:
+        """Run-start menu text (see ``_menu_build`` for the layout)."""
+        return self._menu_build()[0]
 
     # -- save / load -----------------------------------------------------
 
@@ -2427,6 +2547,22 @@ class Game:
             "death_announced": self._death_announced,
             "boss_reward_claimed": self._boss_reward_claimed,
             "new_record_note": self._new_record_note,
+            # Hero progression (core/leveling.py), additive: legacy
+            # saves without these fields load as level 1 / 0 XP and
+            # no chest. Growth already lives in the fighter fields.
+            "hero_level": self.hero_level,
+            "hero_xp": self.hero_xp,
+            "boss_chest": (
+                {
+                    "position": list(self.boss_chest["position"]),
+                    "gear_key": self.boss_chest["gear_key"],
+                    "consumables": list(self.boss_chest["consumables"]),
+                    "arrows": self.boss_chest["arrows"],
+                    "opened": bool(self.boss_chest["opened"]),
+                }
+                if self.boss_chest is not None
+                else None
+            ),
         }
 
     @classmethod
@@ -2791,6 +2927,25 @@ class Game:
         game._floor_cleared_announced = data.get("floor_cleared_announced", False)
         game._death_announced = data.get("death_announced", False)
         game._boss_reward_claimed = data.get("boss_reward_claimed", False)
+        # Hero progression is additive: legacy saves load as a
+        # level-1 hero with 0 XP and no boss chest.
+        hero_level = data.get("hero_level", 1)
+        if (
+            not isinstance(hero_level, int)
+            or isinstance(hero_level, bool)
+            or hero_level < 1
+        ):
+            raise SaveError("Save field 'hero_level' must be a positive integer.")
+        hero_xp = data.get("hero_xp", 0)
+        if (
+            not isinstance(hero_xp, int)
+            or isinstance(hero_xp, bool)
+            or hero_xp < 0
+        ):
+            raise SaveError("Save field 'hero_xp' must be a non-negative integer.")
+        game.hero_level = hero_level
+        game.hero_xp = hero_xp
+        game.boss_chest = cls._chest_from_save(data.get("boss_chest"), game)
         # Targeting is transient UI state, never part of a save.
         game.targeting_mode = False
         game.selected_target = None
@@ -2803,6 +2958,55 @@ class Game:
         # play; reveal silently so loading never rewrites the log.
         reveal_adjacent_traps(game.traps, game.player.position, game.visible)
         return game
+
+    @staticmethod
+    def _chest_from_save(raw: object, game: Game) -> dict | None:
+        """Validate the additive boss-chest save field.
+
+        ``None`` (or a missing field, handled by the caller) means
+        no chest on this floor. Anything malformed — bad position,
+        unknown gear/consumable keys, negative arrows — is a
+        SaveError, matching the rest of the loader's strictness.
+        """
+        if raw is None:
+            return None
+        if not isinstance(raw, dict):
+            raise SaveError("Save field 'boss_chest' must be an object or null.")
+        position = raw.get("position")
+        if not (
+            isinstance(position, list)
+            and len(position) == 2
+            and all(
+                isinstance(v, int) and not isinstance(v, bool) for v in position
+            )
+        ):
+            raise SaveError("Save field 'boss_chest.position' must be an [x, y] pair.")
+        tile = (position[0], position[1])
+        require_in_bounds(game.grid, tile, "boss_chest.position")
+        if game.grid[tile[1]][tile[0]] != FLOOR:
+            raise SaveError("Save field 'boss_chest.position' is not on a floor tile.")
+        templates = load_item_templates()
+        gear_key = raw.get("gear_key")
+        if gear_key not in templates:
+            raise SaveError(f"Save field 'boss_chest.gear_key' is unknown: {gear_key!r}.")
+        consumables = raw.get("consumables")
+        if not isinstance(consumables, list) or not all(
+            key in templates for key in consumables
+        ):
+            raise SaveError("Save field 'boss_chest.consumables' must be known item keys.")
+        arrows = raw.get("arrows", 0)
+        if not isinstance(arrows, int) or isinstance(arrows, bool) or arrows < 0:
+            raise SaveError("Save field 'boss_chest.arrows' must be a non-negative integer.")
+        opened = raw.get("opened", False)
+        if not isinstance(opened, bool):
+            raise SaveError("Save field 'boss_chest.opened' must be true or false.")
+        return {
+            "position": tile,
+            "gear_key": gear_key,
+            "consumables": list(consumables),
+            "arrows": arrows,
+            "opened": opened,
+        }
 
     def save_to_file(self, path: Path | None = None) -> Path:
         """Write the save atomically (temp file, then replace)."""
@@ -2915,6 +3119,7 @@ class Game:
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
+        self.boss_chest = None
         self._counted_kills = set()
         self.inspected = None
         self.visual_effects.reset()
@@ -3022,6 +3227,7 @@ class Game:
         self.explored = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
+        self.boss_chest = None
         self._counted_kills = set()
         self.inspected = None
         # A new floor never ghosts/flashes the previous one.
@@ -3361,24 +3567,36 @@ class Game:
             return
         self._boss_reward_claimed = True
         boss.aiming = False
-        self.inventory["greater_health_potion"] = (
-            self.inventory.get("greater_health_potion", 0) + 1
-        )
-        self.inventory["arrows"] = self.inventory.get("arrows", 0) + 6
-        self.inventory["regeneration_potion"] = (
-            self.inventory.get("regeneration_potion", 0) + 1
-        )
-        self.inventory["stun_bomb"] = self.inventory.get("stun_bomb", 0) + 1
-        self.inventory["frost_bomb"] = self.inventory.get("frost_bomb", 0) + 1
-        self.inventory["smoke_bomb"] = self.inventory.get("smoke_bomb", 0) + 1
+        # The boss reward is now a chest on the boss's tile
+        # (core/leveling.py): guaranteed gear scaled to depth plus
+        # consumables, opened by stepping onto it. The old bomb
+        # bundle drops as loose floor items on the same tile, so
+        # the total reward is unchanged — it is claimed in the
+        # open, not granted silently. Contents are rolled once,
+        # here, and saved with the chest.
+        loot = choose_chest_loot(self._level_seed(), self.level)
+        self.boss_chest = {
+            "position": boss.position,
+            "gear_key": loot["gear_key"],
+            "consumables": list(loot["consumables"]),
+            "arrows": loot["arrows"],
+            "opened": False,
+        }
+        templates = load_item_templates()
+        for drop_key in BOSS_DROP_ITEMS:
+            template = templates.get(drop_key)
+            if template is not None:
+                self.items.append(
+                    item_from_template(drop_key, template, boss.position)
+                )
         if self.lore:
             taunt = boss_taunt(boss.key, "defeat", self.lang)
             if taunt:
                 self.log.append(taunt)
         self.log.append(
             f"{boss.name} falls! The stair ward breaks. "
-            "You claim a Greater Health Potion, a Regeneration Potion, "
-            "a Stun Bomb, a Frost Bomb, a Smoke Bomb, and 6 arrows."
+            f"{boss.name} dropped a chest! "
+            "Step onto it to claim its loot."
         )
         self._play("pickup")
 
@@ -4676,6 +4894,124 @@ class Game:
             else:
                 remaining.append(item)
         self.items = remaining
+        # Stepping onto the boss chest opens it (same pass as
+        # pickups, so move/dash/door entries all reach it).
+        self._open_boss_chest()
+
+    def hero_rank(self) -> str:
+        """Hunter rank letter for the hero's current level."""
+        return rank_for_level(self.hero_level)
+
+    def _award_xp(self, enemy: Fighter) -> None:
+        """Grant XP for one counted kill (core/leveling.py).
+
+        Pure function of the victim — tier from the data file,
+        elite/boss flags — so no RNG is consumed and a seed's
+        outcomes never shift. The tutorial's dummies teach, they
+        do not feed the real run's progression.
+        """
+        if self.tutorial_active:
+            return
+        tier = load_enemy_templates().get(enemy.key, {}).get("tier")
+        self.hero_xp += xp_for_kill(
+            tier, is_elite=enemy.is_elite, is_boss=enemy.is_boss
+        )
+        self._apply_level_ups()
+
+    def _apply_level_ups(self) -> None:
+        """Apply every pending level-up, logging each one.
+
+        Growth lands on the hero fighter itself (+max HP and a
+        heal of the same amount every level, +attack every 3rd,
+        +defense every 4th), so it persists through the fighter
+        save fields with no extra bookkeeping. A rank change gets
+        its own log line — the promotion is the moment.
+        """
+        while self.hero_xp >= xp_to_next(self.hero_level):
+            self.hero_xp -= xp_to_next(self.hero_level)
+            old_rank = self.hero_rank()
+            self.hero_level += 1
+            hp_gain, attack_gain, defense_gain = growth_for_level(
+                self.hero_level
+            )
+            self.player.max_hp += hp_gain
+            self.player.hp += hp_gain
+            self.player.attack += attack_gain
+            self.player.defense += defense_gain
+            gains = [f"+{hp_gain} max HP"]
+            if attack_gain:
+                gains.append("+1 attack")
+            if defense_gain:
+                gains.append("+1 defense")
+            self.log.append(
+                f"Level up! You are now hero level {self.hero_level} "
+                f"({', '.join(gains)})."
+            )
+            if self.hero_rank() != old_rank:
+                self.log.append(
+                    f"Rank up: {self.hero_rank()}! "
+                    f"The dungeon acknowledges a rank {self.hero_rank()} hunter."
+                )
+            self.visual_effects.queue_burst("pickup", self.player.position)
+            self._play("pickup")
+
+    def _open_boss_chest(self) -> None:
+        """Open the boss chest when the hero stands on it.
+
+        Grants the chest's guaranteed gear piece (equipped when it
+        beats the current piece, following the normal equip rules;
+        otherwise it drops as a floor item on the chest tile) plus
+        its consumables and arrows, exactly once.
+        """
+        chest = self.boss_chest
+        if (
+            chest is None
+            or chest.get("opened")
+            or self.player.position != chest["position"]
+        ):
+            return
+        chest["opened"] = True
+        templates = load_item_templates()
+        claimed = []
+        gear_key = chest["gear_key"]
+        gear_template = templates.get(gear_key)
+        if gear_template is not None:
+            gear = item_from_template(gear_key, gear_template, chest["position"])
+            equip = (
+                equip_armor if gear.kind == "armor" else equip_weapon
+            )
+            equipped, message, replaced_key = equip(self.player, gear)
+            self.log.append(message)
+            if equipped:
+                self._play("equip")
+                if replaced_key:
+                    replaced = templates.get(replaced_key)
+                    if replaced is not None:
+                        self.items.append(
+                            item_from_template(
+                                replaced_key, replaced, chest["position"]
+                            )
+                        )
+                claimed.append(gear.name)
+            else:
+                # Not an upgrade: the piece stays on the floor here.
+                self.items.append(gear)
+                claimed.append(f"{gear.name} (left on the floor)")
+        for key in chest["consumables"]:
+            template = templates.get(key)
+            if template is None:
+                continue
+            self.inventory[key] = self.inventory.get(key, 0) + 1
+            claimed.append(template["name"])
+        arrows = chest.get("arrows", 0)
+        if arrows:
+            self.inventory["arrows"] = self.inventory.get("arrows", 0) + arrows
+            claimed.append(f"{arrows} arrows")
+        self.log.append(
+            "You open the boss chest: " + ", ".join(claimed) + "."
+        )
+        self.visual_effects.queue_burst("pickup", self.player.position)
+        self._play("pickup")
 
     def _record_kills(self) -> None:
         """Count each defeated enemy exactly once, however it died.
@@ -4693,6 +5029,7 @@ class Game:
             if not enemy.is_alive and id(enemy) not in self._counted_kills:
                 self._counted_kills.add(id(enemy))
                 self.enemies_defeated += 1
+                self._award_xp(enemy)
                 if (
                     enemy.affix_blast_damage > 0
                     and enemy.affix_fuse == 0
@@ -4734,7 +5071,8 @@ class Game:
             f"Run summary: {self.difficulty_label} "
             f"{self.hero_class_label}, depth {self.level}, "
             f"{self.turn_count} turns, {self.enemies_defeated} {enemy_word} "
-            f"defeated, seed {self.seed}."
+            f"defeated, seed {self.seed}. "
+            f"Hero level {self.hero_level} (Rank {self.hero_rank()})."
         )
         if self._new_record_note:
             summary += f" {self._new_record_note}"
@@ -5197,6 +5535,15 @@ class Game:
                 for shrine in self.shrines
                 if shrine.effect == "ward"
                 and shrine.position in self.explored
+            ),
+            # An unopened boss chest marks once its tile is
+            # explored; an opened chest is claimed and unmarked.
+            "chest": (
+                self.boss_chest["position"]
+                if self.boss_chest is not None
+                and not self.boss_chest["opened"]
+                and self.boss_chest["position"] in self.explored
+                else None
             ),
         }
 
@@ -6359,6 +6706,20 @@ def draw(
                     palette=palette,
                 ),
             ))
+    if (
+        game.boss_chest is not None
+        and not game.boss_chest["opened"]
+        and game.boss_chest["position"] in game.explored
+    ):
+        chest_position = game.boss_chest["position"]
+        entities.append((
+            chest_position[1], chest_position[0], 1,
+            lambda chest_position=chest_position: draw_chest(
+                board, chest_position, font, tile=TILE_SIZE, mode=mode,
+                dimmed=chest_position not in game.visible,
+                palette=palette,
+            ),
+        ))
     # Fighters depth-sort by where they are drawn (glide position),
     # so crossing a row boundary mid-glide never pops the painter
     # order a frame before the sprite arrives.
@@ -6766,6 +7127,36 @@ def draw(
             bar_rect[1] + bar_rect[3] + 3,
         ),
     )
+    # XP bar + hero level/rank text under the HP bar, in the same
+    # minimap column: level, rank letter, and exact XP numbers are
+    # text, the violet fill is a redundant progress cue. Compact
+    # label in large-text mode, whose minimap column is taller.
+    xp_label_text = (
+        f"Lv{game.hero_level} ({game.hero_rank()}) "
+        f"{game.hero_xp}/{xp_to_next(game.hero_level)}"
+        if game.large_text
+        else f"Lv {game.hero_level} ({game.hero_rank()}) "
+        f"XP {game.hero_xp}/{xp_to_next(game.hero_level)}"
+    )
+    xp_label = font.render(xp_label_text, True, hud_color)
+    xp_label_y = bar_rect[1] + bar_rect[3] + 3 + hp_label.get_height() + 1
+    screen.blit(
+        xp_label,
+        (
+            bar_rect[0] + (bar_rect[2] - xp_label.get_width()) // 2,
+            xp_label_y,
+        ),
+    )
+    xp_bar_rect = (
+        bar_rect[0], xp_label_y + xp_label.get_height() + 1,
+        bar_rect[2], 7,
+    )
+    if xp_bar_rect[1] + xp_bar_rect[3] <= hud_top + HUD_HEIGHT:
+        draw_xp_bar(
+            screen, xp_bar_rect,
+            xp_fraction(game.hero_xp, game.hero_level),
+            mode=mode, palette=palette,
+        )
     if game.player.is_alive:
         # Re-arm the end-screen entrance for the next death.
         game._end_screen_started_ms = None
@@ -6961,27 +7352,22 @@ def _draw_difficulty_menu(
     """Run-start title screen: difficulty, records, seed entry.
 
     Text and input stay here; layout/animation math is in
-    ``core/menu.py`` and drawing in ``menu_render.py``. There is
-    no cursor—4/5/6 pick the class, 1/2/3 start directly—so the
-    marked row is the selected hero class (also named
-    ``[selected]`` in its text), or the seed-entry row while
-    typing a seed. The recommended difficulty is named in text.
+    ``core/menu.py`` and drawing in ``menu_render.py``. The menu
+    is a three-step flow (hero, difficulty, Enter) navigable with
+    the arrow keys: the marked row is the one the cursor rests on
+    (also named ``[selected]`` in its text), or the seed-entry
+    row while typing a seed. 4/5/6 and 1/2/3 remain as shortcuts.
+    The panel is laid out over the full window height, since the
+    menu is modal and the HUD underneath it is not in play.
     """
-    lines = game.difficulty_menu_lines()
-    class_start = 2 + (1 if game.seed_message else 0)
-    difficulty_start = class_start + len(HERO_CLASS_ORDER)
-    option_rows = tuple(
-        range(class_start, difficulty_start + len(DIFFICULTY_ORDER))
-    )
-    selected_row = (
-        len(lines) - 1
-        if game.entering_seed
-        else class_start + HERO_CLASS_ORDER.index(game.hero_class)
-    )
+    lines, option_rows, header_rows, selected_row = game._menu_build()
     draw_menu_title_screen(
         screen,
         lines,
-        board_size=(GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
+        board_size=(
+            GRID_WIDTH * TILE_SIZE,
+            GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT,
+        ),
         font=font,
         text_color=(
             (255, 255, 255)
@@ -6995,6 +7381,7 @@ def _draw_difficulty_menu(
         reduced_motion=game.reduced_motion,
         option_rows=option_rows,
         selected_row=selected_row,
+        header_rows=header_rows,
     )
 
 
@@ -7012,9 +7399,12 @@ def handle_key(
     waits — except inspect, whose key cycles visible enemies
     instead of closing. Overlays are free actions and never spend
     a turn or waste a stunned/frozen recovery. While the
-    difficulty menu is open, 4/5/6 pick the hero class, 1/2/3
-    choose difficulty, Enter/Esc start on
-    Normal, S opens seed entry (digits, Backspace, Enter to
+    difficulty menu is open, Up/Down move the highlight between
+    the hero classes and difficulties (landing on a row selects
+    it), Left/Right cycle within the current section, 4/5/6 pick
+    the hero class, 1/2/3 start on a difficulty at once, and
+    Enter/Esc start on the highlighted difficulty (Normal until
+    the highlight moves), S opens seed entry (digits, Backspace, Enter to
     confirm, Esc to cancel), D sets the daily seed, C toggles
     the palette, T toggles
     large text, M toggles sound, F2 toggles torch lighting, F3
@@ -7137,7 +7527,15 @@ def handle_key(
             pygame.K_ESCAPE,
         }
         menu_action = action_for_key(game.keybindings, key)
-        if key == pygame.K_F1 or (
+        if key in (pygame.K_UP, pygame.K_KP8):
+            game.menu_move_cursor(-1)
+        elif key in (pygame.K_DOWN, pygame.K_KP2):
+            game.menu_move_cursor(1)
+        elif key in (pygame.K_LEFT, pygame.K_KP4):
+            game.menu_adjust(-1)
+        elif key in (pygame.K_RIGHT, pygame.K_KP6):
+            game.menu_adjust(1)
+        elif key == pygame.K_F1 or (
             menu_action == "help" and key not in fixed_menu_keys
         ):
             game.toggle_overlay("help")
@@ -7209,7 +7607,7 @@ def handle_key(
         ):
             game.toggle_overlay("lore")
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
-            game.choose_difficulty(DEFAULT_DIFFICULTY)
+            game.choose_difficulty(game.menu_difficulty)
         return game
     action = action_for_key(game.keybindings, key)
     if game.dash_mode:

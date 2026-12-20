@@ -328,13 +328,17 @@ def draw_difficulty_menu(
     reduced_motion: bool,
     option_rows: tuple[int, ...],
     selected_row: int | None,
+    header_rows: tuple[int, ...] = (),
 ) -> None:
     """Draw the title + menu lines; text/input stay in ``main``.
 
-    ``option_rows`` are the difficulty line indices (drawn as row
-    panels); ``selected_row`` is the recommended difficulty, or
-    the seed-entry row while typing—marked with a gutter triangle,
-    a filled/bordered panel, and bold text, never color alone.
+    ``option_rows`` are the selectable line indices (drawn as row
+    panels); ``selected_row`` is the row the menu cursor rests on,
+    or the seed-entry row while typing—marked with a gutter
+    triangle, a filled/bordered panel, and bold text, never color
+    alone. ``header_rows`` are section headings (STEP 1/2/3, HOW
+    TO PLAY, MORE OPTIONS), drawn bold in the heading color so
+    the menu's structure reads at a glance.
     """
     sprites_mode = mode == RENDERER_SPRITES
     if large_text:
@@ -349,7 +353,11 @@ def draw_difficulty_menu(
     visual: list[tuple[int, str]] = []
     spans: dict[int, int] = {}
     for index, line in enumerate(lines):
-        row_font = bold_font if index == 0 or index == selected_row else font
+        row_font = (
+            bold_font
+            if index in header_rows or index == selected_row
+            else font
+        )
         rows = wrap_line(line, max_width, lambda s, f=row_font: f.size(s)[0])
         spans[index] = len(rows)
         visual.extend((index, row) for row in rows)
@@ -451,7 +459,7 @@ def draw_difficulty_menu(
         )
 
     for visual_index, (index, text) in enumerate(visual):
-        heading = index == 0
+        heading = index in header_rows
         selected = index == selected_row
         row_font = bold_font if heading or selected else font
         color = color_target if heading or selected else body_color

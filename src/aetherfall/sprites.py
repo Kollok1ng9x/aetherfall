@@ -2363,6 +2363,98 @@ def draw_vault_trim(
         )
 
 
+def draw_chest(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """A boss chest: a banded, clasped strongbox (``%`` in shapes).
+
+    Distinct silhouette in both renderers — a wide box with a domed
+    lid band, two iron straps, and a bright clasp — so it never
+    reads as an item, shrine, or door. Color follows the palette's
+    ``chest`` semantic; the straps/clasp/glyph carry the identity
+    without color. Only explored chests are ever passed here.
+    """
+    draw_shadow(screen, position, tile=tile, mode=mode, scale=0.9)
+    left = position[0] * tile + offset[0]
+    top = position[1] * tile + offset[1]
+    center = (
+        _center(position, tile)[0] + offset[0],
+        _center(position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "chest")
+    color = dim(base, 2) if dimmed else base
+    dark = dim(color, 2)
+    if mode == RENDERER_SPRITES:
+        # Domed lid, body, straps, clasp.
+        pygame.draw.rect(screen, dark, (left + 3, top + 7, tile - 6, 5))
+        pygame.draw.rect(screen, color, (left + 3, top + 7, tile - 6, 5), 1)
+        pygame.draw.rect(screen, color, (left + 2, top + 11, tile - 4, tile - 14))
+        pygame.draw.rect(
+            screen, COLOR_OUTLINE, (left + 2, top + 11, tile - 4, tile - 14), 1
+        )
+        for strap_x in (left + 6, left + tile - 8):
+            pygame.draw.rect(screen, dark, (strap_x, top + 7, 2, tile - 10))
+        pygame.draw.rect(screen, (250, 240, 200), (center[0] - 2, top + 10, 4, 5))
+        pygame.draw.rect(
+            screen, COLOR_OUTLINE, (center[0] - 2, top + 10, 4, 5), 1
+        )
+        return
+    rect = (left + 3, top + 6, tile - 6, tile - 10)
+    pygame.draw.rect(screen, color, rect)
+    pygame.draw.line(
+        screen, COLOR_OUTLINE, (left + 3, top + 11), (left + tile - 3, top + 11), 2
+    )
+    glyph = font.render("%", True, COLOR_OUTLINE)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2, center[1] - glyph.get_height() // 2),
+    )
+
+
+def draw_xp_bar(
+    screen: pygame.Surface,
+    rect: tuple[int, int, int, int],
+    fraction: float,
+    *,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Hero XP bar under the HP bar (both renderers).
+
+    Violet ``xp`` semantic fill with quarter ticks, mirroring
+    ``draw_hp_bar`` so progress reads by position as well as by the
+    ``Lv / Rank / XP`` text beside it — never by color alone.
+    """
+    left, top, width, height = rect
+    fraction = max(0.0, min(1.0, fraction))
+    fill = semantic_color(palette, "xp")
+    pygame.draw.rect(screen, (10, 10, 16), rect)
+    filled = round((width - 2) * fraction)
+    if filled > 0:
+        pygame.draw.rect(
+            screen, fill, (left + 1, top + 1, filled, height - 2)
+        )
+        if mode == RENDERER_SPRITES and height > 5:
+            pygame.draw.rect(
+                screen, shade(fill, 1.45),
+                (left + 1, top + 1, filled, max(1, (height - 2) // 2)),
+            )
+    for quarter in (1, 2, 3):
+        tick_x = left + 1 + round((width - 2) * quarter / 4)
+        pygame.draw.line(
+            screen, (10, 10, 16), (tick_x, top + 1), (tick_x, top + height - 2)
+        )
+    pygame.draw.rect(screen, shade(fill, 0.7), rect, 1)
+
+
 def draw_shrine(
     screen: pygame.Surface,
     shrine: Shrine,
@@ -4248,6 +4340,20 @@ def draw_minimap(
                 marker_points("ward_shrine", center, 5),
                 2,
             )
+    chest = markers.get("chest")
+    if chest is not None:
+        center = marker_center(chest)
+        # Filled square with a lid line and clasp dot: a boss chest,
+        # filled where the door marker is a hollow outline.
+        chest_marker = semantic_color(palette, "minimap_chest")
+        pygame.draw.polygon(
+            screen, chest_marker, marker_points("chest", center, 3)
+        )
+        pygame.draw.line(
+            screen, COLOR_OUTLINE,
+            (center[0] - 3, center[1] - 1), (center[0] + 3, center[1] - 1), 1,
+        )
+        pygame.draw.circle(screen, COLOR_OUTLINE, center, 1)
     stairs = markers.get("stairs")
     if stairs is not None:
         center = marker_center(stairs)
