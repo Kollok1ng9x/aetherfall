@@ -101,6 +101,7 @@ from aetherfall.core.death_dissolve import (
     cell_visible,
 )
 from aetherfall.core.doors import LockedDoor
+from aetherfall.core.elites import affix_marker_shapes
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR
 from aetherfall.core.minimap import COLOR_BORDER as _MINIMAP_BORDER
@@ -2644,6 +2645,42 @@ def draw_elite_marker(
     pygame.draw.polygon(screen, COLOR_OUTLINE, star, 1)
 
 
+def draw_affix_marker(
+    screen: pygame.Surface,
+    fighter: Fighter,
+    center,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """Elite affix badge on the ring's right side, both modes.
+
+    One silhouette per affix (droplet / spikes / chevrons / shield /
+    burst, geometry in ``core.elites.affix_marker_shapes``) in the
+    elite palette color with a dark outline, so the affix reads by
+    shape in grayscale and the colorblind palette; the name prefix
+    and inspect line carry it in text. Drawn last among the fighter
+    markers so status rings never cover it.
+    """
+    if not fighter.elite_affix:
+        return
+    x, y = center
+    badge_center = (x + 10, y + 3)
+    color = semantic_color(palette, "elite")
+    # Dark backing disc: the badge reads over sprite, ring, and
+    # bright floor alike.
+    pygame.draw.circle(screen, COLOR_OUTLINE, badge_center, 7)
+    for kind, points in affix_marker_shapes(
+        fighter.affix_marker, badge_center[0], badge_center[1], 5
+    ):
+        if kind == "polygon":
+            pygame.draw.polygon(screen, color, points)
+        elif kind == "lines":
+            pygame.draw.lines(screen, color, False, points, 2)
+        elif kind == "circle":
+            pygame.draw.circle(
+                screen, color, (points[0], points[1]), points[2]
+            )
+
+
 def draw_fighter(
     screen: pygame.Surface,
     fighter: Fighter,
@@ -2739,11 +2776,15 @@ def _draw_fighter_body(
             drawn = False
     if not drawn:
         pygame.draw.circle(screen, color, center, tile // 2 - 2)
-        # Species initial, not the "Elite" prefix: the star marker and
-        # the name carry elite-ness, the letter keeps species readable.
+        # Species initial, not the affix/"Elite" prefixes: the star
+        # and badge markers and the name carry those, the letter
+        # keeps species readable.
         base_name = fighter.name
         if fighter.is_elite and " " in base_name:
-            base_name = base_name.split(" ", 1)[1]
+            words = base_name.split(" ")
+            drop = 2 if fighter.elite_affix else 1
+            if len(words) > drop:
+                base_name = " ".join(words[drop:])
         glyph_text = "H" if is_hero else (base_name[:1].upper() or "?")
         glyph = font.render(glyph_text, True, COLOR_OUTLINE)
         screen.blit(
@@ -2774,6 +2815,8 @@ def _draw_fighter_body(
     if fighter.is_elite:
         draw_elite_marker(screen, center, palette)
     draw_status_markers(screen, fighter, center, palette)
+    if fighter.is_elite:
+        draw_affix_marker(screen, fighter, center, palette)
 
 
 # -- minimap ---------------------------------------------------------------

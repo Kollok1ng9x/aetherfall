@@ -161,3 +161,40 @@ def draw_telegraphs(
         # Marker plate/pips stay at full palette strength;
         # only line/brackets/hatch breathe with the pulse.
         _draw_marker(board, enemy, tile, font, aim, turns_until_shot)
+
+
+def draw_explosion_telegraphs(
+    board: pygame.Surface,
+    primed: list[tuple[tuple[int, int], int, int]],
+    visible: set[tuple[int, int]],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    palette: str = PALETTE_DEFAULT,
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+) -> None:
+    """Draw primed explosive-affix corpses and their blast tiles.
+
+    ``primed`` holds ``(corpse tile, blast radius, fuse turns)`` for
+    visible corpses. Every blast tile the hero can see is hatched
+    (the danger zone, by pattern), the corpse tile gets corner
+    brackets, and a ``!`` plate with one countdown pip per fuse turn
+    sits above it — the same shape language as the aim telegraph,
+    identical in both renderers and palettes. Presentation only.
+    """
+    if not primed:
+        return
+    strength = pulse_strength(now_ms, reduced_motion=reduced_motion)
+    aim = semantic_color(palette, "aim")
+    color = _scaled(aim, 0.7 + 0.45 * strength)
+    for position, radius, fuse in primed:
+        for dy in range(-radius, radius + 1):
+            for dx in range(-radius, radius + 1):
+                blast_tile = (position[0] + dx, position[1] + dy)
+                if blast_tile in visible:
+                    _draw_hero_danger_zone(
+                        board, blast_tile, tile, color, strength
+                    )
+        _draw_brackets(board, position, tile, color)
+        _draw_marker(board, position, tile, font, aim, fuse)

@@ -40,6 +40,8 @@ ACTIONS = (
     "heal",
     "regen",
     "blink",
+    "dash",
+    "whirlwind",
     "palette",
     "large_text",
     "mute",
@@ -76,6 +78,12 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "heal": (pygame.K_q, pygame.K_h),
     "regen": (pygame.K_e,),
     "blink": (pygame.K_b,),
+    # Hero abilities: O is the last unclaimed letter and ; sits
+    # beside it on the home row. (Digits stay free for remaps and
+    # the menu's fixed difficulty/class keys; every other letter
+    # already means something.) Both are remappable like the rest.
+    "dash": (pygame.K_o,),
+    "whirlwind": (pygame.K_SEMICOLON,),
     "palette": (pygame.K_c,),
     "large_text": (pygame.K_t,),
     "mute": (pygame.K_m,),

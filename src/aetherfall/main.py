@@ -18,6 +18,15 @@ from aetherfall.ambient_render import (
     draw_color_grade,
 )
 from aetherfall.boss_bar_render import draw_boss_bar
+from aetherfall.core.abilities import (
+    ABILITY_ORDER,
+    ability_settings,
+    adjacent_tiles,
+    cooldown_remaining,
+    dash_tiles,
+    ready_turn_for_use,
+    validate_ready_turns,
+)
 from aetherfall.core.accessibility import (
     ANIMATION_SPEEDS,
     DEFAULT_ANIMATION_SPEED,
@@ -61,9 +70,13 @@ from aetherfall.core.effects import (
     normalize_effects_intensity,
 )
 from aetherfall.core.elites import (
+    AffixSettings,
     EliteSettings,
+    affixes_from_template,
     apply_elite,
+    blast_tiles,
     elite_settings_from_template,
+    roll_affix,
     should_spawn_elite,
 )
 from aetherfall.core.fov import compute_fov
@@ -93,7 +106,13 @@ from aetherfall.core.lore import (
 )
 from aetherfall.core.low_health import intensity as low_hp_intensity
 from aetherfall.core.low_health import is_low_health
-from aetherfall.core.map_gen import FLOOR, WALL, generate_dungeon, is_walkable
+from aetherfall.core.map_gen import (
+    FLOOR,
+    WALL,
+    Room,
+    generate_dungeon,
+    is_walkable,
+)
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTE_HIGH_CONTRAST,
@@ -111,6 +130,7 @@ from aetherfall.core.palette import (
     load_muted_preference,
     load_palette_preference,
     load_reduced_motion_preference,
+    load_tutorial_seen_preference,
     next_palette,
     normalize_palette,
     palette_label,
@@ -125,6 +145,7 @@ from aetherfall.core.palette import (
     save_muted_preference,
     save_palette_preference,
     save_reduced_motion_preference,
+    save_tutorial_seen_preference,
     semantic_color,
     shrine_color,
 )
@@ -204,6 +225,26 @@ from aetherfall.core.traps import (
     reveal_adjacent_traps,
     trap_at,
 )
+from aetherfall.core.tutorial import (
+    ALL_TUTORIAL_STEPS,
+    BOW_DUMMY,
+    BOW_DUMMY_HP,
+    MELEE_DUMMY,
+    MELEE_DUMMY_HP,
+    POTION_LESSON_WOUND,
+    TUTORIAL_DONE,
+    TUTORIAL_STEPS,
+    advance_step,
+    normalize_tutorial_step,
+    step_number,
+)
+from aetherfall.core.tutorial import HERO_START as TUTORIAL_HERO_START
+from aetherfall.core.tutorial import POTION_TILE as TUTORIAL_POTION_TILE
+from aetherfall.core.tutorial import ROOM_HEIGHT as TUTORIAL_ROOM_HEIGHT
+from aetherfall.core.tutorial import ROOM_WIDTH as TUTORIAL_ROOM_WIDTH
+from aetherfall.core.tutorial import ROOM_X as TUTORIAL_ROOM_X
+from aetherfall.core.tutorial import ROOM_Y as TUTORIAL_ROOM_Y
+from aetherfall.core.tutorial import STAIRS as TUTORIAL_STAIRS
 from aetherfall.core.visuals import (
     VisualEffects,
     ao_edges,
@@ -256,7 +297,7 @@ from aetherfall.sprites import (
     minimap_rect,
     resolve_renderer,
 )
-from aetherfall.telegraph import draw_telegraphs
+from aetherfall.telegraph import draw_explosion_telegraphs, draw_telegraphs
 
 GRID_WIDTH = 44
 GRID_HEIGHT = 28
@@ -609,6 +650,14 @@ def load_elite_settings() -> EliteSettings:
     return elite_settings_from_template(templates.get("elite"))
 
 
+def load_affix_settings() -> tuple[AffixSettings, ...]:
+    """Elite affixes from data/elites.json (built-ins if absent)."""
+    templates = _load_data("elites.json")
+    if templates is None:
+        return affixes_from_template(None)
+    return affixes_from_template(templates.get("affixes"))
+
+
 def status_template(key: str | None) -> StatusEffect | None:
     """Resolve a status key from the data file to a fresh template."""
     if not key:
@@ -654,6 +703,7 @@ class Game:
         show_intro: bool = False,
         animation_speed: int = DEFAULT_ANIMATION_SPEED,
         log_export_path: Path | None = None,
+        tutorial: bool = False,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -765,9 +815,18 @@ class Game:
         # hits. Transient, never saved, input never waits on it.
         self.hit_stop = HitStopClock()
         self._new_record_note = ""
+        # Guided tutorial (core/tutorial.py): a scripted safe floor
+        # teaching move/attack/bow/potion/descend, auto-started on
+        # first launch only and reachable again from the menu (0).
+        # Saved additively so a mid-lesson save resumes the lesson;
+        # finishing or skipping (Esc) starts a fresh real floor 1.
+        self.tutorial_active = bool(tutorial)
+        self.tutorial_step = TUTORIAL_STEPS[0]
         # Run-start menu state; transient UI, never saved. Direct
         # construction (tests, tools) skips it and plays immediately.
-        self.choosing_difficulty = choosing_difficulty
+        self.choosing_difficulty = (
+            choosing_difficulty and not self.tutorial_active
+        )
         self.entering_seed = False
         self.seed_entry = ""
         # Free-action overlay ("inventory" / "help" / "inspect" /
@@ -785,7 +844,11 @@ class Game:
         self.turn_count = 0
         self.enemies_defeated = 0
         self._counted_kills: set[int] = set()
-        self.log: list[str] = self._opening_log()
+        self.log: list[str] = (
+            self._tutorial_opening_log()
+            if self.tutorial_active
+            else self._opening_log()
+        )
         self.grid: list[list[int]] = []
         self.rooms = []
         self.enemies: list[Fighter] = []
@@ -816,6 +879,14 @@ class Game:
         # (see core/smoke.py for the counting contract). Run state,
         # saved additively; a fresh run starts clear.
         self.smoke_turns = 0
+        # Hero abilities (core/abilities.py): ready-turn per ability
+        # key, saved additively; a missing entry is ready. Dash
+        # aiming and the dash's telegraph i-frames are transient:
+        # aiming never survives a save/load, and i-frames last only
+        # for the enemy phase right after the dash.
+        self.ability_ready_turn: dict[str, int] = {}
+        self.dash_mode = False
+        self._dash_i_frames = False
         self._boss_reward_claimed = False
         # Set when a poison tick shatters the hero's frozen status at
         # the start of an attempted action: statuses already ticked
@@ -823,6 +894,202 @@ class Game:
         self._pre_ticked_turn = False
         self.sounds: SoundBank | None = None
         self._generate_level()
+        if self.tutorial_active:
+            # Starting the lesson counts as seen: quitting mid-way
+            # must not force it again next launch (menu U reopens).
+            self._mark_tutorial_seen()
+
+    # -- guided tutorial ------------------------------------------------
+
+    def _mark_tutorial_seen(self) -> None:
+        if self.palette_path is not None:
+            save_tutorial_seen_preference(True, self.palette_path)
+
+    def tutorial_prompt(self) -> str:
+        """Current lesson instruction, naming the active bindings."""
+        prompts = {
+            "move": (
+                f"Move with {move_keys_text(self.keybindings)} "
+                "— one tile per turn."
+            ),
+            "attack": (
+                "Walk into the training dummy to bump-attack it."
+            ),
+            "bow": (
+                f"Press {self._key_text('shoot')} to shoot the far "
+                f"dummy ({self._key_text('target')} targets first)."
+            ),
+            "potion": (
+                "You are hurt — press "
+                f"{self._key_text('heal', limit=1)} to drink a "
+                "health potion."
+            ),
+            "descend": (
+                "Stand on the stairs (>) and press "
+                f"{self._key_text('descend', limit=1)} to descend."
+            ),
+        }
+        return prompts.get(self.tutorial_step, "")
+
+    def _tutorial_opening_log(self) -> list[str]:
+        return [
+            (
+                "Welcome to Aetherfall — a safe training room. "
+                "Five short lessons, then the real dungeon. "
+                f"Esc skips. {self.seed_label}."
+            ),
+            f"Lesson 1/{len(TUTORIAL_STEPS)}: {self.tutorial_prompt()}",
+        ]
+
+    def start_tutorial(self) -> bool:
+        """Start the guided tutorial from the run-start menu (0).
+
+        Uses the difficulty/class currently selected on the menu;
+        finishing or skipping then starts that run for real.
+        """
+        if not self.choosing_difficulty:
+            return False
+        self.tutorial_active = True
+        self.tutorial_step = TUTORIAL_STEPS[0]
+        self.choosing_difficulty = False
+        self.entering_seed = False
+        self.seed_entry = ""
+        self.overlay = None
+        self.inspected = None
+        self._new_record_note = ""
+        self.level = 1
+        self.turn_count = 0
+        self.enemies_defeated = 0
+        self._counted_kills = set()
+        self.player = self._starting_hero()
+        self.inventory = self.class_settings.starting_inventory
+        self.smoke_turns = 0
+        self.log = self._tutorial_opening_log()
+        self._death_announced = False
+        self._low_hp_warned = False
+        self._generate_level()
+        self._mark_tutorial_seen()
+        return True
+
+    def skip_tutorial(self) -> bool:
+        """Leave the lesson early (Esc); starts the real run."""
+        if not self.tutorial_active:
+            return False
+        self._finish_tutorial(completed=False)
+        return True
+
+    def _finish_tutorial(self, *, completed: bool) -> None:
+        """End the lesson and start a fresh real floor 1.
+
+        Hero, pack, turns, and kills reset, so nothing spent or
+        earned in the training room leaks into the run; seed,
+        difficulty, class, and daily flag carry over unchanged.
+        """
+        self.tutorial_active = False
+        self.tutorial_step = TUTORIAL_DONE
+        self._mark_tutorial_seen()
+        self.choosing_difficulty = False
+        self.entering_seed = False
+        self.seed_entry = ""
+        self.overlay = None
+        self.inspected = None
+        self._new_record_note = ""
+        self.level = 1
+        self.turn_count = 0
+        self.enemies_defeated = 0
+        self._counted_kills = set()
+        self.player = self._starting_hero()
+        self.inventory = self.class_settings.starting_inventory
+        self.smoke_turns = 0
+        self.log = self._opening_log()
+        self._death_announced = False
+        self._low_hp_warned = False
+        self._generate_level()
+        self.log.append(
+            "Tutorial complete — good luck down there! "
+            "(Press 0 on the menu to replay it.)"
+            if completed
+            else "Tutorial skipped — good luck down there! "
+            "(Press 0 on the menu to replay it.)"
+        )
+        self._play("descend" if completed else "pickup")
+
+    def _tutorial_dummy(
+        self, position: tuple[int, int], hp: int, key: str
+    ) -> Fighter:
+        """A harmless training dummy wearing a real enemy sprite."""
+        template = load_enemy_templates().get(key, {})
+        return Fighter(
+            name="Training Dummy",
+            hp=hp,
+            max_hp=hp,
+            attack=1,
+            defense=0,
+            speed=1,
+            position=position,
+            color=tuple(template.get("color", (200, 180, 140))),
+            key=key,
+        )
+
+    def _ensure_tutorial_target(self) -> None:
+        """Guarantee the current lesson can always be completed.
+
+        Out-of-order play can remove a lesson's target (both
+        dummies shot early, the potion drunk at full HP, arrows
+        spent); entering a lesson restocks whatever it needs.
+        """
+        living = [enemy for enemy in self.enemies if enemy.is_alive]
+        if self.tutorial_step == "attack" and not living:
+            spot = (self.player.position[0] + 1, self.player.position[1])
+            if not is_walkable(self.grid, spot[0], spot[1]):
+                spot = (self.player.position[0] - 1, self.player.position[1])
+            self.enemies.append(
+                self._tutorial_dummy(spot, MELEE_DUMMY_HP, "cave_bat")
+            )
+        elif self.tutorial_step == "bow":
+            if self.arrow_count() <= 0:
+                self.inventory["arrows"] = self.inventory.get("arrows", 0) + 6
+            if not living:
+                spot = (
+                    min(self.player.position[0] + 4, TUTORIAL_STAIRS[0] - 1),
+                    self.player.position[1],
+                )
+                if spot == self.player.position:
+                    spot = (self.player.position[0] - 4, self.player.position[1])
+                self.enemies.append(
+                    self._tutorial_dummy(spot, BOW_DUMMY_HP, "goblin_skirmisher")
+                )
+            self._update_fov()
+        elif self.tutorial_step == "potion":
+            if self.potion_count() <= 0:
+                self.inventory["health_potion"] = (
+                    self.inventory.get("health_potion", 0) + 1
+                )
+            wound = min(
+                POTION_LESSON_WOUND,
+                max(0, self.player.max_hp - 1),
+            )
+            if self.player.hp > self.player.max_hp - wound:
+                self.player.hp = self.player.max_hp - wound
+                self.log.append(
+                    "A training trap nicks you — time to heal."
+                )
+
+    def _tutorial_advance(self, action: str) -> None:
+        """Record a performed verb; prompt for the next lesson."""
+        if not self.tutorial_active:
+            return
+        next_step = advance_step(self.tutorial_step, action)
+        if next_step == self.tutorial_step:
+            return
+        self.tutorial_step = next_step
+        if next_step == TUTORIAL_DONE:
+            return  # descend() owns the completion transition.
+        self._ensure_tutorial_target()
+        self.log.append(
+            f"Lesson {step_number(next_step)}/{len(TUTORIAL_STEPS)}: "
+            f"{self.tutorial_prompt()}"
+        )
 
     @property
     def difficulty_label(self) -> str:
@@ -1251,6 +1518,9 @@ class Game:
         inspect again while it is open cycles instead of closing
         (see ``cycle_inspect`` and ``handle_key``).
         """
+        # Opening an overlay abandons dash aiming (free either way),
+        # so the hero is never secretly still aiming on close.
+        self.dash_mode = False
         if self.overlay == name:
             self.overlay = None
         else:
@@ -1424,9 +1694,12 @@ class Game:
                 f"{template.get('name', key)} x{self.inventory[key]} — "
                 f"{self._item_description(template, status_templates)}"
             )
+        # Abilities ride on the class line (flavored names, keys,
+        # cooldown pips): the full-inventory overlay is already at
+        # the large-text panel height, so no new line can be added.
         lines.append(
             f"Class: {self.hero_class_label} — "
-            f"{self.class_settings.trait_text}."
+            f"{self.class_settings.trait_text}. {self.ability_text()}."
         )
         lines.append(
             f"Equipped: {self.armor_text()}; {self.weapon_text()} "
@@ -1473,7 +1746,9 @@ class Game:
             "Help — controls and rules (free to read)",
             (
                 f"Move {move_keys_text(self.keybindings)}: bump an enemy "
-                f"to attack. Wait: {self._key_text('wait')}."
+                f"to attack. Wait: {self._key_text('wait')}. "
+                f"{self._key_text('dash')} {self.ability_name('dash')} "
+                f"dashes 2 ({ability_settings('dash').cooldown} cd)."
             ),
             (
                 f"Target {self._key_text('target')}; shoot "
@@ -1486,7 +1761,10 @@ class Game:
                 f"Heal {self._key_text('heal')}; regeneration "
                 f"{self._key_text('regen')}; blink scroll "
                 f"{self._key_text('blink')}; descend "
-                f"{self._key_text('descend', limit=1)}."
+                f"{self._key_text('descend', limit=1)}. "
+                f"{self._key_text('whirlwind')} "
+                f"{self.ability_name('whirlwind')} hits adjacent foes "
+                f"({ability_settings('whirlwind').cooldown} cd)."
             ),
             (
                 f"Inventory {self._key_text('inventory')}; help "
@@ -1510,7 +1788,8 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily, C palette, T text, M sound, 4/5/6 class,"
+                "D daily, 0 tutorial, C palette, T text, M sound, "
+                "4/5/6 class,"
             ),
             (
                 "I inv, L inspect, F1 help, F2 lighting, "
@@ -1554,8 +1833,8 @@ class Game:
             "against the next stun or freeze, so neither can lock you out.",
             (
                 "Ranged enemies aim for a turn first — break sight, "
-                f"close in, shoot, or smoke ({self._key_text('smoke')}) "
-                "to clear aim."
+                f"close in, shoot, dash, or smoke "
+                f"({self._key_text('smoke')}) to clear aim."
             ),
             (
                 "Star-marked elites (level 3+) are tougher and always "
@@ -1680,6 +1959,22 @@ class Game:
             lines.append(
                 f"Elite: tougher than its kind; drops a {drop_name}."
             )
+            if enemy.elite_affix:
+                affix = next(
+                    (
+                        entry
+                        for entry in load_affix_settings()
+                        if entry.key == enemy.elite_affix
+                    ),
+                    None,
+                )
+                affix_name = affix.name if affix else enemy.elite_affix
+                description = affix.description if affix else ""
+                lines.append(
+                    f"Affix: {affix_name} "
+                    f"({enemy.affix_marker} badge on its ring). "
+                    f"{description}".rstrip()
+                )
         # Intent is always stated (aiming / suppressed / will aim /
         # melee / loses its action), so the overlay answers "what
         # happens next" in text, never by marker color alone.
@@ -1781,6 +2076,13 @@ class Game:
                     f"regenerates; {self._key_text('blink')} reads a blink scroll; "
                     f"{self._key_text('frost')} throws a frost bomb."
                 ),
+                (
+                    f"Abilities: {self._key_text('dash')} "
+                    f"{self.ability_name('dash')} (then a direction), "
+                    f"{self._key_text('whirlwind')} "
+                    f"{self.ability_name('whirlwind')} — both cool down "
+                    f"after use; help ({self._key_text('help')}) explains."
+                ),
                 "Walk over armor and weapons to equip them if they beat yours. Cultists stun!",
                 (
                     "Archers aim for a turn before firing — break their "
@@ -1861,6 +2163,8 @@ class Game:
         if not self.choosing_difficulty or difficulty not in DIFFICULTIES:
             return False
         self.difficulty = difficulty
+        self.tutorial_active = False
+        self.tutorial_step = TUTORIAL_DONE
         self.choosing_difficulty = False
         self.entering_seed = False
         self.seed_entry = ""
@@ -1874,6 +2178,9 @@ class Game:
         self.player = self._starting_hero()
         self.inventory = self.class_settings.starting_inventory
         self.smoke_turns = 0
+        self.ability_ready_turn = {}
+        self.dash_mode = False
+        self._dash_i_frames = False
         self.log = self._opening_log()
         self._death_announced = False
         self._low_hp_warned = False
@@ -1987,8 +2294,9 @@ class Game:
             )
         else:
             lines.append(
-                "Press 4/5/6 class, then 1, 2, or 3. "
-                "Enter/Esc starts Normal. S seed. D daily seed."
+                "Press 4/5/6 class, 1/2/3 start. "
+                "Enter/Esc Normal. S seed. D daily seed. "
+                "0 tutorial."
             )
         return lines
 
@@ -2002,7 +2310,10 @@ class Game:
             "game_version": __version__,
             "seed": self.seed,
             "daily": self.daily,
+            "tutorial_active": self.tutorial_active,
+            "tutorial_step": self.tutorial_step,
             "smoke_turns": self.smoke_turns,
+            "ability_ready_turn": dict(self.ability_ready_turn),
             "difficulty": self.difficulty,
             "hero_class": self.hero_class,
             "floor_event": (
@@ -2090,6 +2401,24 @@ class Game:
         if not isinstance(daily, bool):
             raise SaveError("Save field 'daily' must be true or false.")
         game.daily = daily
+        # Tutorial is additive: older saves load as a real run.
+        tutorial_active = data.get("tutorial_active", False)
+        if not isinstance(tutorial_active, bool):
+            raise SaveError(
+                "Save field 'tutorial_active' must be true or false."
+            )
+        tutorial_step = data.get("tutorial_step", TUTORIAL_STEPS[0])
+        if tutorial_step not in ALL_TUTORIAL_STEPS:
+            raise SaveError(
+                "Save field 'tutorial_step' is unknown: "
+                f"{tutorial_step!r}."
+            )
+        if tutorial_active and tutorial_step == TUTORIAL_DONE:
+            raise SaveError(
+                "Save has an active tutorial with no lesson left."
+            )
+        game.tutorial_active = tutorial_active
+        game.tutorial_step = normalize_tutorial_step(tutorial_step)
         # Smoke is an additive field: older saves load with none.
         smoke_turns = data.get("smoke_turns", 0)
         if (
@@ -2101,6 +2430,16 @@ class Game:
                 "Save field 'smoke_turns' must be a non-negative integer."
             )
         game.smoke_turns = smoke_turns
+        # Ability cooldowns are additive: older saves load with both
+        # abilities ready. Dash aiming/i-frames are transient.
+        try:
+            game.ability_ready_turn = validate_ready_turns(
+                data.get("ability_ready_turn")
+            )
+        except (TypeError, ValueError) as error:
+            raise SaveError(str(error)) from error
+        game.dash_mode = False
+        game._dash_i_frames = False
         game.level = data.get("level")
         if (
             not isinstance(game.level, int)
@@ -2395,6 +2734,7 @@ class Game:
         game.targeting_mode = False
         game.selected_target = None
         game._pre_ticked_turn = False
+        game._low_hp_warned = False
         game.sounds = None
         game.visible = set()
         game._update_fov()  # also folds visible tiles into explored
@@ -2469,7 +2809,69 @@ class Game:
     def _level_seed(self) -> int:
         return self.seed + (self.level - 1) * 7919
 
+    def _generate_tutorial_level(self) -> None:
+        """The scripted training room (core/tutorial.py geometry).
+
+        One open room, two harmless dummies, a spare potion, and
+        the stairs — identical for every seed/class/difficulty, so
+        the lesson never depends on generation luck. Dummies never
+        act (see _enemy_turns), so the room is always safe.
+        """
+        self.floor_event = None
+        self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
+        room = Room(
+            x=TUTORIAL_ROOM_X,
+            y=TUTORIAL_ROOM_Y,
+            width=TUTORIAL_ROOM_WIDTH,
+            height=TUTORIAL_ROOM_HEIGHT,
+        )
+        for y in range(room.y, room.y + room.height):
+            for x in range(room.x, room.x + room.width):
+                self.grid[y][x] = FLOOR
+        self.rooms = [room]
+        self.player.position = TUTORIAL_HERO_START
+        self.stairs = TUTORIAL_STAIRS
+        self.doors = []
+        self.enemies = [
+            self._tutorial_dummy(MELEE_DUMMY, MELEE_DUMMY_HP, "cave_bat"),
+            self._tutorial_dummy(
+                BOW_DUMMY, BOW_DUMMY_HP, "goblin_skirmisher"
+            ),
+        ]
+        self.items = []
+        template = load_item_templates().get("health_potion")
+        if template is not None:
+            self.items.append(
+                item_from_template(
+                    "health_potion", template, TUTORIAL_POTION_TILE
+                )
+            )
+        self.traps = []
+        self.shrines = []
+        self.pillars = set()
+        self.decor = {}
+        self.vault_tiles = set()
+        self.explored = set()
+        self._floor_cleared_announced = False
+        self._boss_reward_claimed = False
+        self._counted_kills = set()
+        self.inspected = None
+        self.visual_effects.reset()
+        self.boss_bar.reset()
+        self.cancel_targeting(log=False)
+        self._update_fov()
+        # The whole room is the lesson: mark it explored so the
+        # minimap/stairs read immediately, FOV still governs sight.
+        self.explored.update(
+            (x, y)
+            for y in range(room.y, room.y + room.height)
+            for x in range(room.x, room.x + room.width)
+        )
+
     def _generate_level(self) -> None:
+        if self.tutorial_active:
+            self._generate_tutorial_level()
+            return
         # Depth event roll first (own RNG stream, level seed + 12)
         # so spawn hooks below can read it; no event on level 1 or
         # boss floors, and event-free floors generate as before.
@@ -2565,6 +2967,8 @@ class Game:
         self.visual_effects.reset()
         self.boss_bar.reset()
         self.cancel_targeting(log=False)
+        self.dash_mode = False
+        self._dash_i_frames = False
         self._update_fov()
         self._spot_traps()
 
@@ -2576,6 +2980,16 @@ class Game:
             return
         if self.player.position != self.stairs:
             self.log.append("There are no stairs here. Find the '>' to descend.")
+            return
+        if self.tutorial_active:
+            if self.tutorial_step != "descend":
+                self.log.append(
+                    "Finish the lesson first — "
+                    f"{self.tutorial_prompt()} (Esc skips.)"
+                )
+                return
+            self._tutorial_advance("descend")
+            self._finish_tutorial(completed=True)
             return
         self._check_boss_defeat()
         boss = self.living_boss()
@@ -2730,6 +3144,12 @@ class Game:
             load_elite_settings(), self.floor_event
         )
         elite_rng = random.Random(self._level_seed() + 4)
+        # Affixes roll on their own stream (level seed + 15), in
+        # spawn order over the elites only, so which enemies are
+        # elite is exactly as before for a seed — only their affix
+        # (and its reduced stat trade) is new.
+        affix_rng = random.Random(self._level_seed() + 15)
+        affixes = load_affix_settings()
         for enemy in enemies:
             if should_spawn_elite(
                 elite_rng,
@@ -2737,7 +3157,9 @@ class Game:
                 settings=elite_settings,
                 is_boss=enemy.is_boss,
             ):
-                apply_elite(enemy, elite_settings)
+                apply_elite(
+                    enemy, elite_settings, roll_affix(affix_rng, affixes)
+                )
         if self.level % 5 == 0:
             boss = self._spawn_boss(templates, occupied)
             if boss is not None:
@@ -3432,6 +3854,223 @@ class Game:
         self._finish_player_turn()
         return True
 
+    # -- hero abilities --------------------------------------------------
+
+    def ability_name(self, key: str) -> str:
+        """Class-flavored name for ability ``key`` (core/abilities.py)."""
+        return ability_settings(key).name_for(self.hero_class)
+
+    def ability_cooldown(self, key: str) -> int:
+        """Actions still to wait before ability ``key`` (0 = ready)."""
+        return cooldown_remaining(
+            self.ability_ready_turn, key, self.turn_count
+        )
+
+    def ability_text(self, *, compact: bool = False) -> str:
+        """HUD/inventory ability summary with cooldown pips.
+
+        E.g. ``1 Road Dash ready  2 Trail Whirl [###]3``: key, name,
+        then either ``ready`` or the pip row plus the exact wait, so
+        cooldown state is shape + text, never color alone. Compact
+        form (large-text HUD beside the minimap) shortens the names
+        to Dash/Whirl; the flavored names stay in the log, help, and
+        inventory.
+        """
+        parts = []
+        for key in ABILITY_ORDER:
+            name = (
+                "Dash" if key == "dash" else "Whirl"
+            ) if compact else self.ability_name(key)
+            remaining = self.ability_cooldown(key)
+            state = (
+                "ready"
+                if remaining == 0
+                else f"{pip_text(remaining)}{remaining}"
+            )
+            parts.append(f"{self._key_text(key)} {name} {state}")
+        return "  ".join(parts)
+
+    def _ability_cooling_down(self, key: str) -> bool:
+        """Log the wait and return True when ability ``key`` is cooling."""
+        remaining = self.ability_cooldown(key)
+        if remaining == 0:
+            return False
+        word = "turn" if remaining == 1 else "turns"
+        self.log.append(
+            f"{self.ability_name(key)} is cooling down "
+            f"({remaining} {word} {pip_text(remaining)})."
+        )
+        return True
+
+    def begin_dash(self) -> bool:
+        """Enter dash aiming (dash key): pick a direction next.
+
+        Free until a direction is chosen, like targeting: cancel
+        backs out, a blocked direction keeps aiming so another can
+        be picked, and only a successful dash spends the turn and
+        starts the cooldown. While stunned/frozen the attempt only
+        warns (like targeting) instead of wasting the recovery.
+        """
+        if not self.player.is_alive:
+            return False
+        skip = self._skip_status(self.player)
+        if skip is not None:
+            adjective = "stunned" if skip.key == "stun" else skip.name.lower()
+            self.log.append(
+                f"You are {adjective}! Your next action will be lost; "
+                f"press {self._key_text('wait')} to recover."
+            )
+            return False
+        if self._ability_cooling_down("dash"):
+            return False
+        self.cancel_targeting(log=False)
+        self.dash_mode = True
+        self.log.append(
+            f"{self.ability_name('dash')}: press a direction to dash "
+            f"2 tiles, {self._key_text('cancel')} cancels. "
+            "Telegraphed shots will miss you this turn."
+        )
+        self._play("target")
+        return True
+
+    def cancel_dash(self, *, log: bool = True) -> bool:
+        """Leave dash aiming without spending a turn or cooldown."""
+        if not self.dash_mode:
+            return False
+        self.dash_mode = False
+        if log:
+            self.log.append("Dash cancelled.")
+        return True
+
+    def dash(self, dx: int, dy: int) -> bool:
+        """Dash two tiles in a cardinal direction; costs a turn.
+
+        Leaps the intermediate tile (its trap/item/enemy never
+        triggers or blocks); both tiles must be walkable, neither
+        may be a locked door, and the destination must be free of
+        enemies. A blocked dash spends nothing and keeps dash
+        aiming open. On success the landing tile resolves like a
+        step (trap, shrine, pickup, stairs hint) and, for the enemy
+        phase that follows, telegraphed attacks — an aiming
+        archer's shot, an armed dart trap — miss even if the hero
+        is still on their line. Melee still lands. The glide
+        renderer already animates a 2-tile step and reduced motion
+        collapses it to an instant move, so no special casing.
+        """
+        if not self.player.is_alive:
+            self.dash_mode = False
+            return False
+        if self._resolve_stunned_turn():
+            self.dash_mode = False
+            return False
+        if self._ability_cooling_down("dash"):
+            return False
+        intermediate, destination = dash_tiles(
+            self.player.position, dx, dy
+        )
+        name = self.ability_name("dash")
+        for tile in (intermediate, destination):
+            door = door_at(self.doors, tile)
+            if door is not None and door.locked:
+                self.log.append(
+                    f"You cannot {name} that way: a locked door bars "
+                    "the path. A dash is not a brass key."
+                )
+                return False
+            if not is_walkable(self.grid, tile[0], tile[1]):
+                self.log.append(
+                    f"You cannot {name} that way: a wall blocks the "
+                    "dash. Pick another direction or cancel."
+                )
+                return False
+        blocker = self.enemy_at(destination)
+        if blocker is not None:
+            self.log.append(
+                f"You cannot {name} that way: {blocker.name} stands "
+                "where you would land."
+            )
+            return False
+        self.dash_mode = False
+        self.cancel_targeting(log=False)
+        self.ability_ready_turn["dash"] = ready_turn_for_use(
+            "dash", self.turn_count
+        )
+        self._dash_i_frames = True
+        self.player.position = destination
+        self.log.append(f"You use {name} — two tiles in a blur!")
+        self._play("shoot")
+        if destination == self.stairs:
+            self.log.append(
+                f"Stairs lead down. Press "
+                f"{self._key_text('descend', limit=1)} to descend."
+            )
+        trap = trap_at(self.traps, destination)
+        if trap is not None:
+            self._trigger_trap(trap)
+        shrine = shrine_at(self.shrines, destination)
+        if shrine is not None and self.player.is_alive:
+            self._step_on_shrine(shrine)
+        if not self.player.is_alive:
+            # Lethal landing trap: like a lethal step, no pickup,
+            # no status tick, enemies get no free turn.
+            self._dash_i_frames = False
+            self.turn_count += 1
+            self._update_fov()
+            self._announce_death()
+            return True
+        self._pick_up_items()
+        self._update_fov()
+        self._spot_traps()
+        self._finish_player_turn()
+        return True
+
+    def whirlwind(self) -> bool:
+        """Hit every adjacent enemy for melee damage; costs a turn.
+
+        All eight surrounding tiles, diagonals included, resolved
+        in reading order so the log is deterministic. With nobody
+        adjacent it spends nothing (like a failed shot) and starts
+        no cooldown.
+        """
+        if not self.player.is_alive or self._resolve_stunned_turn():
+            return False
+        if self._ability_cooling_down("whirlwind"):
+            return False
+        by_position = {
+            enemy.position: enemy
+            for enemy in self.enemies
+            if enemy.is_alive
+        }
+        targets = [
+            by_position[tile]
+            for tile in adjacent_tiles(self.player.position)
+            if tile in by_position
+        ]
+        name = self.ability_name("whirlwind")
+        if not targets:
+            self.log.append(
+                f"No enemy is adjacent — {name} would hit only air."
+            )
+            return False
+        self.dash_mode = False
+        self.cancel_targeting(log=False)
+        self.ability_ready_turn["whirlwind"] = ready_turn_for_use(
+            "whirlwind", self.turn_count
+        )
+        self.log.append(f"You unleash {name}!")
+        for target in targets:
+            self.log.append(
+                resolve_attack(self.player, target, verb="strikes")
+            )
+        self._play(
+            "enemy_death"
+            if any(not target.is_alive for target in targets)
+            else "hit"
+        )
+        self._check_boss_defeat()
+        self._finish_player_turn()
+        return True
+
     def armor_text(self) -> str:
         """HUD armor/defense summary, e.g. 'Chainmail (+2), defense 4'."""
         player = self.player
@@ -3545,6 +4184,7 @@ class Game:
         item = item_from_template(key, templates[key], self.player.position)
         self.log.append(use_item(self.player, item))
         self._play("potion")
+        self._tutorial_advance("potion")
         self._finish_player_turn()
 
     def use_regeneration_potion(self) -> None:
@@ -3739,6 +4379,7 @@ class Game:
         )
         self._play("enemy_death" if not target.is_alive else "shoot")
         self._check_boss_defeat()
+        self._tutorial_advance("bow")
         self._finish_player_turn()
 
     def throw_stun_bomb(self) -> None:
@@ -3849,9 +4490,11 @@ class Game:
             self.log.append(resolve_attack(self.player, enemy))
             self._play("enemy_death" if not enemy.is_alive else "hit")
             self._check_boss_defeat()
+            self._tutorial_advance("attack")
         elif is_walkable(self.grid, target[0], target[1]):
             self.cancel_targeting(log=False)
             self.player.position = target
+            self._tutorial_advance("move")
             if target == self.stairs:
                 self.log.append(
                     f"Stairs lead down. Press "
@@ -3947,6 +4590,23 @@ class Game:
             if not enemy.is_alive and id(enemy) not in self._counted_kills:
                 self._counted_kills.add(id(enemy))
                 self.enemies_defeated += 1
+                if (
+                    enemy.affix_blast_damage > 0
+                    and enemy.affix_fuse == 0
+                ):
+                    # Explosive affix: the corpse primes instead of
+                    # bursting at once. The fuse ticks only on later
+                    # player turns (see _resolve_primed_blasts), the
+                    # marked tiles are telegraphed, and this log line
+                    # names the danger in text as well.
+                    enemy.affix_fuse = max(1, enemy.affix_fuse_turns)
+                    enemy.affix_primed_turn = self.turn_count
+                    self.log.append(
+                        f"{enemy.name}'s corpse crackles and swells — "
+                        f"it will burst in {enemy.affix_fuse} turns! "
+                        "Clear the marked tiles!"
+                    )
+                    self._play("aim")
                 if enemy.is_elite and not enemy.elite_drop_claimed:
                     enemy.elite_drop_claimed = True
                     template = load_item_templates().get(enemy.elite_drop)
@@ -4095,7 +4755,18 @@ class Game:
             trap.armed = False
             if not self.player.is_alive:
                 continue
-            if dart_threatens(trap, self.player.position, self.grid):
+            if (
+                self._dash_i_frames
+                and dart_threatens(trap, self.player.position, self.grid)
+            ):
+                # Telegraph answered by the dash itself: the hero
+                # is still on the line, but moving too fast to hit.
+                self.log.append(
+                    f"The {trap.name} fires — the dart whistles past "
+                    "your dash!"
+                )
+                self._play("aim")
+            elif dart_threatens(trap, self.player.position, self.grid):
                 self.player.hp = max(0, self.player.hp - trap.damage)
                 self.log.append(
                     f"The {trap.name} fires! A dart hits you for "
@@ -4115,8 +4786,76 @@ class Game:
             return True
         return False
 
+    def _resolve_primed_blasts(self) -> bool:
+        """Tick explosive-affix fuses; detonate those that reach 0.
+
+        Runs at the end of a player turn, before enemies act, and
+        only for corpses primed on an earlier turn — so the hero
+        always gets ``fuse_turns`` moves to clear the marked tiles
+        after the telegraph appears. A blast hurts the hero and
+        every living enemy on its tiles (friendly fire included);
+        an explosive elite caught in another blast primes its own
+        fuse, chaining with its own telegraph. Returns True if a
+        blast killed the hero (death announced).
+        """
+        detonating = []
+        for enemy in self.enemies:
+            if enemy.affix_fuse <= 0:
+                continue
+            if self.turn_count <= enemy.affix_primed_turn:
+                continue
+            enemy.affix_fuse -= 1
+            if enemy.affix_fuse == 0:
+                detonating.append(enemy)
+            elif self.player.position in blast_tiles(
+                enemy.position, enemy.affix_blast_radius
+            ):
+                self.log.append(
+                    f"{enemy.name}'s corpse will burst next turn — move!"
+                )
+        for corpse in detonating:
+            tiles = blast_tiles(corpse.position, corpse.affix_blast_radius)
+            self.log.append(f"{corpse.name}'s corpse bursts!")
+            self._play("enemy_death")
+            if self.player.is_alive and self.player.position in tiles:
+                hp_before = self.player.hp
+                self.player.hp = max(
+                    0, self.player.hp - corpse.affix_blast_damage
+                )
+                self.log.append(
+                    f"The blast hits you for "
+                    f"{corpse.affix_blast_damage} damage."
+                )
+                if self.player.is_alive:
+                    self.log.extend(break_on_damage(self.player))
+                self._note_hero_damage(corpse, hp_before)
+                self._play("player_hurt")
+            for enemy in self.enemies:
+                if enemy is corpse or not enemy.is_alive:
+                    continue
+                if enemy.position in tiles:
+                    enemy.hp = max(0, enemy.hp - corpse.affix_blast_damage)
+                    message = (
+                        f"{enemy.name} is caught in the blast for "
+                        f"{corpse.affix_blast_damage} damage."
+                    )
+                    if not enemy.is_alive:
+                        enemy.aiming = False
+                        message += f" {enemy.name} is defeated!"
+                    self.log.append(message)
+            # Drops, chain priming, and a possible boss kill all
+            # funnel through the usual exactly-once paths.
+            self._check_boss_defeat()
+        if detonating and not self.player.is_alive:
+            self._announce_death()
+            return True
+        return False
+
     def _finish_player_turn(self) -> None:
         """End the hero's turn: poison ticks, then enemies act."""
+        self.dash_mode = False
+        if self._resolve_primed_blasts():
+            return
         if self._resolve_armed_darts():
             return
         if self._pre_ticked_turn:
@@ -4152,6 +4891,15 @@ class Game:
             )
 
     def _enemy_turns(self) -> None:
+        if self.tutorial_active:
+            # Training dummies never move or strike back; only
+            # status ticks (bow poison) resolve, so the room stays
+            # safe and every lesson target stays where it was put.
+            for enemy in self.enemies:
+                if enemy.is_alive:
+                    self.log.extend(tick_statuses(enemy))
+            self._record_kills()
+            return
         for enemy in self.enemies:
             if not enemy.is_alive or not self.player.is_alive:
                 continue
@@ -4211,6 +4959,16 @@ class Game:
                     self._play("aim")
                     continue
                 enemy.aiming = False
+                if self._dash_i_frames:
+                    # The telegraphed shot cannot track a dashing
+                    # hero, even with line of sight kept. The aim
+                    # is spent; melee (below) is unaffected.
+                    self.log.append(
+                        f"{enemy.name} shoots — the shot whistles "
+                        "past your dash!"
+                    )
+                    self._play("aim")
+                    continue
                 hp_before = self.player.hp
                 self.log.append(
                     resolve_attack(
@@ -4229,6 +4987,19 @@ class Game:
                 step = path[1]
                 if self.enemy_at(step) is None:
                     enemy.position = step
+                    # Swift affix: extra movement steps (never an
+                    # extra attack — the step only happens while
+                    # still closing in, and stops adjacent).
+                    for _ in range(enemy.affix_extra_steps):
+                        path = astar(
+                            self.grid, enemy.position, self.player.position
+                        )
+                        if len(path) <= 2:
+                            break
+                        step = path[1]
+                        if self.enemy_at(step) is not None:
+                            break
+                        enemy.position = step
             elif len(path) == 2:
                 hp_before = self.player.hp
                 self.log.append(resolve_attack(enemy, self.player))
@@ -4245,6 +5016,8 @@ class Game:
         ):
             self._floor_cleared_announced = True
             self.log.append("Floor cleared! Find the stairs (>) and descend.")
+        # Dash i-frames cover exactly this one enemy phase.
+        self._dash_i_frames = False
         # Smoke ticks down at the end of the enemy phase it just
         # covered (see core/smoke.py). No expiry line after death:
         # the share line stays the last log line.
@@ -4339,6 +5112,12 @@ class Game:
         stun = get_status(self.player, "stun")
         frozen = get_status(self.player, "frozen")
         effects = []
+        if self.tutorial_active:
+            effects.append(
+                f"TUTORIAL {step_number(self.tutorial_step)}/"
+                f"{len(TUTORIAL_STEPS)}: {self.tutorial_prompt()} "
+                "Esc skips."
+            )
         if self.floor_event is not None:
             effects.append(self.floor_event.tag)
         # Duration pips ride beside every count: shape + text, so
@@ -4398,12 +5177,18 @@ class Game:
             shown = ready if ready is not None else kind[0]
             state = "READY" if ready is not None else "SPENT"
             effects.append(f"{label} {shown.glyph} {state}")
+        # Ability cooldowns ride on the effects line (key, flavored
+        # name, ready/pips) so they are always visible; with no
+        # status effects the tag stands alone instead of a
+        # "No status effects" filler, which keeps the line beside
+        # the minimap. On death the share line stands alone.
+        ability_tag = self.ability_text(compact=self.large_text and bool(effects))
         effects_text = (
             self.share_summary_line()
             if not self.player.is_alive
-            else "  ".join(effects)
+            else "  ".join([*effects, ability_tag])
             if effects
-            else "No status effects"
+            else ability_tag
         )
         if self.large_text:
             return [
@@ -4433,11 +5218,9 @@ class Game:
                 # On death the share line stands alone so it fits
                 # beside the minimap at large-text size.
                 effects_text
-                if not self.player.is_alive
+                if not self.player.is_alive or self.tutorial_active or effects
                 else (
-                    # Tighter join than normal text so smoke +
-                    # both shrine tags still fit beside the minimap.
-                    f"{'  '.join(effects) if effects else effects_text}"
+                    f"{effects_text}"
                     f"  Palette: {self.palette_label} "
                     f"({self._key_text('palette')})  "
                     f"Large text ({self._key_text('large_text')})"
@@ -4490,19 +5273,20 @@ class Game:
             ),
             (
                 effects_text
-                if not self.player.is_alive
+                if not self.player.is_alive or self.tutorial_active
                 else effects_text
-                + f"  Palette: {self.palette_label} "
-                f"({self._key_text('palette')})  "
-                f"Sound: {self.sound_label} "
-                f"({self._key_text('mute')})  "
                 + (
-                    # With status pips riding along, only the
-                    # inspect hint fits beside the minimap; the
-                    # other overlay keys stay in help/onboarding.
-                    f"{self._key_text('inspect')} inspect"
+                    # With status/ability pips riding along, only
+                    # the sound state fits beside the minimap;
+                    # palette/overlay keys stay in help.
+                    f"  Sound: {self.sound_label} "
+                    f"({self._key_text('mute')})"
                     if effects
                     else (
+                        f"  Palette: {self.palette_label} "
+                        f"({self._key_text('palette')})  "
+                        f"Sound: {self.sound_label} "
+                        f"({self._key_text('mute')})  "
                         f"{self._key_text('inventory')} inventory  "
                         f"{self._key_text('inspect')} inspect  "
                         f"{self._key_text('records')} past runs  "
@@ -4994,6 +5778,23 @@ def draw(
             and enemy.position in game.visible
         ],
         game.player.position,
+        font,
+        tile=TILE_SIZE,
+        palette=palette,
+        now_ms=now_ms,
+        reduced_motion=game.reduced_motion,
+    )
+    # Explosive-affix telegraph: hatched blast tiles, brackets on
+    # the primed corpse, countdown pips for the fuse — same shape
+    # language as the aim telegraph, drawn in the same pass.
+    draw_explosion_telegraphs(
+        board,
+        [
+            (enemy.position, enemy.affix_blast_radius, enemy.affix_fuse)
+            for enemy in game.enemies
+            if enemy.affix_fuse > 0 and enemy.position in game.visible
+        ],
+        game.visible,
         font,
         tile=TILE_SIZE,
         palette=palette,
@@ -5577,6 +6378,7 @@ def handle_key(
         }
         fixed_menu_keys = {
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
+            pygame.K_0,
             pygame.K_c, pygame.K_t,
             pygame.K_m, pygame.K_F2, pygame.K_F3, pygame.K_F4,
             pygame.K_F6, pygame.K_F7,
@@ -5634,6 +6436,10 @@ def handle_key(
             # Fixed menu key: D is move_right in game, but menu
             # keys take precedence while the menu is open.
             game.start_daily()
+        elif key == pygame.K_0:
+            # Fixed menu key: guided tutorial (first launch starts
+            # it automatically; 0 replays it any time).
+            game.start_tutorial()
         elif key == pygame.K_c:
             game.toggle_palette()
         elif key == pygame.K_t:
@@ -5656,6 +6462,25 @@ def handle_key(
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
     action = action_for_key(game.keybindings, key)
+    if game.dash_mode:
+        # Dash aiming: a direction dashes, cancel/dash backs out,
+        # every other key waits (like an overlay) so a stray press
+        # cannot spend the turn the dash was meant to save.
+        if action in MOVE_DELTAS:
+            dx, dy = MOVE_DELTAS[action]
+            game.dash(dx, dy)
+        elif action in ("cancel", "dash"):
+            game.cancel_dash()
+        return game
+    if (
+        game.tutorial_active
+        and not game.targeting_mode
+        and (key == pygame.K_ESCAPE or action == "cancel")
+    ):
+        # Esc skips the lesson (targeting cancel still wins while
+        # aiming, so Esc never yanks a player out mid-target).
+        game.skip_tutorial()
+        return game
     if action is None:
         return game
     if action in MOVE_DELTAS:
@@ -5673,6 +6498,10 @@ def handle_key(
         game.use_blink_scroll()
     elif action == "smoke":
         game.use_smoke_bomb()
+    elif action == "dash":
+        game.begin_dash()
+    elif action == "whirlwind":
+        game.whirlwind()
     elif action == "palette":
         game.toggle_palette()
     elif action == "large_text":
@@ -5956,6 +6785,18 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--tutorial",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "guided tutorial floor (move/attack/bow/potion/"
+            "descend; Esc skips). It starts automatically on "
+            "first launch only; --tutorial replays it, "
+            "--no-tutorial suppresses the first-launch lesson. "
+            "Pressing 0 on the menu also starts it."
+        ),
+    )
+    parser.add_argument(
         "--class",
         dest="hero_class",
         choices=HERO_CLASS_ORDER,
@@ -5984,6 +6825,23 @@ def launch_seed(
         return daily_seed(on), None, True
     seed, seed_message = resolve_seed(args.seed)
     return seed, seed_message, False
+
+
+def should_auto_tutorial(
+    args: argparse.Namespace, tutorial_seen: bool
+) -> bool:
+    """Whether this launch opens in the guided tutorial.
+
+    An explicit ``--tutorial``/``--no-tutorial`` always wins.
+    Otherwise the lesson auto-starts on first launch only, and
+    never hijacks an explicit ``--seed``/``--daily`` run.
+    """
+    explicit = getattr(args, "tutorial", None)
+    if explicit is not None:
+        return bool(explicit)
+    if tutorial_seen or getattr(args, "daily", False):
+        return False
+    return getattr(args, "seed", None) is None
 
 
 def display_flags(fullscreen: bool) -> int:
@@ -6091,11 +6949,15 @@ def main(argv: list[str] | None = None) -> None:
     font = pygame.font.SysFont(None, 20)
     clock = pygame.time.Clock()
     sounds = SoundBank(muted=muted)
+    tutorial = should_auto_tutorial(
+        args, load_tutorial_seen_preference(settings_path)
+    )
     game = Game(
         seed=seed,
         hero_class=args.hero_class or DEFAULT_HERO_CLASS,
         keybindings=keybindings,
-        choosing_difficulty=True,
+        choosing_difficulty=not tutorial,
+        tutorial=tutorial,
         seed_message=seed_message,
         records_path=default_records_path(),
         palette=palette,
@@ -6111,7 +6973,9 @@ def main(argv: list[str] | None = None) -> None:
         brightness=brightness,
         lore=lore,
         lang=lang,
-        show_intro=True,
+        # The tutorial is the first-launch introduction; the lore
+        # page would only bury its first prompt.
+        show_intro=not tutorial,
         animation_speed=animation_speed,
         log_export_path=(
             Path(args.log_export_path)
