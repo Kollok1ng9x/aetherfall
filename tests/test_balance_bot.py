@@ -94,6 +94,74 @@ def test_aggregate_runs_math():
         balance_sim.aggregate_runs([])
 
 
+def _open_bot_game(policy="cautious"):
+    """A bot on an empty open floor, ready for staged encounters."""
+    from aetherfall.core.combat import Fighter
+    from aetherfall.core.map_gen import FLOOR, Room
+
+    game = balance_sim.game_main.Game(seed=42)
+    game.grid = [[FLOOR] * 20 for _ in range(12)]
+    game.rooms = [Room(x=1, y=1, width=18, height=10)]
+    game.player.position = (5, 5)
+    game.enemies = []
+    game.items = []
+    game.traps = []
+    game.doors = []
+    game.shrines = []
+    game.stairs = (18, 10)
+    game.explored = {(x, y) for x in range(20) for y in range(12)}
+    game._update_fov()
+    bot = balance_sim._Bot(game, balance_sim.POLICIES[policy])
+
+    def add_enemy(position, **kwargs):
+        foe = Fighter(
+            name="Goblin",
+            hp=30,
+            max_hp=30,
+            attack=4,
+            defense=0,
+            speed=10,
+            position=position,
+            key="goblin",
+            **kwargs,
+        )
+        game.enemies.append(foe)
+        game._update_fov()
+        return foe
+
+    return game, bot, add_enemy
+
+
+def test_bot_whirlwinds_when_surrounded():
+    game, bot, add_enemy = _open_bot_game()
+    first = add_enemy((6, 5))
+    second = add_enemy((5, 6))  # diagonal counts for whirlwind
+    bot.act()
+    assert first.hp < 30 and second.hp < 30
+    assert game.ability_cooldown("whirlwind") > 0
+
+
+def test_bot_dashes_out_of_telegraphed_shot():
+    game, bot, add_enemy = _open_bot_game()
+    # Below the dash threshold but above the potion threshold.
+    game.player.hp = int(game.player.max_hp * 0.55)
+    archer = add_enemy((9, 5))
+    archer.aiming = True
+    bot.act()
+    assert game.player.position != (5, 5)
+    assert game.ability_cooldown("dash") > 0
+
+
+def test_bot_dash_away_respects_cooldown_and_traps():
+    game, bot, add_enemy = _open_bot_game()
+    foe = add_enemy((6, 5))
+    assert bot._dash_away([foe])
+    # Cooling down: a second dash is refused, position unchanged.
+    pos = game.player.position
+    assert not bot._dash_away([foe])
+    assert game.player.position == pos
+
+
 def test_cautious_outlives_aggressive_and_story_is_gentlest():
     # Small seed set, depth-capped so the test stays fast: the
     # cautious policy should reach at least as deep on average,

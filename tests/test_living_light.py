@@ -230,8 +230,18 @@ def test_unseen_torches_never_reveal_layout(screen, font):
     unseen = [p for p in torches if p not in game.explored]
     draw(screen, game, font, now_ms=1000)
     for x, y in unseen:
-        # Unexplored tiles stay near-black unseen (vignette aside):
-        # no torch flame, no light pool, no layout hint.
+        # No torch flame, light pool, or layout hint on unseen
+        # torches. The only paint allowed this dark is the faint
+        # parallax backdrop (0.32.0): hash-placed silhouettes
+        # clipped to unexplored tiles, independent of the actual
+        # layout/torches, hard-capped well below any flame/pool.
+        for red, green, blue in tile_pixels(screen, x, y):
+            assert red < 24 and green < 24 and blue < 36
+    # With effects intensity 0 the backdrop is gone too and
+    # unexplored tiles are strictly near-black again.
+    game.effects_intensity = 0
+    draw(screen, game, font, now_ms=1000)
+    for x, y in unseen:
         for red, green, blue in tile_pixels(screen, x, y):
             assert red < 20 and green < 20 and blue < 25
 

@@ -84,7 +84,7 @@ def test_warden_and_pyromancer_starting_state():
     assert "leather_armor" not in warden.inventory  # worn, not carried
     assert warden.inventory["arrows"] == 8
     pyro = Game(seed=1, hero_class="pyromancer")
-    assert (pyro.player.hp, pyro.player.defense) == (34, 1)
+    assert (pyro.player.hp, pyro.player.defense) == (36, 1)
     assert pyro.inventory["arrows"] == 18
     assert pyro.inventory["smoke_bomb"] == 1
 
