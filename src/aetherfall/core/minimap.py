@@ -1,0 +1,436 @@
+"""Minimap presentation math: framed panel, shape markers, pulse.
+
+Pure and headless (no pygame import), like the rest of ``core/``:
+``sprites.draw_minimap`` renders what this module resolves and
+``main.draw`` only passes the current biome / clock / accessibility
+preferences in. Nothing here reads or writes game state, consumes
+RNG, or is saved, so a seed's layout, spawns, and outcomes can
+never shift because the map panel got prettier.
+
+Design rules the math enforces:
+
+* Identity by shape, never color alone. Every marker kind has a
+  distinct silhouette: hero = filled diamond, stairs = ``>``
+  chevron, door = square outline, healing shrine = up triangle,
+  ward shrine = down triangle, boss = hollow eight-point star,
+  live trap = X, spent trap/shrine = dot / thin hollow triangle.
+  Marker colors still come from ``core/palette.py`` (default and
+  colorblind sets), so shape and hue+brightness agree.
+* The panel is a framed plate: a biome-tinted outer border, a
+  darker inner hairline, and bright corner ticks. The tint is a
+  blend toward the biome accent, luminance-normalised so every
+  biome's border keeps the same contrast against the panel in
+  both palettes (the colorblind palette blends less, staying
+  nearer the neutral border); the biome is also named in the
+  panel label, so the tint is never the only cue. Large text
+  thickens the frame, brightens the border/label, and widens the
+  label strip instead of squeezing bigger glyphs into the old one.
+* Explored vs visible contrast is preserved (and widened under
+  large text): visible tiles are always the brighter pair, walls
+  always brighter than floors, and unexplored tiles stay
+  panel-dark — the caller still decides what is explored.
+* The hero diamond pulses gently at well under 1 Hz
+  (``HERO_PULSE_PERIOD_MS``); reduced motion pins it at its
+  steady radius. The pulse only changes the marker's radius by
+  one pixel — the hero tile itself never moves.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from aetherfall.core.biomes import BIOMES, Biome, apply_tint
+from aetherfall.core.palette import PALETTE_COLORBLIND, normalize_palette
+
+Color = tuple[int, int, int]
+Point = tuple[int, int]
+Rect = tuple[int, int, int, int]
+
+# Layout: 3px per tile (unchanged), a label strip on top, and a
+# small pad around the tile field inside the frame. Large text
+# gets a taller label strip; the tile field never moves sideways,
+# so HUD text beside the panel keeps its tested clearance.
+MINIMAP_SCALE = 3
+MINIMAP_PAD = 4
+MINIMAP_LABEL_STRIP = 18
+MINIMAP_LABEL_STRIP_LARGE = 24
+
+# Panel / tile colors. The default set is the pre-polish palette,
+# pixel for pixel; large text widens the explored/visible gap and
+# brightens the frame/label for the black large-text HUD.
+COLOR_PANEL: Color = (16, 16, 26)
+COLOR_BORDER: Color = (90, 86, 120)
+COLOR_FLOOR: Color = (70, 74, 110)
+COLOR_WALL: Color = (110, 104, 150)
+COLOR_VISIBLE_FLOOR: Color = (120, 130, 190)
+COLOR_VISIBLE_WALL: Color = (175, 168, 220)
+COLOR_FLOOR_LARGE: Color = (52, 56, 92)
+COLOR_WALL_LARGE: Color = (96, 92, 140)
+COLOR_VISIBLE_FLOOR_LARGE: Color = (140, 152, 215)
+COLOR_VISIBLE_WALL_LARGE: Color = (200, 194, 240)
+COLOR_LABEL_LARGE: Color = (225, 222, 245)
+
+# Hero pulse: one full breath every 1.6s (0.625 Hz, safely under
+# the 1 Hz photosensitivity guidance), radius 3px..4px. Reduced
+# motion holds the 3px steady radius.
+HERO_PULSE_PERIOD_MS = 1600
+HERO_RADIUS_STEADY = 3
+HERO_RADIUS_MAX = 4
+
+# Marker silhouettes, keyed by the marker names ``draw_minimap``
+# renders. All values distinct — that is the point, and a test
+# pins it so a future marker cannot quietly reuse a shape.
+MARKER_SHAPES: dict[str, str] = {
+    "hero": "filled_diamond",
+    "stairs": "chevron_right",
+    "door": "square_outline",
+    "shrine": "triangle_up",
+    "ward_shrine": "triangle_down",
+    "boss": "star_outline",
+    "trap": "x",
+    "trap_spent": "dot",
+}
+
+# Short biome tags for the panel label ("MAP·EMBER"): the full
+# biome name already appears in the log/help, and the short tag
+# fits the panel at both text sizes.
+_BIOME_TAGS: dict[str, str] = {
+    "stone_crypt": "CRYPT",
+    "mossy_depths": "MOSSY",
+    "ember_halls": "EMBER",
+    "frost_vault": "FROST",
+    "aether_deep": "AETHER",
+}
+
+
+@dataclass(frozen=True)
+class MinimapLayout:
+    """Resolved panel geometry for one rect + text size."""
+
+    rect: Rect
+    inner_rect: Rect  # hairline frame, inset inside the border
+    tile_origin: Point  # pixel of tile (0, 0)'s top-left corner
+    tile_area: Rect  # the explored-tile field
+    label_pos: Point
+    frame_width: int  # outer border thickness
+    corner_ticks: tuple[tuple[Point, Point], ...]  # (h, v) per corner
+
+
+def label_strip(large_text: bool = False) -> int:
+    """Height of the label strip above the tile field."""
+    return MINIMAP_LABEL_STRIP_LARGE if large_text else MINIMAP_LABEL_STRIP
+
+
+def panel_rect(
+    grid_width: int,
+    grid_height: int,
+    screen_width: int,
+    hud_top: int,
+    *,
+    large_text: bool = False,
+) -> Rect:
+    """Minimap panel rect in the HUD's top-right corner.
+
+    Sized from the grid at ``MINIMAP_SCALE`` pixels per tile plus
+    the label strip and padding, anchored so it never covers the
+    log lines on the left of the HUD. Large text only grows the
+    panel downward into the HUD's spare rows (the HP bar below it
+    shifts with it), never sideways into the text column.
+    """
+    width = grid_width * MINIMAP_SCALE + 2 * MINIMAP_PAD
+    height = (
+        grid_height * MINIMAP_SCALE + label_strip(large_text) + MINIMAP_PAD
+    )
+    return (screen_width - width - 6, hud_top + 4, width, height)
+
+
+def layout(
+    rect: Rect,
+    grid_width: int,
+    grid_height: int,
+    *,
+    large_text: bool = False,
+) -> MinimapLayout:
+    """Frame/label/tile geometry inside ``rect``.
+
+    The inner hairline sits just inside the outer border (2px,
+    3px under large text): clear of the tile field on every side
+    (tiles start at ``MINIMAP_PAD``), so the frame never paints
+    over explored geometry. Corner ticks are short bright L
+    strokes just inside each corner.
+    """
+    left, top, width, height = rect
+    origin = (left + MINIMAP_PAD, top + label_strip(large_text))
+    tile_area = (
+        origin[0],
+        origin[1],
+        grid_width * MINIMAP_SCALE,
+        grid_height * MINIMAP_SCALE,
+    )
+    frame_width = 3 if large_text else 2
+    inset = frame_width
+    inner = (
+        left + inset,
+        top + inset,
+        width - 2 * inset,
+        height - 2 * inset,
+    )
+    tick = 5
+    corners = (
+        (left + inset, top + inset, 1, 1),
+        (left + width - inset - 1, top + inset, -1, 1),
+        (left + inset, top + height - inset - 1, 1, -1),
+        (left + width - inset - 1, top + height - inset - 1, -1, -1),
+    )
+    corner_ticks = tuple(
+        (
+            ((x, y), (x + dx * tick, y)),
+            ((x, y), (x, y + dy * tick)),
+        )
+        for x, y, dx, dy in corners
+    )
+    # Flatten to plain segments: (start, end) pairs, two per corner.
+    segments = tuple(
+        segment for pair in corner_ticks for segment in pair
+    )
+    return MinimapLayout(
+        rect=rect,
+        inner_rect=inner,
+        tile_origin=origin,
+        tile_area=tile_area,
+        label_pos=(left + MINIMAP_PAD, top + (4 if large_text else 2)),
+        frame_width=frame_width,
+        corner_ticks=segments,
+    )
+
+
+def tile_center(origin: Point, position: Point) -> Point:
+    """Pixel center of one tile's minimap cell."""
+    return (
+        origin[0] + position[0] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
+        origin[1] + position[1] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
+    )
+
+
+def minimap_label(biome: Biome | str | None) -> str:
+    """Panel label naming the biome, so tint is never alone.
+
+    ``"MAP"`` when no biome is given (older callers/tests); the
+    short tag keeps the label inside the panel at both the normal
+    and large-text font sizes.
+    """
+    key = biome.key if isinstance(biome, Biome) else biome
+    tag = _BIOME_TAGS.get(key or "")
+    return f"MAP·{tag}" if tag else "MAP"
+
+
+def _resolve_biome(biome: Biome | str | None) -> Biome | None:
+    if isinstance(biome, Biome):
+        return biome
+    for candidate in BIOMES:
+        if candidate.key == biome:
+            return candidate
+    return None
+
+
+def relative_luminance(color: Color) -> float:
+    """WCAG relative luminance of an sRGB color, 0..1."""
+
+    def linear(channel: int) -> float:
+        value = channel / 255.0
+        return (
+            value / 12.92
+            if value <= 0.04045
+            else ((value + 0.055) / 1.055) ** 2.4
+        )
+
+    red, green, blue = (linear(channel) for channel in color)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast_ratio(first: Color, second: Color) -> float:
+    """WCAG contrast ratio between two colors, 1..21."""
+    lighter = max(relative_luminance(first), relative_luminance(second))
+    darker = min(relative_luminance(first), relative_luminance(second))
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _blend(first: Color, second: Color, fraction: float) -> Color:
+    fraction = max(0.0, min(1.0, fraction))
+    return tuple(  # type: ignore[return-value]
+        round(a + (b - a) * fraction)
+        for a, b in zip(first, second, strict=True)
+    )
+
+
+def _scale(color: Color, factor: float) -> Color:
+    return tuple(  # type: ignore[return-value]
+        max(0, min(255, round(channel * factor))) for channel in color
+    )
+
+
+def biome_border_color(
+    biome: Biome | str | None,
+    *,
+    palette: str = "default",
+    large_text: bool = False,
+) -> Color:
+    """Biome-tinted frame border with panel contrast preserved.
+
+    The neutral border takes the biome's wall tint, then blends
+    toward the biome accent (less in the colorblind palette, so
+    the frame stays near-neutral there and cannot be confused
+    with a marker hue). The result is luminance-normalised to the
+    neutral border's luminance — brighter under large text — so
+    every biome's frame reads at the same strength against the
+    dark panel; only its hue says which biome it is, and the
+    panel label says it in words.
+    """
+    resolved = _resolve_biome(biome)
+    if resolved is None:
+        base = COLOR_BORDER
+    else:
+        tinted = apply_tint(COLOR_BORDER, resolved.wall_tint)
+        colorblind = normalize_palette(palette) == PALETTE_COLORBLIND
+        if resolved.accent is not None:
+            tinted = _blend(
+                tinted, resolved.accent, 0.22 if colorblind else 0.38
+            )
+        if colorblind:
+            # Pull the whole tint back toward the neutral border,
+            # so the frame hue stays muted in this palette even
+            # where the biome's wall tint alone would drift far.
+            tinted = _blend(tinted, COLOR_BORDER, 0.35)
+        base = tinted
+    target = relative_luminance(COLOR_BORDER)
+    if large_text:
+        target = relative_luminance(_scale(COLOR_BORDER, 1.45))
+    luminance = relative_luminance(base)
+    if luminance <= 0:
+        return base
+    # Luminance scales roughly with the square of the channel
+    # scale in this range; one correction step lands close, and
+    # the contrast test pins the result rather than the algebra.
+    factor = math.sqrt(target / luminance)
+    adjusted = _scale(base, factor)
+    luminance = relative_luminance(adjusted)
+    if luminance > 0:
+        adjusted = _scale(adjusted, math.sqrt(target / luminance))
+    return adjusted
+
+
+def frame_colors(
+    biome: Biome | str | None,
+    *,
+    palette: str = "default",
+    large_text: bool = False,
+) -> tuple[Color, Color, Color, Color]:
+    """(border, hairline, corner tick, label) colors for the frame.
+
+    Hairline and ticks derive from the border, so they follow the
+    biome tint automatically; the label is the border brightened
+    (near-white under large text) so the biome tag stays legible.
+    """
+    border = biome_border_color(
+        biome, palette=palette, large_text=large_text
+    )
+    hairline = _scale(border, 0.55)
+    tick = _scale(border, 1.5)
+    label = COLOR_LABEL_LARGE if large_text else _scale(border, 1.35)
+    return border, hairline, tick, label
+
+
+def tile_color(
+    *, is_floor: bool, visible: bool, large_text: bool = False
+) -> Color:
+    """Explored-tile color: visible brighter, walls above floors.
+
+    The ordering panel < explored floor < explored wall <
+    visible floor < visible wall holds in both text sizes (a
+    test pins the luminance ladder), so memory geometry and the
+    current view never swap readability.
+    """
+    if large_text:
+        if visible:
+            return COLOR_VISIBLE_FLOOR_LARGE if is_floor else COLOR_VISIBLE_WALL_LARGE
+        return COLOR_FLOOR_LARGE if is_floor else COLOR_WALL_LARGE
+    if visible:
+        return COLOR_VISIBLE_FLOOR if is_floor else COLOR_VISIBLE_WALL
+    return COLOR_FLOOR if is_floor else COLOR_WALL
+
+
+def hero_marker_radius(
+    now_ms: int, *, reduced_motion: bool = False
+) -> int:
+    """Hero diamond radius in px: a gentle ≤1 Hz breath, or steady.
+
+    A pure sine of the animation clock (no RNG): 3px at the
+    trough, 4px at the crest, one cycle per
+    ``HERO_PULSE_PERIOD_MS``. Reduced motion pins the steady
+    radius at every clock value.
+    """
+    if reduced_motion:
+        return HERO_RADIUS_STEADY
+    angle = 2.0 * math.pi * (now_ms % HERO_PULSE_PERIOD_MS) / HERO_PULSE_PERIOD_MS
+    # Crest at a quarter period; round to whole pixels so the
+    # diamond steps 3 -> 4 -> 3 instead of shimmering.
+    pulse = 0.5 + 0.5 * math.sin(angle)
+    return HERO_RADIUS_STEADY + round(
+        (HERO_RADIUS_MAX - HERO_RADIUS_STEADY) * pulse
+    )
+
+
+def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
+    """Polygon/polyline points for one marker silhouette.
+
+    ``radius`` is the marker's half-extent in px. Shapes:
+    hero/boss/shrine/ward/door return closed polygons (the
+    renderer fills or outlines them), stairs returns the open
+    ``>`` chevron polyline, trap returns the X as two segments'
+    endpoints (four points, drawn as two lines), and trap_spent
+    returns just the center (a dot). Unknown kinds raise
+    ``ValueError`` so a typo cannot silently draw nothing.
+    """
+    cx, cy = center
+    r = max(1, radius)
+    if kind == "hero":
+        return ((cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy))
+    if kind == "stairs":
+        return ((cx - r + 1, cy - r), (cx + r, cy), (cx - r + 1, cy + r))
+    if kind == "door":
+        return (
+            (cx - r, cy - r),
+            (cx + r, cy - r),
+            (cx + r, cy + r),
+            (cx - r, cy + r),
+        )
+    if kind == "shrine":
+        return ((cx, cy - r), (cx + r, cy + r - 1), (cx - r, cy + r - 1))
+    if kind == "ward_shrine":
+        return ((cx, cy + r), (cx + r, cy - r + 1), (cx - r, cy - r + 1))
+    if kind == "boss":
+        # Eight-point star: alternating outer/inner vertices,
+        # starting at the top point. Hollow in the renderer, so
+        # it never reads as the hero's filled diamond.
+        points = []
+        for index in range(16):
+            angle = -math.pi / 2 + index * math.pi / 8
+            extent = r if index % 2 == 0 else max(2, round(r * 0.55))
+            points.append(
+                (
+                    cx + round(extent * math.cos(angle)),
+                    cy + round(extent * math.sin(angle)),
+                )
+            )
+        return tuple(points)
+    if kind == "trap":
+        return (
+            (cx - r, cy - r),
+            (cx + r, cy + r),
+            (cx - r, cy + r),
+            (cx + r, cy - r),
+        )
+    if kind == "trap_spent":
+        return ((cx, cy),)
+    raise ValueError(f"unknown minimap marker kind: {kind!r}")

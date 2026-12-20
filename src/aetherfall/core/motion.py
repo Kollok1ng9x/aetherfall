@@ -17,10 +17,18 @@ from __future__ import annotations
 
 import math
 
-# A one-tile step slides over ~120ms: long enough to read as motion,
-# short enough that rapid key presses retarget it instead of feeling
-# queued behind it. Input is never delayed by a slide.
-SLIDE_MS = 120
+from aetherfall.core.glide import (
+    GLIDE_MS,
+    glide_fraction,
+    glide_offset,
+    glide_visual_position,
+    is_glideable_step,
+)
+
+# A one-tile step slides over ~120ms (see core/glide.py, which owns
+# the interpolation math; this module keeps the slide names the
+# rest of the game already imports, plus shake/floaters below).
+SLIDE_MS = GLIDE_MS
 # Hero-damage screen shake: a few pixels, decaying to zero quickly.
 SHAKE_MS = 180
 MAX_SHAKE_PX = 3
@@ -47,23 +55,21 @@ def ease_out_cubic(fraction: float) -> float:
 
 def slide_fraction(start_ms: int, now_ms: int, duration_ms: int = SLIDE_MS) -> float:
     """Raw (uneased) progress of a slide started at ``start_ms``."""
-    if duration_ms <= 0:
-        return 1.0
-    return clamp01((now_ms - start_ms) / duration_ms)
+    return glide_fraction(start_ms, now_ms, duration_ms)
 
 
 def is_slideable_step(
     previous: tuple[int, int], current: tuple[int, int]
 ) -> bool:
-    """True for a single-tile step (the only move worth sliding).
+    """True for a 1- or 2-tile observed jump (the moves worth sliding).
 
-    Teleports (blink scrolls, descending, loading) jump further and
-    must appear instantly on the destination tile, never glide
-    across walls; a zero step is not a slide either.
+    Two steps can land between rendered frames and still glide;
+    teleports jump further (and blinks snap explicitly via
+    ``VisualEffects.snap``), so they appear instantly on the
+    destination tile, never glide across walls. A zero step is
+    not a slide either.
     """
-    dx = abs(current[0] - previous[0])
-    dy = abs(current[1] - previous[1])
-    return 0 < max(dx, dy) <= 1
+    return is_glideable_step(previous, current)
 
 
 def slide_visual_position(
@@ -77,18 +83,19 @@ def slide_visual_position(
 ) -> tuple[float, float]:
     """Visual tile position (fractional) of a sliding fighter.
 
-    Starts exactly at ``from_position`` (which may itself be
-    fractional when a new step interrupts a slide mid-flight, so
-    retargeting never snaps back) and arrives exactly at
-    ``to_position`` once the duration elapses. Reduced motion is
-    always exactly at the destination.
+    Ease-in-out (see core/glide.py): starts exactly at
+    ``from_position`` — fractional when a new step interrupts a
+    slide mid-flight, so retargeting never snaps back — and
+    arrives exactly at ``to_position``. Reduced motion is always
+    exactly at the destination.
     """
-    if reduced_motion:
-        return (float(to_position[0]), float(to_position[1]))
-    eased = ease_out_cubic(slide_fraction(start_ms, now_ms, duration_ms))
-    return (
-        from_position[0] + (to_position[0] - from_position[0]) * eased,
-        from_position[1] + (to_position[1] - from_position[1]) * eased,
+    return glide_visual_position(
+        from_position,
+        to_position,
+        start_ms,
+        now_ms,
+        duration_ms=duration_ms,
+        reduced_motion=reduced_motion,
     )
 
 
@@ -108,17 +115,14 @@ def slide_offset(
     always under reduced motion); at the first frame it points back
     toward the tile the fighter just left.
     """
-    visual_x, visual_y = slide_visual_position(
+    return glide_offset(
         from_position,
         to_position,
         start_ms,
         now_ms,
+        tile_size=tile_size,
         duration_ms=duration_ms,
         reduced_motion=reduced_motion,
-    )
-    return (
-        round((visual_x - to_position[0]) * tile_size),
-        round((visual_y - to_position[1]) * tile_size),
     )
 
 

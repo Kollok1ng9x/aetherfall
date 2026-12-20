@@ -71,9 +71,16 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from aetherfall.core.brightness import apply_brightness
 from aetherfall.core.effects import scale_flash, scale_shake
+from aetherfall.core.glide import (
+    glide_duration_ms,
+    glide_hop_px,
+    step_tiles,
+)
+from aetherfall.core.glide import visual_position as _visual_position
 from aetherfall.core.motion import (
     MAX_FLOATERS,
     cap_floaters,
@@ -115,13 +122,20 @@ WALL_TORCH_SPACING = 6
 _WALL_TORCH_STREAM = 0x70C4
 
 
+@lru_cache(maxsize=8192)
 def shade(color: Color, factor: float) -> Color:
-    """``color`` scaled by ``factor``, clamped per channel."""
+    """``color`` scaled by ``factor``, clamped per channel.
+
+    Cached: explored-memory tiles re-derive the same shades every
+    frame (tools/frame_time.py profiled this as the top cost on a
+    fully explored floor). Pure function, so pixels are identical.
+    """
     return tuple(
         max(0, min(255, round(channel * factor))) for channel in color
     )  # type: ignore[return-value]
 
 
+@lru_cache(maxsize=8192)
 def wall_faces(base: Color) -> tuple[Color, Color, Color]:
     """(top, front, side) shades for an extruded wall tile.
 
@@ -132,6 +146,7 @@ def wall_faces(base: Color) -> tuple[Color, Color, Color]:
     return shade(base, 1.45), base, shade(base, 0.62)
 
 
+@lru_cache(maxsize=8192)
 def floor_bevel(base: Color) -> tuple[Color, Color]:
     """(lit edge, shadow edge) for a beveled floor tile."""
     return shade(base, 1.35), shade(base, 0.55)
@@ -484,6 +499,9 @@ class _Slide:
     from_position: tuple[float, float]
     to_position: tuple[int, int]
     start_ms: int
+    # 120ms per observed tile: a double-step between frames takes
+    # twice as long as a single step (core/glide.py).
+    duration_ms: int = 120
 
 
 @dataclass
@@ -662,6 +680,7 @@ class VisualEffects:
             if _slide_offset_px(
                 slide.from_position, slide.to_position,
                 slide.start_ms, now_ms,
+                duration_ms=slide.duration_ms,
             ) != (0, 0)
             or now_ms - slide.start_ms < 1
         }
@@ -670,7 +689,7 @@ class VisualEffects:
     def _track_slide(self, fighter, previous, current, visible, now_ms):
         """Start/retarget/clear one fighter's tile slide.
 
-        Only a visible single-tile step by a living fighter slides:
+        Only a visible 1- or 2-tile step by a living fighter slides:
         first sightings, unseen moves (which must not reveal action
         out of sight), teleports (blink), and deaths appear exactly
         on their tile. A step that interrupts a slide starts from
@@ -702,6 +721,7 @@ class VisualEffects:
                 existing.to_position,
                 existing.start_ms,
                 now_ms,
+                duration_ms=existing.duration_ms,
             )
         else:
             from_position = (
@@ -712,6 +732,9 @@ class VisualEffects:
             from_position=from_position,
             to_position=current.position,
             start_ms=now_ms,
+            duration_ms=glide_duration_ms(
+                step_tiles(previous.position, current.position)
+            ),
         )
 
     def _trim_floaters(self) -> None:
@@ -740,6 +763,56 @@ class VisualEffects:
             slide.start_ms,
             now_ms,
             tile_size=tile_size,
+            duration_ms=slide.duration_ms,
+            reduced_motion=reduced_motion,
+        )
+
+    def snap(self, fighter) -> None:
+        """Forget any glide and re-baseline ``fighter`` where it stands.
+
+        For teleports the observer cannot distinguish from a step
+        (a blink landing one or two tiles away): the game layer
+        calls this right after moving the fighter, so the next
+        frame draws it exactly on the destination tile instead of
+        gliding there. HP/aliveness baselines are untouched, so
+        hit effects that frame still register.
+        """
+        self._slides.pop(id(fighter), None)
+        seen = self._seen.get(id(fighter))
+        if seen is not None:
+            seen.position = fighter.position
+
+    def visual_position(
+        self, fighter, now_ms: int, *, tile_size: int = 24,
+        reduced_motion: bool = False,
+    ) -> tuple[float, float]:
+        """Fractional tile position where ``fighter`` is drawn now.
+
+        The logical tile plus the glide offset: anchors that
+        travel with the sprite (torch light, vignette, depth
+        sorting, markers) use this so they never snap a tile
+        ahead of the fighter. Exactly the logical tile at rest
+        and under reduced motion.
+        """
+        return _visual_position(
+            fighter.position,
+            self.slide_offset(
+                fighter, now_ms, tile_size=tile_size,
+                reduced_motion=reduced_motion,
+            ),
+            tile_size=tile_size,
+        )
+
+    def slide_hop(
+        self, fighter, now_ms: int, *, reduced_motion: bool = False,
+    ) -> int:
+        """Upward hop (px) of ``fighter``'s glide this frame, else 0."""
+        slide = self._slides.get(id(fighter))
+        if slide is None or slide.to_position != fighter.position:
+            return 0
+        return glide_hop_px(
+            slide.start_ms, now_ms,
+            duration_ms=slide.duration_ms,
             reduced_motion=reduced_motion,
         )
 
@@ -806,7 +879,10 @@ class VisualEffects:
             fighter, now_ms, tile_size=tile_size,
             reduced_motion=reduced_motion,
         )
-        offset = (offset[0] + slide[0], offset[1] + slide[1])
+        # The hop lifts the fighter off its ground shadow (which
+        # follows the slide alone) and settles it on arrival.
+        hop = self.slide_hop(fighter, now_ms, reduced_motion=reduced_motion)
+        offset = (offset[0] + slide[0], offset[1] + slide[1] - hop)
         flash = 0.0
         for effect in self._effects:
             if effect.kind != "hit":

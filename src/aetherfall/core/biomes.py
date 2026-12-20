@@ -17,6 +17,7 @@ brighter than floor tiles in both palettes.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache, lru_cache
 
 Color = tuple[int, int, int]
 Tint = tuple[float, float, float]
@@ -83,12 +84,14 @@ BIOMES: tuple[Biome, ...] = (
 FLOORS_PER_BIOME = 2
 
 
+@cache
 def biome_for_depth(depth: int) -> Biome:
     """The biome for a 1-based dungeon depth (clamped below at 1)."""
     band = (max(1, depth) - 1) // FLOORS_PER_BIOME
     return BIOMES[band % len(BIOMES)]
 
 
+@lru_cache(maxsize=1024)
 def apply_tint(color: Color, tint: Tint) -> Color:
     """``color`` scaled per channel by ``tint``, clamped to 0-255."""
     return tuple(  # type: ignore[return-value]

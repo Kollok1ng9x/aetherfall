@@ -52,6 +52,13 @@ from aetherfall.core.traps import Trap
 SAVE_FORMAT = "aetherfall-save"
 SAVE_VERSION = 1
 
+# Generous sanity caps (real saves are ~15 KB on a 44x28 grid): a
+# corrupt or hostile file must fail with SaveError, not exhaust memory
+# building a million-tile grid or entity list.
+MAX_GRID_DIMENSION = 256
+MAX_ROOMS = 1024
+MAX_STATUSES = 64
+
 _ITEM_KINDS = (
     "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon", "scroll",
     "key", "smoke",
@@ -261,6 +268,10 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
     inflicts = data.get("inflicts_status")  # type: ignore[union-attr]
     statuses_data = data.get("statuses", [])  # type: ignore[union-attr]
     _require(isinstance(statuses_data, list), f"Save field '{field}.statuses' must be a list.")
+    _require(
+        len(statuses_data) <= MAX_STATUSES,
+        f"Save field '{field}.statuses' has too many entries.",
+    )
     statuses = [
         _status_from_dict(entry, f"{field}.statuses[{index}]")
         for index, entry in enumerate(statuses_data)
@@ -455,7 +466,15 @@ def grid_from_rows(rows: object) -> Grid:
         all(isinstance(row, str) and row for row in rows),  # type: ignore[union-attr]
         "Save field 'grid' rows must be non-empty text.",
     )
+    _require(
+        len(rows) <= MAX_GRID_DIMENSION,  # type: ignore[arg-type]
+        "Save field 'grid' has too many rows.",
+    )
     width = len(rows[0])  # type: ignore[index]
+    _require(
+        width <= MAX_GRID_DIMENSION,
+        "Save field 'grid' rows are too wide.",
+    )
     _require(
         all(len(row) == width for row in rows),  # type: ignore[union-attr]
         "Save field 'grid' rows must all have the same width.",
@@ -472,6 +491,7 @@ def rooms_from_data(data: object, grid: Grid) -> list[Room]:
         isinstance(data, list) and bool(data),
         "Save field 'rooms' must be a non-empty list.",
     )
+    _require(len(data) <= MAX_ROOMS, "Save field 'rooms' has too many entries.")  # type: ignore[arg-type]
     rooms = []
     height = len(grid)
     width = len(grid[0])

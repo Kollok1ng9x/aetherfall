@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import json
 import os
+from functools import cache
 from pathlib import Path
 
 from aetherfall.core.brightness import normalize_brightness
@@ -83,6 +84,10 @@ _COLORBLIND_ENEMIES: dict[str, Color] = {
     # the rest, so poison never reads by color alone.
     "venom_viper": (150, 220, 0),
     "aether_warden": _REDDISH_PURPLE,
+    # Deep vermillion: darker and redder than the cultist's
+    # vermillion and the imp's orange; the bulky horned silhouette,
+    # P glyph, and BOSS label carry the rest.
+    "pyre_tyrant": (205, 55, 25),
 }
 _COLORBLIND_ENEMY_FALLBACK: Color = _VERMILLION
 _COLORBLIND_ITEMS: dict[str, Color] = {
@@ -196,6 +201,7 @@ def next_palette(palette: str) -> str:
     return PALETTE_COLORBLIND
 
 
+@cache
 def semantic_color(palette: str, name: str) -> Color:
     """A front-end semantic color (``hero``, ``boss``, ``target``...)."""
     table = _SEMANTIC[normalize_palette(palette)]
