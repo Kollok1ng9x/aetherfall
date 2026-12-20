@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.29.0). Descend floor by floor, fight what
+> Status: early development (v0.30.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -293,6 +293,18 @@ actively looked after:
   saves unchanged; reduced motion stills/dampens the motion,
   effects intensity 0 removes cloak and shafts, and the
   shapes/high-contrast modes skip decor and shafts.
+  Ground & shadow (0.30.0): fighters cast dynamic soft shadows
+  steered by the nearest visible torches/grates and the hero's
+  torchlight (boss/elite shadows scale up; intensity 0, lighting
+  off, shapes, and high-contrast keep the classic fixed drop
+  shadow); visible steps leave fading footprint/scuff trails in
+  the biome's ground material (boot/claw/dash silhouettes, only
+  on currently visible tiles so unseen movement never shows);
+  and damp floor tiles pool into puddles/sheen by biome and
+  depth, smearing hero/enemy/torch light downward as broken
+  specular reflection streaks. Presentation-only — rules,
+  seeds, and saves unchanged; reduced motion stills/steps the
+  motion and effects intensity 0 removes trails and sheen.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -652,6 +664,7 @@ ruff check src tests tools
 - [x] Guided tutorial floor, hero dash/whirlwind abilities with cooldowns, elite affixes (vampiric/thorns/swift/armored/explosive) (0.27.0)
 - [x] Biome/depth tile decals, movement glow trails + dash afterimages, sprite animation pass 2 (gaits/attack arcs/boss intro/death chunks), victory/death end-screen polish (0.28.0)
 - [x] Room decor (rugs/banners/floor patches), hero verlet cloak trail, volumetric torch/grate light shafts with dust motes (0.29.0)
+- [x] Dynamic entity shadows from visible light, footprint/scuff trails, wet-floor puddles with specular reflection streaks (0.30.0)
 
 ## Contributing
 

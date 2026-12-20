@@ -6,6 +6,31 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-19
+
+### Added
+
+- Dynamic entity shadows (pure `core/entity_shadows.py`,
+  rendering in `entity_shadows_render.py`): fighters cast soft
+  shadows steered by the nearest visible torches/grates and the
+  hero's torchlight; boss/elite shadows scale up and geometry
+  never flickers. Intensity 0, lighting off, shapes, and
+  high-contrast keep the classic fixed drop shadow.
+- Footprint/scuff trails (pure `core/footprints.py`, rendering
+  in `footprints_render.py`): visible steps leave fading boot,
+  claw, and dash-scuff silhouettes in the biome's ground
+  material, over tiles/decor but under vignette, entities, and
+  telegraphs. Drawn only on currently visible tiles, so unseen
+  movement never shows; reduced motion steps the fade and
+  intensity 0 removes them.
+- Wet-floor puddles and reflections (pure `core/wet_floor.py`,
+  rendering in `wet_floor_render.py`): damp floor tiles pool
+  into puddles/sheen by biome and depth, smearing hero, enemy,
+  and torch light downward as broken specular streaks. Visible
+  floor only, kept off markers; alpha follows effects
+  intensity, reduced motion stills the shimmer, and
+  shapes/high-contrast skip it. No RNG stream or save change.
+
 ## [0.29.0] - 2026-12-19
 
 ### Added
