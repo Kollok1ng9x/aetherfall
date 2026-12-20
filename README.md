@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.27.0). Descend floor by floor, fight what
+> Status: early development (v0.28.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -273,6 +273,16 @@ actively looked after:
   inspect; affixed elites trade part of the plain elite bonus, so
   Normal is not harder overall. Explosive corpses telegraph their
   blast with hatching, brackets, and countdown pips.
+  Living dungeon (0.28.0): biome/depth floor and wall decals
+  (cracks, moss, scorch, frost, runes) that never hide
+  telegraphs; movement glow trails and brighter dash
+  afterimages; sprite animation pass 2 — per-species walk
+  gaits, attack arcs with impact sparks, boss intro ring/rays/
+  name plate, per-species death chunks; and a polished
+  victory/death end screen with animated banner, framed run
+  summary, and drifting embers. All presentation-only:
+  deterministic rules, seeds, and saves are unchanged, and
+  reduced motion / effects intensity calm every new effect.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -630,6 +640,7 @@ ruff check src tests tools
 - [x] Hero classes with per-class records, depth events (darkness/rich veins/haunted/quiet), dart/alarm/teleport traps, animated title backdrop, damage-direction chevron, enemy death dissolve (0.25.0)
 - [x] Boss health bar + intro banner, enemy spawn-in reveal, lore/flavor text (en/pt-BR, F7), animation speed + log export accessibility, balance-sim bots (0.26.0)
 - [x] Guided tutorial floor, hero dash/whirlwind abilities with cooldowns, elite affixes (vampiric/thorns/swift/armored/explosive) (0.27.0)
+- [x] Biome/depth tile decals, movement glow trails + dash afterimages, sprite animation pass 2 (gaits/attack arcs/boss intro/death chunks), victory/death end-screen polish (0.28.0)
 
 ## Contributing
 

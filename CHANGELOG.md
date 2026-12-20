@@ -6,6 +6,33 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-19
+
+### Added
+
+- Biome/depth floor and wall tile decals (pure
+  `core/tile_texture.py`): cracks, moss, scorch, frost, and
+  rune marks vary by biome and depth, drawn under entities and
+  telegraphs at low contrast so readability never suffers.
+  Deterministic from position; no RNG stream or save change.
+- Movement glow trails and dash afterimages (pure
+  `core/glow_trails.py`): gliding fighters leave lag-sampled
+  ghosts (filled diamond for the hero, hollow tier rings for
+  enemies); a noted dash streaks brighter elongated
+  afterimages. Reduced motion / intensity 0 remove them;
+  unseen steps never trail.
+- Sprite animation pass 2 (pure `core/sprite_animation.py`):
+  per-species walk gaits ride the glide, noted attacks sweep
+  per-species arcs (or ranged streaks) with impact sparks, a
+  boss's first sighting plays an intro (expanding ring, rays,
+  name plate; steady under reduced motion), and death chunks
+  take per-species shapes/motions. Arcs are noted at the real
+  attack site, so trap/poison damage never swings a phantom
+  weapon and unseen attackers are never revealed.
+- Victory/death end-screen polish (pure `core/end_screen.py`):
+  animated banner with emblem, framed run summary, and
+  drifting embers across outcomes, palettes, and renderers.
+
 ## [0.27.0] - 2026-12-19
 
 ### Added
