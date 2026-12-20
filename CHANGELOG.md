@@ -6,6 +6,33 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-19
+
+### Added
+
+- Boss health bar and intro banner (pure `core/boss_bar.py`,
+  rendering in `boss_bar_render.py`): first sighting a boss
+  raises a named banner; a segmented health bar with pips then
+  tracks the fight until the boss falls. Shape/segment-first,
+  readable in both palettes and the shapes fallback.
+- Enemy spawn-in reveal animation (pure
+  `core/spawn_animation.py`): newly revealed enemies rise in
+  with scale/alpha and a glow ring instead of popping in;
+  reduced motion makes it instant, rules/seeds unchanged.
+- Lore and flavor text (pure `core/lore.py`): intro page,
+  biome lines on descend, boss taunts, item flavor, and death
+  epitaphs, with an English/pt-BR string table (`--lang`,
+  persisted; **F7** lore page; `--lore`/`--no-lore`).
+  Presentation only — never saved in the run.
+- Accessibility pass (pure `core/accessibility.py`): animation
+  speed 50/100/150% (**F10**, `--animation-speed`, persisted;
+  input/turns never wait on it), plain-text log export
+  (**F12**, `--log-export-path`) with symbols spelled out, and
+  a remappable fullscreen action with F11 as fixed fallback.
+- Balance simulation bots (`tools/balance_sim.py`): cautious
+  and aggressive auto-play policies over the real rules for
+  headless tuning runs; duel model unchanged.
+
 ## [0.25.0] - 2026-12-19
 
 ### Added

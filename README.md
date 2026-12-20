@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.25.0). Descend floor by floor, fight what
+> Status: early development (v0.26.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -249,6 +249,19 @@ actively looked after:
   damage-direction chevron at the board edge, and defeated
   enemies dissolve into blocks and drifting chunks instead of
   popping away.
+  Bosses & story (0.26.0): first sighting a boss raises an intro
+  banner and a named health bar with segment pips that tracks the
+  fight; newly revealed enemies rise in with a spawn-in reveal
+  (scale/alpha/glow ring, shape-first in the fallback renderer)
+  instead of popping in. Lore and flavor text — an intro page,
+  biome lines on descend, boss taunts, item flavor, death
+  epitaphs — in English or pt-BR (`--lang pt`, **F7** reads the
+  lore page, `--no-lore` silences it). Accessibility: animation
+  speed 50/100/150% (**F10**, `--animation-speed`), a plain-text
+  log export (**F12**) for screen readers and bug reports, and a
+  remappable fullscreen action (F11 always works as fallback).
+  A headless balance simulator (`tools/balance_sim.py`) auto-plays
+  cautious/aggressive bot policies for tuning.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -604,6 +617,7 @@ ruff check src tests tools
 - [x] Hit-stop + F4 effects intensity, F6 brightness, richer sprites, menu/death polish, low-HP vignette, status pips + enemy intent (0.23.0)
 - [x] Eased movement glides, framed shape-marker minimap, room variety (pillars/vault/decor), Pyre Tyrant second boss, shrine/boss-seal/low-HP sound cues, corrupt-save robustness, bestiary (0.24.0)
 - [x] Hero classes with per-class records, depth events (darkness/rich veins/haunted/quiet), dart/alarm/teleport traps, animated title backdrop, damage-direction chevron, enemy death dissolve (0.25.0)
+- [x] Boss health bar + intro banner, enemy spawn-in reveal, lore/flavor text (en/pt-BR, F7), animation speed + log export accessibility, balance-sim bots (0.26.0)
 
 ## Contributing
 
