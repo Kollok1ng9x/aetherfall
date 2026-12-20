@@ -116,6 +116,9 @@ _COLORBLIND_ITEM_KINDS: dict[str, Color] = {
 _COLORBLIND_TRAPS: dict[str, Color] = {
     "spike_trap": _WHITE,
     "snare_trap": _ORANGE,
+    "dart_trap": _VERMILLION,
+    "alarm_trap": _SKY_BLUE,
+    "teleport_trap": _REDDISH_PURPLE,
 }
 # Bluish green: distinct from trap orange/white, door orange/yellow,
 # stairs white, boss reddish purple, and hero yellow; the altar

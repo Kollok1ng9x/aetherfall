@@ -19,6 +19,11 @@ it contains (possibly none), so a bad records file can never crash
 the game or block a run. Writes are atomic (temp file, then replace)
 and happen only when a record is actually beaten.
 
+An additive ``class_records`` mapping beside ``records`` keeps the
+best run per difficulty *and* hero class; older files load with
+none, and a legacy overall best counts as the Wanderer class best
+(the pre-class hero is exactly the Wanderer profile).
+
 Beside it, ``~/.aetherfall/history.json`` (or ``$AETHERFALL_HISTORY``)
 keeps a short past-runs history: every finished run (difficulty,
 depth, kills, turns, seed, date, outcome), newest first, capped at
@@ -36,6 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aetherfall.core.difficulty import DIFFICULTIES
+from aetherfall.core.hero_classes import DEFAULT_HERO_CLASS, HERO_CLASSES
 
 RECORDS_FORMAT = "aetherfall-records"
 RECORDS_VERSION = 1
@@ -80,6 +86,9 @@ class RecordUpdate:
     # written (read-only home, full disk); the game carries on either
     # way and the death summary still notes the achievement.
     saved: bool
+    # Per-class best for the same run (only when a class was given).
+    is_new_class_best: bool = False
+    previous_class: BestRecord | None = None
 
 
 def default_records_path() -> Path:
@@ -112,6 +121,46 @@ def _record_from_data(data: object) -> BestRecord | None:
     return BestRecord(depth=depth, kills=kills, turns=turns, seed=seed)  # type: ignore[arg-type]
 
 
+def _load_records_data(
+    path: Path | None = None,
+) -> tuple[dict[str, BestRecord], dict[str, dict[str, BestRecord]]]:
+    """(overall, per-class) bests; missing/corrupt data yields empties."""
+    target = path if path is not None else default_records_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, {}
+    if not isinstance(data, dict):
+        return {}, {}
+    entries = data.get("records", data)
+    records: dict[str, BestRecord] = {}
+    if isinstance(entries, dict):
+        for key, entry in entries.items():
+            if key not in DIFFICULTIES:
+                continue
+            record = _record_from_data(entry)
+            if record is not None:
+                records[key] = record
+    class_records: dict[str, dict[str, BestRecord]] = {}
+    class_entries = data.get("class_records")
+    if isinstance(class_entries, dict):
+        for difficulty, per_class in class_entries.items():
+            if difficulty not in DIFFICULTIES or not isinstance(
+                per_class, dict
+            ):
+                continue
+            valid: dict[str, BestRecord] = {}
+            for hero_class, entry in per_class.items():
+                if hero_class not in HERO_CLASSES:
+                    continue
+                record = _record_from_data(entry)
+                if record is not None:
+                    valid[hero_class] = record
+            if valid:
+                class_records[difficulty] = valid
+    return records, class_records
+
+
 def load_records(path: Path | None = None) -> dict[str, BestRecord]:
     """Best record per difficulty; missing/corrupt data yields ``{}``.
 
@@ -119,40 +168,72 @@ def load_records(path: Path | None = None) -> dict[str, BestRecord]:
     difficulty cannot wipe the others. A bare ``{difficulty: record}``
     mapping (no format wrapper) is also accepted.
     """
-    target = path if path is not None else default_records_path()
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    entries = data.get("records", data)
-    if not isinstance(entries, dict):
-        return {}
-    records: dict[str, BestRecord] = {}
-    for key, entry in entries.items():
-        if key not in DIFFICULTIES:
-            continue
-        record = _record_from_data(entry)
-        if record is not None:
-            records[key] = record
-    return records
+    return _load_records_data(path)[0]
 
 
-def records_to_data(records: dict[str, BestRecord]) -> dict:
+def load_class_records(
+    path: Path | None = None,
+) -> dict[str, dict[str, BestRecord]]:
+    """Best record per difficulty and hero class (additive field).
+
+    Older records files have no ``class_records`` and yield ``{}``;
+    invalid difficulty/class/record entries are skipped like the
+    overall records. Never raises.
+    """
+    return _load_records_data(path)[1]
+
+
+def class_best(
+    records: dict[str, BestRecord],
+    class_records: dict[str, dict[str, BestRecord]],
+    difficulty: str,
+    hero_class: str,
+) -> BestRecord | None:
+    """Stored class best, with the legacy Wanderer fallback.
+
+    Runs before hero classes existed were played by exactly the
+    Wanderer profile, so a legacy overall best with no class entry
+    is that class's best too.
+    """
+    record = class_records.get(difficulty, {}).get(hero_class)
+    if record is None and hero_class == DEFAULT_HERO_CLASS:
+        return records.get(difficulty)
+    return record
+
+
+def _record_to_data(record: BestRecord) -> dict:
     return {
+        "depth": record.depth,
+        "kills": record.kills,
+        "turns": record.turns,
+        "seed": record.seed,
+    }
+
+
+def records_to_data(
+    records: dict[str, BestRecord],
+    class_records: dict[str, dict[str, BestRecord]] | None = None,
+) -> dict:
+    data: dict = {
         "format": RECORDS_FORMAT,
         "version": RECORDS_VERSION,
         "records": {
-            key: {
-                "depth": record.depth,
-                "kills": record.kills,
-                "turns": record.turns,
-                "seed": record.seed,
-            }
+            key: _record_to_data(record)
             for key, record in sorted(records.items())
         },
     }
+    # Additive: omitted entirely when empty, so a file written
+    # without class records is byte-identical to the old format.
+    if class_records:
+        data["class_records"] = {
+            difficulty: {
+                hero_class: _record_to_data(record)
+                for hero_class, record in sorted(per_class.items())
+            }
+            for difficulty, per_class in sorted(class_records.items())
+            if per_class
+        }
+    return data
 
 
 def update_record(
@@ -163,35 +244,74 @@ def update_record(
     kills: int,
     turns: int = 0,
     seed: int | None = None,
+    hero_class: str | None = None,
 ) -> RecordUpdate:
-    """Offer a finished run; persist it only if it beats the record.
+    """Offer a finished run; persist it only if it beats a record.
 
-    Never raises for a corrupt existing file or an unwritable target:
-    the result reports whether the run was a new best and whether it
-    was saved, and the caller decides what to tell the player.
+    The overall per-difficulty best always competes; when
+    ``hero_class`` names a valid class, the per-class best for that
+    difficulty competes too, and the file is written when either
+    is beaten (a class best can improve without beating the
+    overall best). Never raises for a corrupt existing file or an
+    unwritable target: the result reports what was beaten and
+    whether it was saved, and the caller decides what to tell
+    the player.
     """
     current = BestRecord(depth=depth, kills=kills, turns=turns, seed=seed)
-    records = load_records(path)
+    records, class_records = _load_records_data(path)
     previous = records.get(difficulty)
-    if difficulty not in DIFFICULTIES or not current.beats(previous):
+    valid_class = hero_class if hero_class in HERO_CLASSES else None
+    previous_class = (
+        class_best(records, class_records, difficulty, valid_class)
+        if valid_class is not None
+        else None
+    )
+    if difficulty not in DIFFICULTIES:
         return RecordUpdate(
             is_new_best=False, previous=previous, current=current, saved=False
         )
-    records[difficulty] = current
+    is_new_best = current.beats(previous)
+    is_new_class_best = valid_class is not None and current.beats(
+        previous_class
+    )
+    if not is_new_best and not is_new_class_best:
+        return RecordUpdate(
+            is_new_best=False,
+            previous=previous,
+            current=current,
+            saved=False,
+            is_new_class_best=False,
+            previous_class=previous_class,
+        )
+    if is_new_best:
+        records[difficulty] = current
+    if is_new_class_best and valid_class is not None:
+        class_records.setdefault(difficulty, {})[valid_class] = current
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(path.suffix + ".tmp")
         temporary.write_text(
-            json.dumps(records_to_data(records), indent=2) + "\n",
+            json.dumps(records_to_data(records, class_records), indent=2)
+            + "\n",
             encoding="utf-8",
         )
         temporary.replace(path)
     except OSError:
         return RecordUpdate(
-            is_new_best=True, previous=previous, current=current, saved=False
+            is_new_best=is_new_best,
+            previous=previous,
+            current=current,
+            saved=False,
+            is_new_class_best=is_new_class_best,
+            previous_class=previous_class,
         )
     return RecordUpdate(
-        is_new_best=True, previous=previous, current=current, saved=True
+        is_new_best=is_new_best,
+        previous=previous,
+        current=current,
+        saved=True,
+        is_new_class_best=is_new_class_best,
+        previous_class=previous_class,
     )
 
 
@@ -204,6 +324,7 @@ def run_summary_line(
     kills: int,
     turns: int,
     outcome: str = "fallen",
+    hero_class_label: str | None = None,
 ) -> str:
     """Copy-friendly one-line run summary for sharing a finished run.
 
@@ -215,29 +336,63 @@ def run_summary_line(
     """
     kill_word = "kill" if kills == 1 else "kills"
     turn_word = "turn" if turns == 1 else "turns"
+    class_text = f" {hero_class_label}" if hero_class_label else ""
     return (
-        f"Aetherfall {version} | {difficulty_label} | seed {seed} | "
+        f"Aetherfall {version} | {difficulty_label}{class_text} | "
+        f"seed {seed} | "
         f"depth {depth} | {kills} {kill_word} | {turns} {turn_word} | "
         f"{outcome}"
     )
 
 
-def new_best_note(update: RecordUpdate, difficulty_label: str) -> str:
-    """Death-summary note for a new best, or ``""`` when not beaten."""
-    if not update.is_new_best:
-        return ""
-    previous = update.previous
-    if previous is not None and update.current.depth == previous.depth:
+def new_best_note(
+    update: RecordUpdate,
+    difficulty_label: str,
+    hero_class_label: str | None = None,
+) -> str:
+    """Death-summary note for a new best, or ``""`` when not beaten.
+
+    An overall best is named first; a class-only best (the run did
+    not beat the overall record for its difficulty) names the
+    class instead, so the achievement is never silent.
+    """
+    if update.is_new_best:
+        previous = update.previous
+        if previous is not None and update.current.depth == previous.depth:
+            return (
+                f"New best kills at depth {update.current.depth} "
+                f"on {difficulty_label}!"
+            )
+        return f"New best depth on {difficulty_label}!"
+    if update.is_new_class_best and hero_class_label:
+        previous = update.previous_class
+        if previous is not None and update.current.depth == previous.depth:
+            return (
+                f"New {hero_class_label} best kills at depth "
+                f"{update.current.depth} on {difficulty_label}!"
+            )
         return (
-            f"New best kills at depth {update.current.depth} "
-            f"on {difficulty_label}!"
+            f"New {hero_class_label} best depth on {difficulty_label}!"
         )
-    return f"New best depth on {difficulty_label}!"
+    return ""
 
 
 def best_text(records: dict[str, BestRecord], difficulty: str) -> str:
     """Menu text for one difficulty's record (readable when absent)."""
     record = records.get(difficulty)
+    if record is None:
+        return "no best yet"
+    return f"best: {record.describe()}"
+
+
+def class_best_text(
+    records: dict[str, BestRecord],
+    class_records: dict[str, dict[str, BestRecord]],
+    difficulty: str,
+    hero_class: str,
+) -> str:
+    """Menu/records text for one class best (readable when absent)."""
+    record = class_best(records, class_records, difficulty, hero_class)
     if record is None:
         return "no best yet"
     return f"best: {record.describe()}"
@@ -256,14 +411,21 @@ class PastRun:
     seed: int | None = None
     date: str = ""
     outcome: str = "fallen"
+    # Additive: history written before hero classes loads as the
+    # Wanderer those runs were played by.
+    hero_class: str = DEFAULT_HERO_CLASS
 
-    def describe(self, difficulty_label: str) -> str:
+    def describe(
+        self, difficulty_label: str, hero_class_label: str | None = None
+    ) -> str:
         """One-line history entry for the records overlay."""
         enemy_word = "kill" if self.kills == 1 else "kills"
         seed_text = "seed ?" if self.seed is None else f"seed {self.seed}"
         date_text = f"{self.date} " if self.date else ""
+        class_text = f" {hero_class_label}" if hero_class_label else ""
         return (
-            f"{date_text}{difficulty_label}: depth {self.depth}, "
+            f"{date_text}{difficulty_label}{class_text}: "
+            f"depth {self.depth}, "
             f"{self.kills} {enemy_word}, {self.turns} turns, "
             f"{seed_text}, {self.outcome}"
         )
@@ -287,6 +449,9 @@ def _past_run_from_data(data: object) -> PastRun | None:
     seed = data.get("seed")
     date = data.get("date", "")
     outcome = data.get("outcome", "fallen")
+    hero_class = data.get("hero_class", DEFAULT_HERO_CLASS)
+    if hero_class not in HERO_CLASSES:
+        return None
     if difficulty not in DIFFICULTIES:
         return None
     if not (_is_int(depth) and depth >= 1):  # type: ignore[operator]
@@ -314,6 +479,7 @@ def _past_run_from_data(data: object) -> PastRun | None:
         seed=seed,
         date=date,
         outcome=outcome,  # type: ignore[arg-type]
+        hero_class=hero_class,  # type: ignore[arg-type]
     )
 
 
@@ -354,6 +520,7 @@ def history_to_data(runs: list[PastRun]) -> dict:
                 "seed": run.seed,
                 "date": run.date,
                 "outcome": run.outcome,
+                "hero_class": run.hero_class,
             }
             for run in runs[:HISTORY_LIMIT]
         ],
@@ -370,6 +537,7 @@ def append_history(
     seed: int | None = None,
     date: str | None = None,
     outcome: str = "fallen",
+    hero_class: str = DEFAULT_HERO_CLASS,
 ) -> tuple[list[PastRun], bool]:
     """Prepend one finished run, capped, written atomically.
 
@@ -380,7 +548,11 @@ def append_history(
     An unknown difficulty/outcome records nothing.
     """
     existing = load_history(path)
-    if difficulty not in DIFFICULTIES or outcome not in HISTORY_OUTCOMES:
+    if (
+        difficulty not in DIFFICULTIES
+        or outcome not in HISTORY_OUTCOMES
+        or hero_class not in HERO_CLASSES
+    ):
         return existing, False
     run = PastRun(
         difficulty=difficulty,
@@ -390,6 +562,7 @@ def append_history(
         seed=seed,
         date=date if date is not None else datetime.date.today().isoformat(),
         outcome=outcome,
+        hero_class=hero_class,
     )
     runs = [run, *existing][:HISTORY_LIMIT]
     try:

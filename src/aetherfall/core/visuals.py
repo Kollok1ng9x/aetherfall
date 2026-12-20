@@ -64,6 +64,14 @@ Three phases, all rendering-only:
   moves never slide. Reduced motion stills slides/shake/rising
   text (numbers appear statically and fade); the shapes fallback
   gets the same slide/lunge/flash/numbers as sprites.
+* Damage direction + death dissolve: an explicitly noted enemy
+  hit on the hero raises an edge-of-board chevron pointing at
+  the attacker (``core/damage_direction.py``; steady/short
+  under reduced motion, intensity-scaled but never invisible,
+  never attributed to a guessed attacker), and a death breaks
+  the silhouette into hash-dissolving blocks with rising chunk
+  particles (``core/death_dissolve.py``) instead of a plain
+  ghost fade. Both deterministic, no RNG stream, nothing saved.
 """
 
 from __future__ import annotations
@@ -74,6 +82,19 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from aetherfall.core.brightness import apply_brightness
+from aetherfall.core.damage_direction import (
+    INDICATOR_MS,
+    MAX_INDICATORS,
+    IndicatorState,
+    direction_vector,
+    resolve_indicator,
+    sector_name,
+)
+from aetherfall.core.death_dissolve import (
+    DISSOLVE_MS,
+    DissolveState,
+    resolve_dissolve,
+)
 from aetherfall.core.effects import scale_flash, scale_shake
 from aetherfall.core.glide import (
     glide_duration_ms,
@@ -104,7 +125,8 @@ TORCH_EDGE_BRIGHTNESS = 0.68
 BOB_PERIOD_MS = 1200
 HIT_EFFECT_MS = 420
 FLOATER_MS = 750
-DEATH_EFFECT_MS = 650
+# Death dissolve (core/death_dissolve.py); ghosts() shares it.
+DEATH_EFFECT_MS = DISSOLVE_MS
 PARTICLE_MS = 600
 
 # Flicker amplitude: at most ±3% beside the hero, fading to zero at
@@ -477,6 +499,12 @@ class _Effect:
     direction: tuple[int, int] = (0, 0)  # lunge/recoil direction, in px sign
     target_id: int = 0
     attacker_id: int = 0
+    # Damage-direction: hero tile is ``position``; these carry the
+    # explicitly noted attacker tile and the damage dealt.
+    attacker_position: tuple[int, int] | None = None
+    amount: int = 0
+    # Death dissolve: data-file color (palette remaps at draw).
+    color: tuple[int, int, int] = (255, 255, 255)
 
     def fraction(self, now_ms: int) -> float:
         if self.duration_ms <= 0:
@@ -525,6 +553,11 @@ class VisualEffects:
     _pending_bursts: list[tuple[str, tuple[int, int]]] = field(
         default_factory=list
     )
+    # (hero tile, attacker tile, damage) noted during a turn,
+    # materialised on the next observed frame like bursts.
+    _pending_indicators: list[
+        tuple[tuple[int, int], tuple[int, int], int]
+    ] = field(default_factory=list)
 
     def reset(self) -> None:
         self._seen.clear()
@@ -533,6 +566,9 @@ class VisualEffects:
         self._effects.clear()
         self._last_ms = None
         self._shrines_seen.clear()
+        # A noted hit belongs to the floor it happened on; a new
+        # floor/load must never point at the old floor's attacker.
+        self._pending_indicators.clear()
         # Pending bursts survive a reset on purpose: descending
         # resets the observer for the new floor, then queues the
         # descend burst to materialise on the next rendered frame.
@@ -546,6 +582,31 @@ class VisualEffects:
         and is dropped silently if no frame is ever drawn.
         """
         self._pending_bursts.append((kind, position))
+
+    def note_hero_damage(
+        self,
+        hero_position: tuple[int, int],
+        attacker_position: tuple[int, int],
+        damage: int = 1,
+    ) -> bool:
+        """Note an enemy hit on the hero for the direction chevron.
+
+        Called by the game at the actual attack site (melee and
+        ranged), so attribution is exact — trap/poison damage,
+        which never calls this, raises no chevron instead of
+        blaming the nearest enemy. The chevron materialises on
+        the next observed frame (the turn has no render clock),
+        merges with a same-sector chevron already showing, and
+        is capped at ``MAX_INDICATORS`` directions. Returns
+        False when there is nothing to point at (same tile or
+        no damage).
+        """
+        if damage <= 0 or direction_vector(hero_position, attacker_position) is None:
+            return False
+        self._pending_indicators.append(
+            (hero_position, attacker_position, damage)
+        )
+        return True
 
     def observe(self, entries, now_ms: int, *, shrines=()):
         """Record one frame; return the hits seen this frame.
@@ -580,6 +641,62 @@ class VisualEffects:
                 )
             )
         self._pending_bursts.clear()
+        for hero_pos, attacker_pos, damage in self._pending_indicators:
+            unit = direction_vector(hero_pos, attacker_pos)
+            if unit is None:
+                continue
+            sector = sector_name(unit)
+            # Same direction again: refresh that chevron (keeping
+            # the bigger hit's size) instead of stacking duplicates.
+            for effect in self._effects:
+                if (
+                    effect.kind == "damage_direction"
+                    and effect.attacker_position is not None
+                    and sector_name(
+                        direction_vector(
+                            effect.position, effect.attacker_position
+                        )
+                        or (1.0, 0.0)
+                    )
+                    == sector
+                ):
+                    damage = max(damage, effect.amount)
+            self._effects = [
+                effect
+                for effect in self._effects
+                if not (
+                    effect.kind == "damage_direction"
+                    and effect.attacker_position is not None
+                    and sector_name(
+                        direction_vector(
+                            effect.position, effect.attacker_position
+                        )
+                        or (1.0, 0.0)
+                    )
+                    == sector
+                )
+            ]
+            self._effects.append(
+                _Effect(
+                    kind="damage_direction",
+                    position=hero_pos,
+                    start_ms=now_ms,
+                    duration_ms=INDICATOR_MS,
+                    attacker_position=attacker_pos,
+                    amount=damage,
+                )
+            )
+        self._pending_indicators.clear()
+        indicators = [
+            e for e in self._effects if e.kind == "damage_direction"
+        ]
+        if len(indicators) > MAX_INDICATORS:
+            keep = {id(e) for e in indicators[-MAX_INDICATORS:]}
+            self._effects = [
+                e
+                for e in self._effects
+                if e.kind != "damage_direction" or id(e) in keep
+            ]
         for shrine, visible in shrines:
             spent = bool(getattr(shrine, "spent", False))
             previous_spent = self._shrines_seen.get(id(shrine))
@@ -615,6 +732,9 @@ class VisualEffects:
                         fighter_key=getattr(fighter, "key", ""),
                         name=fighter.name,
                         is_hero=is_hero,
+                        color=tuple(
+                            getattr(fighter, "color", (255, 255, 255))
+                        ),
                     )
                 )
                 self._effects.append(
@@ -946,6 +1066,80 @@ class VisualEffects:
                 )
             )
         return result
+
+    def damage_indicators(
+        self,
+        now_ms: int,
+        *,
+        board_size_px: tuple[int, int],
+        tile_size: int = 24,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[IndicatorState, ...]:
+        """Active edge chevrons pointing at noted attackers.
+
+        ``intensity`` is the raw 0/50/100 preference (not the
+        reduced-motion-overridden effective value): the chevron
+        is information, so intensity scales it with a floor and
+        reduced motion makes it steady/short instead of hiding
+        it (see ``core/damage_direction.py``). Empty when no
+        enemy hit was noted — trap/poison damage never points.
+        """
+        result = []
+        for effect in self._effects:
+            if (
+                effect.kind != "damage_direction"
+                or effect.attacker_position is None
+            ):
+                continue
+            state = resolve_indicator(
+                effect.position,
+                effect.attacker_position,
+                effect.start_ms,
+                now_ms,
+                board_size_px=board_size_px,
+                tile_size=tile_size,
+                damage=effect.amount,
+                intensity=intensity,
+                reduced_motion=reduced_motion,
+            )
+            if state is not None:
+                result.append(state)
+        return tuple(result)
+
+    def dissolves(
+        self,
+        now_ms: int,
+        *,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[DissolveState, ...]:
+        """Active death dissolves (see ``core/death_dissolve.py``).
+
+        Same deaths :meth:`ghosts` reports, resolved richer:
+        block breakup, shrink/rise, and chunk particles scaled
+        by the raw effects ``intensity``; reduced motion is a
+        short plain fade with no particles. Unseen deaths never
+        appear (the observer only records visible transitions).
+        """
+        result = []
+        for effect in self._effects:
+            if effect.kind != "death":
+                continue
+            state = resolve_dissolve(
+                effect.position,
+                effect.name,
+                effect.fighter_key,
+                effect.is_hero,
+                effect.color,
+                effect.start_ms,
+                now_ms,
+                intensity=intensity,
+                reduced_motion=reduced_motion,
+            )
+            if state is not None:
+                result.append(state)
+        return tuple(result)
 
     def particles(self, now_ms: int, *, reduced_motion: bool = False):
         """Active burst particles.

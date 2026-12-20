@@ -104,6 +104,7 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         ),
         "statuses": [status_to_dict(status) for status in fighter.statuses],
         "aiming": fighter.aiming,
+        "alerted_turns": fighter.alerted_turns,
         "is_boss": fighter.is_boss,
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
@@ -150,6 +151,12 @@ def trap_to_dict(trap: Trap) -> dict:
         "glyph": trap.glyph,
         "revealed": trap.revealed,
         "triggered": trap.triggered,
+        "effect": trap.effect,
+        "range": trap.range,
+        "radius": trap.radius,
+        "duration": trap.duration,
+        "armed": trap.armed,
+        "armed_at_turn": trap.armed_at_turn,
     }
 
 
@@ -323,6 +330,7 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         ),
         statuses=statuses,
         aiming=_as_bool(data.get("aiming", False), f"{field}.aiming"),  # type: ignore[union-attr]
+        alerted_turns=_as_int(data.get("alerted_turns", 0), f"{field}.alerted_turns", minimum=0),  # type: ignore[union-attr]
         is_boss=is_boss,
         is_elite=is_elite,
         elite_drop=elite_drop,
@@ -391,6 +399,12 @@ def trap_from_dict(data: object, field: str) -> Trap:
         status_key is None or (isinstance(status_key, str) and bool(status_key)),
         f"Save field '{field}.status_key' must be text or null.",
     )
+    effect = data.get("effect", "")  # type: ignore[union-attr]
+    _require(
+        isinstance(effect, str)
+        and effect in ("", "dart", "alarm", "teleport"),
+        f"Save field '{field}.effect' must be a known trap effect.",
+    )
     glyph = data.get("glyph", "^")  # type: ignore[union-attr]
     _require(
         isinstance(glyph, str) and len(glyph) == 1,
@@ -406,6 +420,12 @@ def trap_from_dict(data: object, field: str) -> Trap:
         glyph=glyph,  # type: ignore[arg-type]
         revealed=_as_bool(data.get("revealed", False), f"{field}.revealed"),  # type: ignore[union-attr]
         triggered=_as_bool(data.get("triggered", False), f"{field}.triggered"),  # type: ignore[union-attr]
+        effect=effect,  # type: ignore[arg-type]
+        range=_as_int(data.get("range", 4), f"{field}.range", minimum=1),  # type: ignore[union-attr]
+        radius=_as_int(data.get("radius", 10), f"{field}.radius", minimum=1),  # type: ignore[union-attr]
+        duration=_as_int(data.get("duration", 6), f"{field}.duration", minimum=1),  # type: ignore[union-attr]
+        armed=_as_bool(data.get("armed", False), f"{field}.armed"),  # type: ignore[union-attr]
+        armed_at_turn=_as_int(data.get("armed_at_turn", -1), f"{field}.armed_at_turn", minimum=-1),  # type: ignore[union-attr]
     )
 
 

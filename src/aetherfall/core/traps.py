@@ -1,7 +1,11 @@
 """Data-driven trap tiles: hidden until spotted or stepped on.
 
 Trap definitions live in ``data/traps.json`` (``spike_trap`` deals flat
-damage, ``snare_trap`` inflicts stun). Placement is deterministic for
+damage, ``snare_trap`` inflicts stun, ``dart_trap`` telegraphs a shot
+down its row, ``alarm_trap`` alerts nearby enemies, and
+``teleport_trap`` relocates the hero to a safe tile). New kinds are
+level-gated (``min_level``) and weighted (``weight``) so early floors
+stay spike/snare and the classics remain the most common. Placement is deterministic for
 a given floor seed and avoids the hero's spawn room, the stairs, enemy
 and item spawns, and other traps, so a floor's layout, enemies, and
 items are exactly what they were before traps existed — traps only
@@ -19,6 +23,17 @@ Rules (kept small and predictable, like status effects):
 * Spike damage is flat: armor does not reduce it. Snare stun uses the
   normal stun rules, including stun immunity — a steadied hero shakes
   the snare off, but the trap is still spent.
+* A dart trap only *arms* when stepped on (a loud click, no damage).
+  At the end of the hero's next turn it fires once if the hero is
+  still in its row within ``range`` with clear sight —
+  moving off the line (or behind a wall) is the counterplay, and the
+  trap is spent either way. Dart damage is flat and conservative.
+* An alarm trap deals no damage: living non-boss enemies within
+  ``radius`` become alerted for ``duration`` turns and hunt the hero
+  even beyond normal aggro range; the alert then expires.
+* A teleport trap deals no damage: the hero is moved to a random
+  safe floor tile (never stairs/enemy/item/trap/shrine/door tiles),
+  deterministically for the run state.
 """
 
 from __future__ import annotations
@@ -27,6 +42,7 @@ import random
 from dataclasses import dataclass
 
 from aetherfall.core.map_gen import Grid, Room, is_walkable
+from aetherfall.core.ranged import has_line_of_sight
 
 # Traps per floor grow slowly with depth, capped so late floors stay
 # readable: 2 on level 1, +1 every two levels, at most 6.
@@ -47,6 +63,14 @@ class Trap:
     glyph: str = "^"
     revealed: bool = False
     triggered: bool = False
+    # Additive variety fields (older saves load with the defaults):
+    # effect "" is the classic damage/status behaviour.
+    effect: str = ""
+    range: int = 4
+    radius: int = 10
+    duration: int = 6
+    armed: bool = False
+    armed_at_turn: int = -1
 
 
 def trap_from_template(
@@ -61,6 +85,10 @@ def trap_from_template(
         status_key=template.get("status_on_hit"),
         color=tuple(template.get("color", (255, 255, 255))),
         glyph=str(template.get("glyph", "^"))[:1] or "^",
+        effect=str(template.get("effect", "")),
+        range=max(1, int(template.get("range", 4))),
+        radius=max(1, int(template.get("radius", 10))),
+        duration=max(1, int(template.get("duration", 6))),
     )
 
 
@@ -85,9 +113,11 @@ def place_traps(
     include the hero spawn, the stairs, and every enemy/item spawn.
     Candidates are shuffled with a floor-seeded RNG and taken greedily
     with no two traps adjacent, so the same seed and level always
-    produce the same traps. Trap types cycle through the data file
-    (shuffled), so both kinds appear whenever at least two are placed.
-    Fewer traps are placed when a floor has too few candidate tiles.
+    produce the same traps. Trap types are drawn from a weighted bag
+    of the kinds unlocked at this level (``min_level``/``weight`` in
+    the data file), shuffled with the same RNG, so classics stay most
+    common and new kinds phase in with depth. Fewer traps are placed
+    when a floor has too few candidate tiles.
     """
     if not templates or len(rooms) < 2:
         return []
@@ -112,9 +142,29 @@ def place_traps(
         ):
             continue
         positions.append(position)
-    keys = sorted(templates)
-    plan = [keys[index % len(keys)] for index in range(len(positions))]
-    rng.shuffle(plan)
+    bag: list[str] = []
+    for key in sorted(templates):
+        template = templates[key]
+        if level < int(template.get("min_level", 1)):
+            continue
+        bag.extend([key] * max(1, int(template.get("weight", 1))))
+    if not bag:  # every kind gated above this level: fall back to all
+        bag = sorted(templates)
+    rng.shuffle(bag)
+    # Greedy no-repeat-adjacent draw so a floor mixes kinds (floor 1
+    # always gets one spike and one snare) while weights still govern
+    # the overall mix on deeper floors.
+    plan: list[str] = []
+    pool = list(bag)
+    while len(plan) < len(positions):
+        if not pool:
+            pool = list(bag)
+            rng.shuffle(pool)
+        pick = next(
+            (key for key in pool if not plan or key != plan[-1]), pool[0]
+        )
+        pool.remove(pick)
+        plan.append(pick)
     return [
         trap_from_template(key, templates[key], position)
         for key, position in zip(plan, positions, strict=True)
@@ -150,3 +200,19 @@ def reveal_adjacent_traps(
             trap.revealed = True
             spotted.append(trap)
     return spotted
+
+
+def dart_threatens(
+    trap: Trap, hero_position: tuple[int, int], grid: Grid
+) -> bool:
+    """True if an armed dart trap's shot would hit the hero now.
+
+    The dart travels along the trap's row up to ``range`` tiles;
+    standing on the trap itself counts, walls block the shot. Row
+    only (not column) so stepping up or down always dodges it.
+    """
+    if hero_position[1] != trap.position[1]:
+        return False
+    if abs(hero_position[0] - trap.position[0]) > trap.range:
+        return False
+    return has_line_of_sight(grid, trap.position, hero_position)

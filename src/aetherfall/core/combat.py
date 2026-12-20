@@ -32,6 +32,8 @@ class Fighter:
     # Ranged telegraph: an archer spends one turn aiming (visible to the
     # player) before it may fire, so the shot can be answered.
     aiming: bool = False
+    # Alarm-trap alert: turns left hunting the hero beyond aggro range.
+    alerted_turns: int = 0
     # Bosses guard the stairs on every fifth level; identity is saved so
     # stair blocking and the one-time reward survive save/load.
     is_boss: bool = False
