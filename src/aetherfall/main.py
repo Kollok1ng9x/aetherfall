@@ -69,6 +69,7 @@ from aetherfall.core.effects import (
     hitstop_duration_ms,
     normalize_effects_intensity,
 )
+from aetherfall.core.elite_aura import resolve_auras
 from aetherfall.core.elites import (
     AffixSettings,
     EliteSettings,
@@ -85,6 +86,11 @@ from aetherfall.core.entity_shadows import (
     resolve_entity_shadow,
     shadow_scale,
     torch_light,
+)
+from aetherfall.core.floor_transition import (
+    MODE_INSTANT,
+    FloorTransition,
+    transition_mode,
 )
 from aetherfall.core.fov import compute_fov
 from aetherfall.core.hero_classes import (
@@ -105,6 +111,7 @@ from aetherfall.core.light_shafts import (
     grate_positions,
     resolve_light_shafts,
 )
+from aetherfall.core.loot_beams import resolve_loot_beams
 from aetherfall.core.lore import (
     LANGUAGES,
     biome_lore,
@@ -231,6 +238,7 @@ from aetherfall.core.status_display import (
     pip_text,
     status_label,
 )
+from aetherfall.core.torch_smoke import resolve_torch_smoke
 from aetherfall.core.traps import (
     Trap,
     dart_threatens,
@@ -268,7 +276,10 @@ from aetherfall.core.visuals import (
     wall_torch_positions,
 )
 from aetherfall.core.wet_floor import reflection_streaks, wet_tiles
+from aetherfall.death_dissolve_render import draw_death_dissolve_motes
+from aetherfall.elite_aura_render import draw_elite_auras
 from aetherfall.entity_shadows_render import draw_entity_shadow
+from aetherfall.floor_transition_render import draw_floor_transition
 from aetherfall.footprints_render import draw_footprints
 from aetherfall.keybindings import (
     DEFAULT_KEYBINDINGS,
@@ -280,6 +291,7 @@ from aetherfall.keybindings import (
     move_keys_text,
 )
 from aetherfall.light_shafts_render import draw_grate, draw_light_shafts
+from aetherfall.loot_beams_render import draw_loot_beams
 from aetherfall.low_health_render import draw_low_health_vignette
 from aetherfall.menu_render import (
     draw_death_banner as draw_death_screen,
@@ -320,6 +332,7 @@ from aetherfall.sprites import (
     resolve_renderer,
 )
 from aetherfall.telegraph import draw_explosion_telegraphs, draw_telegraphs
+from aetherfall.torch_smoke_render import draw_torch_smoke
 from aetherfall.wet_floor_render import draw_wet_floor
 
 GRID_WIDTH = 44
@@ -839,6 +852,14 @@ class Game:
         # transient presentation state, reset per floor, never
         # saved and never read by rules (core/boss_bar.py).
         self.boss_bar = BossBarTracker()
+        # Floor-descent transition (core/floor_transition.py):
+        # queued by descend(), painted by draw(), skipped by any
+        # keypress. Transient presentation state, never saved and
+        # never read by rules; the snapshot is the old floor's
+        # board as last drawn while standing on the stairs, so
+        # the iris can close over the floor being left.
+        self.floor_transition: FloorTransition | None = None
+        self._floor_snapshot: pygame.Surface | None = None
         # Hit-stop clock: maps real ticks to the animation clock
         # draw() renders with, freezing it briefly on impactful
         # hits. Transient, never saved, input never waits on it.
@@ -2537,6 +2558,8 @@ class Game:
         game.log_export_path = None
         game.visual_effects = VisualEffects()
         game.boss_bar = BossBarTracker()
+        game.floor_transition = None
+        game._floor_snapshot = None
         game.hit_stop = HitStopClock()
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
@@ -3001,6 +3024,17 @@ class Game:
         self._update_fov()
         self._spot_traps()
 
+    def skip_floor_transition(self) -> None:
+        """End the descent transition now (any keypress skips it).
+
+        Presentation only: the new floor is already generated, so
+        skipping just drops the animation and its snapshot.
+        """
+        if self.floor_transition is not None:
+            self.floor_transition.skip()
+        self.floor_transition = None
+        self._floor_snapshot = None
+
     def descend(self) -> None:
         """Go down the stairs to the next, harder level."""
         if not self.player.is_alive:
@@ -3051,6 +3085,27 @@ class Game:
         # Rendering-only celebration burst on the next drawn frame
         # (queued after the floor reset so it survives it).
         self.visual_effects.queue_burst("descend", self.player.position)
+        # Descent transition (core/floor_transition.py): the floor
+        # has already swapped above — rules/saves/RNG never wait
+        # on presentation — so this only queues the iris/fade +
+        # depth banner for draw() to paint over the old floor's
+        # snapshot, then reveal the new floor. Effects intensity
+        # 0 queues nothing (instant cut, as before); reduced
+        # motion gets the quick fade. Any keypress skips it.
+        mode = transition_mode(
+            reduced_motion=self.reduced_motion,
+            effects_intensity=self.effects_intensity,
+        )
+        if mode == MODE_INSTANT:
+            self.floor_transition = None
+            self._floor_snapshot = None
+        else:
+            self.floor_transition = FloorTransition(
+                depth=self.level,
+                biome_name=self.biome.name,
+                tagline=self.biome.tagline,
+                mode=mode,
+            )
         message = (
             f"You descend to level {self.level} — the {self.biome.name}. "
             f"{self.biome.tagline}"
@@ -5416,7 +5471,26 @@ def draw(
     specular reflection streaks (core/wet_floor.py; visible
     floor only, markers stay dry, alpha scaled by effects
     intensity, shimmer stilled by reduced motion, absent in
-    shapes/high-contrast).
+    shapes/high-contrast), visible floor loot raises a
+    rarity beam + tier-shaped ground ring with rising sparkle
+    motes (core/loot_beams.py; height/shape encode tier, not
+    color alone, over floor/decor under entities/telegraphs,
+    intensity 0 removes it leaving the classic item glow,
+    reduced motion stills it, shapes/high-contrast keep only
+    the minimal ring outline), and taking the stairs plays a
+    ~600ms iris descent transition with a depth/biome banner
+    (core/floor_transition.py; reduced motion fades instead,
+    effects intensity 0 cuts instantly, any keypress skips),
+    and visible elites/bosses stand in a
+    subtle pulsing ground aura — elite diamond, boss double
+    octagon, vertex pips counting the tier (core/elite_aura.py;
+    under entities/telegraphs, steady under reduced motion,
+    removed by effects intensity 0, flat outline in shapes),
+    and visible wall torches trail soft
+    smoke wisps up the wall face (core/torch_smoke.py; visible
+    torches only, alpha scaled by effects intensity, stilled by
+    reduced motion, absent in shapes/high-contrast, below
+    torches/entities/telegraphs/markers).
     ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
@@ -5808,6 +5882,24 @@ def draw(
                 ),
                 tile=TILE_SIZE, mode=mode, palette=palette,
             )
+        # Torch smoke wisps (core/torch_smoke.py): soft puffs
+        # rising and curling from visible wall torches up the
+        # wall face; the plume's shape depends only on its
+        # torch, so it reveals no layout above. Alpha follows
+        # the effects-intensity setting (0 removes them);
+        # reduced motion stills the plume. Below torches/
+        # entities/telegraphs/markers, like the atmosphere.
+        draw_torch_smoke(
+            board,
+            resolve_torch_smoke(
+                wall_torches,
+                game.visible,
+                now_ms,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            ),
+            tile=TILE_SIZE, mode=mode, palette=palette,
+        )
     for torch_position in wall_torches:
         if torch_position in game.explored:
             draw_wall_torch(
@@ -6001,21 +6093,40 @@ def draw(
                     reduced_motion=game.reduced_motion,
                 ),
             )
-    for item in game.items:
-        if item.position in game.visible:
-            draw_glow(
-                board, item.position,
-                item_color(
-                    palette, key=item.key, kind=item.kind,
-                    default_color=item.color,
-                ),
-                tile=TILE_SIZE, mode=mode,
-                strength=glow_pulse(
-                    now_ms,
-                    item.position[0] * 31 + item.position[1] * 17,
-                    reduced_motion=game.reduced_motion,
-                ),
-            )
+    # Loot rarity beams (core/loot_beams.py): a soft vertical
+    # beam + tier-shaped ground ring + rising sparkles over
+    # visible floor loot, taller/brighter for rarer finds, over
+    # floor/decor but under entities/telegraphs. Raw intensity
+    # (not the reduced-motion-zeroed one): intensity 0 removes
+    # beams and the classic item glow below returns; reduced
+    # motion keeps a static beam. Shapes/high-contrast collapse
+    # to the minimal ring outline inside the renderer.
+    loot_beams = resolve_loot_beams(
+        game.items,
+        game.visible,
+        now_ms,
+        intensity=game.effects_intensity,
+        reduced_motion=game.reduced_motion,
+    )
+    draw_loot_beams(
+        board, loot_beams, tile=TILE_SIZE, mode=mode, palette=palette,
+    )
+    if not loot_beams:
+        for item in game.items:
+            if item.position in game.visible:
+                draw_glow(
+                    board, item.position,
+                    item_color(
+                        palette, key=item.key, kind=item.kind,
+                        default_color=item.color,
+                    ),
+                    tile=TILE_SIZE, mode=mode,
+                    strength=glow_pulse(
+                        now_ms,
+                        item.position[0] * 31 + item.position[1] * 17,
+                        reduced_motion=game.reduced_motion,
+                    ),
+                )
     # Movement glow trails + dash afterimages (core/glow_trails.py):
     # lag-sampled ghosts along each visible fighter's glide path,
     # above tiles/vignette/glows but below every entity, particle,
@@ -6049,6 +6160,34 @@ def draw(
             ),
             tile=TILE_SIZE, mode=mode, palette=palette,
         )
+    # Elite/boss ground auras (core/elite_aura.py): a subtle
+    # pulsing ring under each visible living elite (ground
+    # diamond) and boss (double ground octagon) — shape, not
+    # color alone, in both renderers. Above tiles/glows/trails/
+    # cloak but below every entity and telegraph, travelling with
+    # the glide; raw intensity like the shafts (0 removes it,
+    # reduced motion holds a steady ring instead of deleting it),
+    # and the resolver rings nothing unseen, dead, or normal.
+    draw_elite_auras(
+        board,
+        resolve_auras(
+            [
+                (
+                    enemy,
+                    game.visual_effects.visual_position(
+                        enemy, now_ms, tile_size=TILE_SIZE,
+                        reduced_motion=game.reduced_motion,
+                    ),
+                )
+                for enemy in game.enemies
+            ],
+            game.visible,
+            now_ms,
+            intensity=game.effects_intensity,
+            reduced_motion=game.reduced_motion,
+        ),
+        tile=TILE_SIZE, mode=mode, palette=palette,
+    )
     entities = []
     for shrine in game.shrines:
         if shrine.position in game.explored:
@@ -6097,18 +6236,26 @@ def draw(
             tile=TILE_SIZE, mode=mode, palette=palette,
         )
     # Death dissolves and floating numbers above the entities,
-    # below the target/boss/inspect markers. The silhouette
-    # breaks into blocks with chunk particles (sprites) instead
-    # of a plain ghost fade; shapes/reduced motion keep a plain
-    # short fade (see core/death_dissolve.py).
+    # below the target/boss/inspect markers and telegraphs. The
+    # silhouette breaks into blocks with chunk particles
+    # (sprites) instead of a plain ghost fade, and enemies shed
+    # biome motes (elite/boss ring included) over it; shapes /
+    # high-contrast keep a fading tier outline, reduced motion a
+    # short fade with static motes (core/death_dissolve.py,
+    # death_dissolve_render.py). Visible tiles only.
     for dissolve in game.visual_effects.dissolves(
         now_ms,
         intensity=game.effects_intensity,
         reduced_motion=game.reduced_motion,
+        visible=game.visible,
     ):
         draw_death_dissolve(
             board, dissolve, font, tile=TILE_SIZE, mode=mode,
             palette=palette, reduced_motion=game.reduced_motion,
+        )
+        draw_death_dissolve_motes(
+            board, dissolve, tile=TILE_SIZE, mode=mode,
+            palette=palette,
         )
     # Attack arcs/streaks and boss intros above entities and
     # dissolves, below floaters/telegraphs/markers. Arcs come
@@ -6486,6 +6633,55 @@ def draw(
     if game.overlay is not None:
         # Overlays sit above the board and the difficulty menu.
         _draw_overlay(screen, game, font, palette, mode=mode)
+    # Floor-descent transition (core/floor_transition.py): painted
+    # last, over board/HUD/overlays, on the real clock so hit-stop
+    # or animation speed can never stretch it past ~600ms. While
+    # it closes, the old floor's snapshot is blitted back under
+    # the darkness; opening reveals the live new floor beneath.
+    if game.floor_transition is not None:
+        transition = game.floor_transition
+        transition.start(real_ms)
+        hero_center = (
+            game.player.position[0] * TILE_SIZE + TILE_SIZE // 2,
+            game.player.position[1] * TILE_SIZE + TILE_SIZE // 2,
+        )
+        frame = transition.frame(
+            real_ms,
+            center=hero_center,
+            width=screen.get_width(),
+            height=screen.get_height(),
+        )
+        if frame.done:
+            game.skip_floor_transition()
+        else:
+            if frame.show_snapshot and game._floor_snapshot is not None:
+                screen.blit(game._floor_snapshot, (0, 0))
+            draw_floor_transition(
+                screen,
+                transition,
+                frame,
+                center_px=hero_center,
+                board_height=GRID_HEIGHT * TILE_SIZE,
+                now_ms=real_ms,
+                large_text=game.large_text,
+                palette=palette,
+            )
+    elif (
+        game.player.is_alive
+        and not game.choosing_difficulty
+        and game.overlay is None
+        and game.player.position == game.stairs
+    ):
+        # Standing on the stairs: keep a snapshot of the board as
+        # drawn, so a descend next keypress can iris-close over
+        # this floor. Captured only here, never every frame.
+        game._floor_snapshot = screen.subsurface(
+            (0, 0, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE)
+        ).copy()
+    elif game._floor_snapshot is not None:
+        # Stepped off the stairs (or a menu opened): the snapshot
+        # no longer matches what the hero would leave behind.
+        game._floor_snapshot = None
     pygame.display.flip()
 
 
@@ -6686,6 +6882,18 @@ def handle_key(
     action's default). Fullscreen toggles in every state as a free
     action; the main loop applies the display mode change.
     """
+    if game.floor_transition is not None:
+        # Descent transition: any keypress skips it and is consumed
+        # by the skip, so a key mashed while the screen is dark
+        # can never also move the hero blind on the new floor. It
+        # lasts at most ~600ms, so input is never blocked longer
+        # than the animation; an already-finished transition (no
+        # frame drawn since it ended) lets the key through.
+        if game.floor_transition.is_done(pygame.time.get_ticks()):
+            game.skip_floor_transition()
+        else:
+            game.skip_floor_transition()
+            return game
     if key == pygame.K_F11 or action_for_key(game.keybindings, key) == "fullscreen":
         game.toggle_fullscreen()
         return game
