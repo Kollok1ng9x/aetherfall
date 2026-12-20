@@ -83,7 +83,26 @@
     "ranged_range": 6,
     "ranged_attack": 7,
     "status_on_hit": "poison",
-    "boss": true
+    "boss": true,
+    "boss_cycle": 0
+  },
+  "pyre_tyrant": {
+    "name": "Pyre Tyrant",
+    "hp": 44,
+    "attack": 9,
+    "defense": 2,
+    "speed": 6,
+    "tier": 3,
+    "color": [
+      235,
+      70,
+      40
+    ],
+    "ranged_range": 5,
+    "ranged_attack": 6,
+    "status_on_hit": "stun",
+    "boss": true,
+    "boss_cycle": 1
   },
   "ember_imp": {
     "name": "Ember Imp",
