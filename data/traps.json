@@ -8,7 +8,8 @@
       225,
       235
     ],
-    "description": "Hidden spikes deal flat damage when stepped on."
+    "description": "Hidden spikes deal flat damage when stepped on.",
+    "weight": 3
   },
   "snare_trap": {
     "name": "Snare Trap",
@@ -19,6 +20,50 @@
       230,
       90
     ],
-    "description": "A hidden snare stuns the hero when stepped on."
+    "description": "A hidden snare stuns the hero when stepped on.",
+    "weight": 2
+  },
+  "dart_trap": {
+    "name": "Dart Trap",
+    "damage": 4,
+    "effect": "dart",
+    "range": 4,
+    "min_level": 2,
+    "weight": 2,
+    "glyph": "!",
+    "color": [
+      255,
+      120,
+      80
+    ],
+    "description": "Clicks when stepped on, then fires a dart next turn down its row if you stay there. Step up or down!"
+  },
+  "alarm_trap": {
+    "name": "Alarm Trap",
+    "effect": "alarm",
+    "radius": 10,
+    "duration": 6,
+    "min_level": 3,
+    "weight": 1,
+    "glyph": "A",
+    "color": [
+      255,
+      210,
+      60
+    ],
+    "description": "A ringing bell alerts nearby enemies to your position for several turns."
+  },
+  "teleport_trap": {
+    "name": "Teleport Trap",
+    "effect": "teleport",
+    "min_level": 4,
+    "weight": 1,
+    "glyph": "*",
+    "color": [
+      190,
+      130,
+      255
+    ],
+    "description": "A rune circle teleports you to a random safe tile on this floor."
   }
 }
