@@ -1176,12 +1176,15 @@ def draw_floater(
     rise: int = 0,
     alpha: int = 255,
     palette: str = PALETTE_DEFAULT,
+    xp: bool = False,
 ) -> None:
     """Floating damage/heal number above a fighter (both renderers).
 
     The sign carries the meaning (``-4`` / ``+6``), never color
     alone; heal uses the regeneration color, damage the aim color,
-    in either palette. A dark outline keeps the small text readable
+    in either palette. ``xp`` floaters (``+10 XP``) wear the XP
+    violet instead — the "XP" suffix carries the meaning there.
+    A dark outline keeps the small text readable
     over lit floors, walls, and sprites at 24px tiles; the caller
     passes a larger font in large-text mode. Drawn below the
     telegraph/marker layer by the caller, short-lived and capped
@@ -1191,7 +1194,9 @@ def draw_floater(
         return
     center = _center(position, tile)
     color = (
-        status_color(palette, "regeneration", COLOR_REGENERATION)
+        semantic_color(palette, "xp")
+        if xp
+        else status_color(palette, "regeneration", COLOR_REGENERATION)
         if heal
         else semantic_color(palette, "aim")
     )

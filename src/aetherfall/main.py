@@ -114,6 +114,11 @@ from aetherfall.core.items import (
     item_from_template,
     use_item,
 )
+from aetherfall.core.level_banner import (
+    banner_alpha,
+    banner_done,
+    make_banner,
+)
 from aetherfall.core.leveling import (
     BOSS_DROP_ITEMS,
     choose_chest_loot,
@@ -303,7 +308,6 @@ from aetherfall.keybindings import (
     MOVE_DELTAS,
     action_for_key,
     action_keys_text,
-    controls_text,
     load_keybindings,
     move_keys_text,
 )
@@ -880,6 +884,13 @@ class Game:
         # the iris can close over the floor being left.
         self.floor_transition: FloorTransition | None = None
         self._floor_snapshot: pygame.Surface | None = None
+        # Level-up banner (core/level_banner.py): (title, subtitle)
+        # queued by _apply_level_ups, painted by draw() on the real
+        # clock, dismissed by any keypress without consuming it.
+        # Transient presentation state, never saved, never read
+        # by rules.
+        self.level_banner: tuple[str, str] | None = None
+        self.level_banner_started_ms: int | None = None
         # Hit-stop clock: maps real ticks to the animation clock
         # draw() renders with, freezing it briefly on impactful
         # hits. Transient, never saved, input never waits on it.
@@ -4913,9 +4924,18 @@ class Game:
         if self.tutorial_active:
             return
         tier = load_enemy_templates().get(enemy.key, {}).get("tier")
-        self.hero_xp += xp_for_kill(
+        amount = xp_for_kill(
             tier, is_elite=enemy.is_elite, is_boss=enemy.is_boss
         )
+        if amount <= 0:
+            return
+        self.hero_xp += amount
+        # Visible feedback at the slain enemy's tile: a violet
+        # "+N XP" floater (suppressed under reduced motion, where
+        # this log line carries the award instead).
+        self.visual_effects.queue_xp(enemy.position, amount)
+        if self.reduced_motion:
+            self.log.append(f"+{amount} XP from the {enemy.name}.")
         self._apply_level_ups()
 
     def _apply_level_ups(self) -> None:
@@ -4947,11 +4967,22 @@ class Game:
                 f"Level up! You are now hero level {self.hero_level} "
                 f"({', '.join(gains)})."
             )
-            if self.hero_rank() != old_rank:
+            rank_up = self.hero_rank() != old_rank
+            if rank_up:
                 self.log.append(
                     f"Rank up: {self.hero_rank()}! "
                     f"The dungeon acknowledges a rank {self.hero_rank()} hunter."
                 )
+            # The banner is the visible moment (log lines scroll
+            # by): centered, ~1s, any key dismisses it. A chain of
+            # level-ups from one big award leaves the last banner.
+            self.level_banner = make_banner(
+                self.hero_level,
+                self.hero_rank(),
+                rank_up=rank_up,
+                gains=", ".join(gains),
+            )
+            self.level_banner_started_ms = None
             self.visual_effects.queue_burst("pickup", self.player.position)
             self._play("pickup")
 
@@ -5565,13 +5596,38 @@ class Game:
             ]
         )
 
-    def hud_lines(self) -> list[str]:
-        """HUD text lines (status, inventory/armor, effects, controls).
+    def ability_hud_text(self) -> str:
+        """Compact ability readiness for the HUD status row.
 
-        Kept as data so tests can assert armor/stun wording headlessly
-        and ``draw`` only has to blit lines. With large text on, the
-        same information is split into shorter lines that fit beside
-        the minimap at the larger font (see ``draw``).
+        ``Dash ready / Whirl 2`` — the word when ready, the exact
+        turns left when cooling. The flavored names and pip rows
+        stay in the inventory overlay (``ability_text``); the HUD
+        row only answers "can I dash / whirl right now".
+        """
+        parts = []
+        for key, label in (("dash", "Dash"), ("whirlwind", "Whirl")):
+            remaining = self.ability_cooldown(key)
+            state = "ready" if remaining == 0 else str(remaining)
+            parts.append(f"{label} {state}")
+        return " / ".join(parts)
+
+    def hud_lines(self) -> list[str]:
+        """Clean HUD text lines: run, supplies, status.
+
+        Three lines only (same content at both text sizes; draw()
+        spaces them for the active font). Everything that used to
+        crowd the HUD lives where it belongs: settings states in
+        the menu's MORE OPTIONS, equipped gear in the inventory
+        overlay, full controls in the F1 help. Kept as data so
+        tests can assert the wording headlessly.
+
+        Line 1 — run: depth, difficulty, class, seed, foes left
+        (HP is numeric in the minimap column, beside its bar).
+        Line 2 — supplies: one compact count row, plus the F1
+        help hint. Line 3 — status: active effects with turns
+        remaining (pips beside counts), shrine tags, and the
+        compact ability readiness; on death the share line stands
+        alone here.
         """
         poison = get_status(self.player, "poison")
         regeneration = get_status(self.player, "regeneration")
@@ -5587,24 +5643,23 @@ class Game:
         if self.floor_event is not None:
             effects.append(self.floor_event.tag)
         # Duration pips ride beside every count: shape + text, so
-        # remaining turns read at a glance in either palette.
+        # remaining turns read at a glance in either palette. The
+        # prose advice (which key cures what) lives in the help.
         if stun is not None:
             effects.append(
-                f"STUNNED ({stun.turns_remaining} turn "
-                f"{pip_text(stun.turns_remaining)}) — next action lost, "
-                f"{self._key_text('wait')} recovers"
+                f"STUNNED ({stun.turns_remaining} "
+                f"{'turn' if stun.turns_remaining == 1 else 'turns'} "
+                f"{pip_text(stun.turns_remaining)})"
             )
         if frozen is not None:
             effects.append(
                 f"FROZEN ({frozen.turns_remaining} turns "
-                f"{pip_text(frozen.turns_remaining)}) — damage "
-                f"shatters the ice, {self._key_text('wait')} recovers"
+                f"{pip_text(frozen.turns_remaining)})"
             )
         if poison is not None:
             effects.append(
                 f"POISONED ({poison.turns_remaining} turns "
-                f"{pip_text(poison.turns_remaining)}, "
-                f"{self._key_text('heal')} cures)"
+                f"{pip_text(poison.turns_remaining)})"
             )
         if regeneration is not None:
             effects.append(
@@ -5616,8 +5671,7 @@ class Game:
             effects.append(
                 f"STEADIED ({self.player.stun_immunity} "
                 f"{'turn' if self.player.stun_immunity == 1 else 'turns'} "
-                f"{pip_text(self.player.stun_immunity)}; "
-                "stun/freeze will not take hold)"
+                f"{pip_text(self.player.stun_immunity)})"
             )
         if self.smoke_turns > 0:
             word = "turn" if self.smoke_turns == 1 else "turns"
@@ -5643,125 +5697,111 @@ class Game:
             shown = ready if ready is not None else kind[0]
             state = "READY" if ready is not None else "SPENT"
             effects.append(f"{label} {shown.glyph} {state}")
-        # Ability cooldowns ride on the effects line (key, flavored
-        # name, ready/pips) so they are always visible; with no
-        # status effects the tag stands alone instead of a
-        # "No status effects" filler, which keeps the line beside
-        # the minimap. On death the share line stands alone.
-        ability_tag = self.ability_text(compact=self.large_text and bool(effects))
-        effects_text = (
-            self.share_summary_line()
-            if not self.player.is_alive
-            else "  ".join([*effects, ability_tag])
-            if effects
-            else ability_tag
-        )
-        if self.large_text:
-            return [
-                (
-                    f"Level {self.level} {self.difficulty_label} "
-                    f"{self.hero_class_label} "
-                    f"{'Daily seed' if self.daily else 'Seed'} {self.seed} "
-                    f"HP {self.player.hp}/{self.player.max_hp} "
-                    f"Enemies: {sum(e.is_alive for e in self.enemies)} "
-                    f"Fullscreen: {self.fullscreen_label} (F11)"
-                ),
-                (
-                    f"{self.armor_text()}   {self.weapon_text()}   "
-                    f"Sound: {self.sound_label} "
-                    f"({self._key_text('mute')})"
-                ),
-                (
-                    f"Heal: {self.potion_count()}  "
-                    f"Regen: {self.regeneration_potion_count()}  "
-                    f"Stun: {self.stun_bomb_count()}  "
-                    f"Frost: {self.frost_bomb_count()}  "
-                    f"Blink: {self.blink_scroll_count()}  "
-                    f"Smoke: {self.smoke_bomb_count()}  "
-                    f"Arrows: {self.arrow_count()}  "
-                    f"Keys: {self.key_count()}"
-                ),
-                # On death the share line stands alone so it fits
-                # beside the minimap at large-text size.
-                effects_text
-                if not self.player.is_alive or self.tutorial_active or effects
-                else (
-                    f"{effects_text}"
-                    f"  Palette: {self.palette_label} "
-                    f"({self._key_text('palette')})  "
-                    f"Large text ({self._key_text('large_text')})"
-                ),
-                (
-                    f"{move_keys_text(self.keybindings)} move  "
-                    f"{self._key_text('target')} target  "
-                    f"{self._key_text('shoot')} shoot  "
-                    f"{self._key_text('stun')} stun  "
-                    f"{self._key_text('frost')} frost  "
-                    f"{self._key_text('smoke')} smoke  "
-                    f"{self._key_text('heal')} heal  "
-                    f"{self._key_text('regen')} regen  "
-                    f"{self._key_text('blink')} blink"
-                ),
-                (
-                    f"{self._key_text('wait')} wait  "
-                    f"{self._key_text('descend', limit=1)} descend  "
-                    f"{self._key_text('save')} save  "
-                    f"{self._key_text('load')} load  "
-                    f"{self._key_text('restart')} restart  "
-                    f"{self._key_text('cancel')} cancel  "
-                    f"{self._key_text('inventory')} items  "
-                    f"{self._key_text('inspect')} inspect  "
-                    f"{self._key_text('records')} past  "
-                    f"{self._key_text('help')} help"
-                ),
-            ]
+        if not self.player.is_alive:
+            status_text = self.share_summary_line()
+        else:
+            status_text = "  ".join([*effects, self.ability_hud_text()])
         return [
             (
-                # Compact labels: class + equipped armor names
-                # must still fit beside the minimap.
-                f"Lvl {self.level} {self.difficulty_label} "
+                f"Level {self.level} {self.difficulty_label} "
                 f"{self.hero_class_label} "
                 f"{'Daily seed' if self.daily else 'Seed'} {self.seed} "
-                f"HP {self.player.hp}/{self.player.max_hp} "
-                f"Foes {sum(e.is_alive for e in self.enemies)} "
-                f"{self.armor_text()} {self.weapon_text()} "
-                f"Fullscreen: {self.fullscreen_label} (F11)"
+                f"Foes: {sum(e.is_alive for e in self.enemies)}"
             ),
             (
-                f"Healing potions: {self.potion_count()}   "
-                f"Regen potions: {self.regeneration_potion_count()}   "
-                f"Stun bombs: {self.stun_bomb_count()}   "
-                f"Frost bombs: {self.frost_bomb_count()}   "
-                f"Blink scrolls: {self.blink_scroll_count()}   "
-                f"Smoke bombs: {self.smoke_bomb_count()}   "
-                f"Arrows: {self.arrow_count()}   "
-                f"Keys: {self.key_count()}"
+                f"Heal {self.potion_count()}  "
+                f"Regen {self.regeneration_potion_count()}  "
+                f"Stun {self.stun_bomb_count()}  "
+                f"Frost {self.frost_bomb_count()}  "
+                f"Blink {self.blink_scroll_count()}  "
+                f"Smoke {self.smoke_bomb_count()}  "
+                f"Arrows {self.arrow_count()}  "
+                f"Keys {self.key_count()}  "
+                f"{self._key_text('help')} help"
             ),
-            (
-                effects_text
-                if not self.player.is_alive or self.tutorial_active
-                else effects_text
-                + (
-                    # With status/ability pips riding along, only
-                    # the sound state fits beside the minimap;
-                    # palette/overlay keys stay in help.
-                    f"  Sound: {self.sound_label} "
-                    f"({self._key_text('mute')})"
-                    if effects
-                    else (
-                        f"  Palette: {self.palette_label} "
-                        f"({self._key_text('palette')})  "
-                        f"Sound: {self.sound_label} "
-                        f"({self._key_text('mute')})  "
-                        f"{self._key_text('inventory')} inventory  "
-                        f"{self._key_text('inspect')} inspect  "
-                        f"{self._key_text('records')} past runs  "
-                        f"{self._key_text('help')} help"
-                    )
-                )
-            ),
-            controls_text(self.keybindings),
+            status_text,
         ]
+
+
+def minimap_bar_stack(
+    minimap: tuple[int, int, int, int], hud_top: int
+) -> tuple[tuple[int, int, int, int], int, tuple[int, int, int, int]]:
+    """Minimap-column bar geometry: (HP bar rect, XP label y, XP bar rect).
+
+    Fixed offsets from the minimap panel's bottom edge, sized so
+    the whole stack — HP bar, XP label (16px column font), XP
+    bar — ends inside the HUD at BOTH text sizes. The large-text
+    minimap is taller, which is exactly what used to push the
+    XP bar past the HUD's bottom edge, where draw() silently
+    skipped it; this geometry is regression-tested for both.
+    """
+    left, top, width, height = minimap
+    bar_rect = (left, top + height + 6, width, 14)
+    xp_label_y = bar_rect[1] + bar_rect[3] + 2
+    xp_bar_rect = (left, xp_label_y + 17, width, 7)
+    return bar_rect, xp_label_y, xp_bar_rect
+
+
+def _draw_level_banner(
+    screen: pygame.Surface,
+    game: Game,
+    *,
+    palette: str,
+    real_ms: int,
+) -> None:
+    """Paint the centered LEVEL UP / RANK UP banner (core/level_banner).
+
+    Starts its clock on the first frame that paints it, fades over
+    ~1s on the real clock, and clears itself when done. Painted
+    over the board only — the HUD stays readable beneath it.
+    """
+    if game.level_banner is None:
+        return
+    if game.level_banner_started_ms is None:
+        game.level_banner_started_ms = real_ms
+    elapsed = real_ms - game.level_banner_started_ms
+    if banner_done(elapsed):
+        game.level_banner = None
+        game.level_banner_started_ms = None
+        return
+    alpha = banner_alpha(elapsed)
+    title, subtitle = game.level_banner
+    title_font = pygame.font.SysFont(
+        None, 48 if game.large_text else 40, bold=True
+    )
+    sub_font = pygame.font.SysFont(
+        None, 26 if game.large_text else 22, bold=True
+    )
+    title_surf = title_font.render(
+        title, True, semantic_color(palette, "xp")
+    )
+    sub_surf = sub_font.render(subtitle, True, (240, 240, 250))
+    width = max(title_surf.get_width(), sub_surf.get_width()) + 56
+    height = title_surf.get_height() + sub_surf.get_height() + 40
+    panel = pygame.Surface((width, height), pygame.SRCALPHA)
+    panel.fill((10, 8, 20, 215))
+    pygame.draw.rect(
+        panel, (*semantic_color(palette, "xp"), 255), panel.get_rect(), 2
+    )
+    panel.set_alpha(round(255 * alpha))
+    board_center = (
+        screen.get_width() // 2, (GRID_HEIGHT * TILE_SIZE) // 2
+    )
+    screen.blit(
+        panel,
+        (board_center[0] - width // 2, board_center[1] - height // 2),
+    )
+    for surf, dy in (
+        (title_surf, board_center[1] - height // 2 + 14),
+        (
+            sub_surf,
+            board_center[1] - height // 2 + 18 + title_surf.get_height(),
+        ),
+    ):
+        surf.set_alpha(round(255 * alpha))
+        screen.blit(
+            surf, (board_center[0] - surf.get_width() // 2, dy)
+        )
 
 
 def draw(
@@ -6798,6 +6838,15 @@ def draw(
             board, position, text, floater_font, tile=TILE_SIZE, mode=mode,
             heal=heal, rise=rise, alpha=alpha, palette=palette,
         )
+    # XP award floaters ("+10 XP", XP violet) rise from the slain
+    # enemy's tile — the visible proof that leveling is working.
+    for position, text, heal, rise, alpha in game.visual_effects.xp_floaters(
+        now_ms, reduced_motion=game.reduced_motion
+    ):
+        draw_floater(
+            board, position, text, floater_font, tile=TILE_SIZE, mode=mode,
+            heal=heal, rise=rise, alpha=alpha, palette=palette, xp=True,
+        )
     # Telegraph clarity overlay: dashed trajectory, corner
     # brackets, hatched hero danger zone, "!" plate + countdown
     # pips (see telegraph.py). Drawn above lighting, glow,
@@ -7039,36 +7088,30 @@ def draw(
             "Stairs sealed until the boss falls."
         )
     else:
-        target_text = (
-            f"{game._key_text('target')}: choose a target   "
-            f"{game._key_text('shoot')}: quick shot   "
-            f"{game._key_text('stun')}: stun bomb   "
-            f"{game._key_text('frost')}: frost bomb"
-        )
-    if game.large_text:
-        # 6 compact HUD lines + target + latest log line at 21px
-        # spacing fits the 176px HUD beside the minimap.
-        hud_rows = lines + [target_text] + game.log[-1:]
-        for index, line in enumerate(hud_rows):
-            color = color_target if index == len(lines) else hud_color
-            screen.blit(
-                hud_font.render(line, True, color),
-                (8, hud_top + 4 + index * 21),
-            )
-    else:
-        for index, line in enumerate(lines):
-            screen.blit(
-                font.render(line, True, hud_color),
-                (8, hud_top + 6 + index * 20),
-            )
+        # No default hint line: the controls live in the menu's
+        # HOW TO PLAY and the F1 help. This row only appears while
+        # aiming, when an enemy is aiming, or on a boss floor.
+        target_text = None
+    # Clean HUD layout: the three hud_lines, the contextual
+    # target/warning row only when there is one, then the last
+    # two log lines — well spaced, nothing else competes.
+    line_step = 26 if game.large_text else 22
+    for index, line in enumerate(lines):
         screen.blit(
-            font.render(target_text, True, color_target), (8, hud_top + 92)
+            hud_font.render(line, True, hud_color),
+            (8, hud_top + 6 + index * line_step),
         )
-        for index, message in enumerate(game.log[-2:]):
-            screen.blit(
-                font.render(message, True, hud_color),
-                (8, hud_top + 118 + index * 20),
-            )
+    if target_text is not None:
+        screen.blit(
+            hud_font.render(target_text, True, color_target),
+            (8, hud_top + 6 + len(lines) * line_step + 6),
+        )
+    log_step = 26 if game.large_text else 20
+    for index, message in enumerate(game.log[-2:]):
+        screen.blit(
+            hud_font.render(message, True, hud_color),
+            (8, hud_top + HUD_HEIGHT - 8 - (2 - index) * log_step),
+        )
     if sprites_mode:
         # Stone lip where the board meets the HUD (0.20.0).
         pygame.draw.line(
@@ -7097,19 +7140,19 @@ def draw(
         reduced_motion=game.reduced_motion,
         large_text=game.large_text,
     )
-    # HP bar under the minimap (0.20.0), beside the numeric HP in
-    # the first HUD line — a redundant cue, never color alone,
-    # clear of the text column in both text sizes.
-    bar_rect = (
-        minimap[0], minimap[1] + minimap[3] + 8, minimap[2], 14
-    )
-    # Backing patch so a long log line never runs under the bar.
+    # Minimap-column stack under the panel: HP bar (numeric HP
+    # overlaid on the bar), XP label, XP bar — fixed geometry
+    # from minimap_bar_stack(), sized so the XP bar is ALWAYS
+    # inside the HUD at both text sizes (it used to fall off the
+    # bottom in large-text mode and silently not draw).
+    bar_rect, xp_label_y, xp_bar_rect = minimap_bar_stack(minimap, hud_top)
+    # Backing patch so a long log line never runs under the bars.
     pygame.draw.rect(
         screen,
         (0, 0, 0) if game.large_text or high_contrast else COLOR_HUD,
         (
             bar_rect[0] - 4, bar_rect[1] - 4,
-            bar_rect[2] + 10, HUD_HEIGHT - (bar_rect[1] - hud_top) + 4,
+            bar_rect[2] + 10, hud_top + HUD_HEIGHT - bar_rect[1] + 4,
         ),
     )
     draw_hp_bar(
@@ -7117,29 +7160,23 @@ def draw(
         hp_bar_fraction(game.player.hp, game.player.max_hp),
         mode=mode, palette=palette,
     )
-    hp_label = font.render(
-        f"HP {game.player.hp}/{game.player.max_hp}", True, hud_color
+    column_font = pygame.font.SysFont(None, 16, bold=True)
+    hp_label = column_font.render(
+        f"HP {game.player.hp}/{game.player.max_hp}", True, (255, 255, 255)
     )
-    screen.blit(
-        hp_label,
-        (
-            bar_rect[0] + (bar_rect[2] - hp_label.get_width()) // 2,
-            bar_rect[1] + bar_rect[3] + 3,
-        ),
+    hp_outline = column_font.render(
+        f"HP {game.player.hp}/{game.player.max_hp}", True, (0, 0, 0)
     )
-    # XP bar + hero level/rank text under the HP bar, in the same
-    # minimap column: level, rank letter, and exact XP numbers are
-    # text, the violet fill is a redundant progress cue. Compact
-    # label in large-text mode, whose minimap column is taller.
+    hp_left = bar_rect[0] + (bar_rect[2] - hp_label.get_width()) // 2
+    hp_top = bar_rect[1] + (bar_rect[3] - hp_label.get_height()) // 2
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        screen.blit(hp_outline, (hp_left + dx, hp_top + dy))
+    screen.blit(hp_label, (hp_left, hp_top))
     xp_label_text = (
-        f"Lv{game.hero_level} ({game.hero_rank()}) "
-        f"{game.hero_xp}/{xp_to_next(game.hero_level)}"
-        if game.large_text
-        else f"Lv {game.hero_level} ({game.hero_rank()}) "
+        f"Lv {game.hero_level} ({game.hero_rank()}) "
         f"XP {game.hero_xp}/{xp_to_next(game.hero_level)}"
     )
-    xp_label = font.render(xp_label_text, True, hud_color)
-    xp_label_y = bar_rect[1] + bar_rect[3] + 3 + hp_label.get_height() + 1
+    xp_label = column_font.render(xp_label_text, True, hud_color)
     screen.blit(
         xp_label,
         (
@@ -7147,16 +7184,11 @@ def draw(
             xp_label_y,
         ),
     )
-    xp_bar_rect = (
-        bar_rect[0], xp_label_y + xp_label.get_height() + 1,
-        bar_rect[2], 7,
+    draw_xp_bar(
+        screen, xp_bar_rect,
+        xp_fraction(game.hero_xp, game.hero_level),
+        mode=mode, palette=palette,
     )
-    if xp_bar_rect[1] + xp_bar_rect[3] <= hud_top + HUD_HEIGHT:
-        draw_xp_bar(
-            screen, xp_bar_rect,
-            xp_fraction(game.hero_xp, game.hero_level),
-            mode=mode, palette=palette,
-        )
     if game.player.is_alive:
         # Re-arm the end-screen entrance for the next death.
         game._end_screen_started_ms = None
@@ -7175,6 +7207,9 @@ def draw(
     if game.overlay is not None:
         # Overlays sit above the board and the difficulty menu.
         _draw_overlay(screen, game, font, palette, mode=mode)
+    # Level-up banner over the board (under the descent
+    # transition, which owns the screen while it runs).
+    _draw_level_banner(screen, game, palette=palette, real_ms=real_ms)
     # Floor-descent transition (core/floor_transition.py): painted
     # last, over board/HUD/overlays, on the real clock so hit-stop
     # or animation speed can never stretch it past ~600ms. While
@@ -7423,6 +7458,11 @@ def handle_key(
     action's default). Fullscreen toggles in every state as a free
     action; the main loop applies the display mode change.
     """
+    if game.level_banner is not None:
+        # Level-up banner: any keypress dismisses it, but the key
+        # is NOT consumed — the banner never blocks or eats input.
+        game.level_banner = None
+        game.level_banner_started_ms = None
     if game.floor_transition is not None:
         # Descent transition: any keypress skips it and is consumed
         # by the skip, so a key mashed while the screen is dark
