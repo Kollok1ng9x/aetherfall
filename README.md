@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.31.0). Descend floor by floor, fight what
+> Status: early development (v0.32.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -315,6 +315,19 @@ actively looked after:
   depth/biome banner (any key skips it). Presentation-only —
   rules, seeds, and saves unchanged; reduced motion stills or
   fades the motion and effects intensity 0 removes it.
+  Depth & glow (0.32.0): the unexplored dark beyond the walls
+  holds two parallax layers of faint distant architecture that
+  shift a few pixels against the hero (clipped to unexplored
+  tiles, so it never reveals layout); torches, items, shrines,
+  stairs, and magic spill wide soft bloom halos with a smoother
+  vignette feather; and each hero class (Wanderer, Warden,
+  Pyromancer, Shadow-ready) has its own sprite silhouette,
+  cloak tint/hem, headwear, emblem, and signature weapon, with
+  a shape-coded class badge in shapes mode. Balance pass 3
+  gives the Pyromancer +2 max HP (34 to 36) from bot evidence
+  in `docs/BALANCE.md`. Presentation-only visuals — rules,
+  seeds, and saves unchanged; reduced motion stills the motion
+  and effects intensity 0 removes parallax and bloom.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -676,6 +689,7 @@ ruff check src tests tools
 - [x] Room decor (rugs/banners/floor patches), hero verlet cloak trail, volumetric torch/grate light shafts with dust motes (0.29.0)
 - [x] Dynamic entity shadows from visible light, footprint/scuff trails, wet-floor puddles with specular reflection streaks (0.30.0)
 - [x] Torch smoke wisps, elite/boss aura rings, loot rarity beams, death-dissolve motes, iris floor-descent transition (0.31.0)
+- [x] Parallax silhouettes in unexplored darkness, soft bloom halos + vignette feather, per-class hero sprites/cloaks/weapons, balance pass 3 (Pyromancer +2 HP) (0.32.0)
 
 ## Contributing
 

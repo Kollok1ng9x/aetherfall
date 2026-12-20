@@ -6,6 +6,42 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-19
+
+### Added
+
+- Parallax depth (pure `core/parallax.py`, rendering in
+  `parallax_render.py`): two layers of faint distant
+  architecture silhouettes in the unexplored darkness beyond
+  the walls, shifting a few pixels against the hero. Clipped
+  to unexplored tiles so it never reveals layout or covers
+  explored tiles; alpha follows effects intensity, static
+  under reduced motion, absent in shapes/high-contrast.
+- Bloom/glow pass (pure `core/bloom.py`, rendering in
+  `bloom_render.py`): visible torches/grates, the hero's
+  carried light, ready shrines, stairs, items, and
+  magic/elite/boss enemies spill wide soft additive halos
+  from cached radial sprites (no full-screen blur, capped
+  sources, visible tiles only). Alpha is capped and scaled by
+  effects intensity/brightness, reduced motion stills the
+  pulse, shapes/high-contrast draw nothing, and the vignette
+  feather is now a smoothstep curve.
+- Per-class hero sprites (pure `core/class_sprites.py`,
+  rendering in `sprites.py`): Wanderer/Warden/Pyromancer (and
+  Shadow, defined ahead of its gameplay class) each get a
+  distinct cloak tint and hem pattern, silhouette, headwear,
+  emblem, off-hand prop, signature weapon, and class-styled
+  equipped weapon tiers; the cloak ribbon uses the same class
+  colors and shapes mode adds a shape-coded class badge.
+  Presentation-only; unknown class keys fall back to Wanderer.
+
+### Changed
+
+- Balance pass 3: Pyromancer max HP 34 to 36, from balance-bot
+  evidence (bots now use whirlwind, dash escapes, and ward
+  shrines) documented in `docs/BALANCE.md`. Normal difficulty
+  for the default class is unchanged.
+
 ## [0.31.0] - 2026-12-19
 
 ### Added
