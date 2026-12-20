@@ -57,6 +57,11 @@ facets, distinguishing features per type — fangs, ribs, sigils,
 pauldrons, scale diamonds) and items carry glints and material
 shading; every shade derives from the palette color, so silhouettes
 and the colorblind remap are unchanged and shapes mode is untouched.
+Per-class hero sprites (math/table in ``core/class_sprites.py``):
+Wanderer/Warden/Pyromancer/Shadow each get their own cloak tint and
+pattern, body silhouette, headwear, emblem, off-hand prop, signature
+weapon, and class-styled dagger/sword/axe tiers; shapes mode keeps
+the ``H`` glyph and adds a shape-coded class badge.
 motes drift in the torchlight on visible tiles only. The minimap is
 a framed panel with a biome-tinted border (biome named in its label)
 and shape-first markers — hero filled diamond (gentle pulse, steady
@@ -99,6 +104,12 @@ from functools import lru_cache
 import pygame
 
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
+from aetherfall.core.bloom import VIGNETTE_FEATHER_START, vignette_alpha
+from aetherfall.core.class_sprites import (
+    hero_sprite_colors,
+    hero_sprite_profile,
+    hero_weapon_variant,
+)
 from aetherfall.core.cloak import cloak_colors
 from aetherfall.core.combat import Fighter
 from aetherfall.core.death_dissolve import (
@@ -439,28 +450,35 @@ def draw_vignette(
 ) -> None:
     """Radial torch vignette around the hero (sprites + lighting).
 
-    Transparent inside the torch radius, darkening smoothly
-    beyond it — a pool of light, not a rectangle. Drawn over tiles
-    but under entities/markers by the caller, so telegraphs,
-    status markers, and HUD text never sit under it, and it only
-    ever darkens (explored memory is never brightened).
+    Transparent inside the feather start, darkening on the
+    smoothstep curve in ``core.bloom.vignette_alpha`` — a pool of
+    light, not a rectangle, with no visible ring where the
+    darkening begins. Drawn over tiles but under entities/
+    markers by the caller, so telegraphs, status markers, and
+    HUD text never sit under it, and it only ever darkens
+    (explored memory is never brightened). The cached overlay is
+    keyed by the quantized strength too, so cycling brightness
+    (F6) re-bakes instead of serving the previous level's corners.
     """
-    if mode != RENDERER_SPRITES:
+    if mode != RENDERER_SPRITES or radius <= 0:
         return
     if center is None:
         center = (width // 2, height // 2)
-    key = (width, height, center, radius)
+    key = (width, height, center, radius, round(strength, 3))
     overlay = _VIGNETTE_SURFACES.get(key)
     if overlay is not None:
         screen.blit(overlay, (0, 0))
         return
     overlay = pygame.Surface((width, height), pygame.SRCALPHA)
-    ring_width = 12
+    # Finer rings than the original 12px: the overlay is cached,
+    # so the bake cost is one-time and the feather stays smooth.
+    ring_width = 6
     max_radius = int((width**2 + height**2) ** 0.5) + ring_width
-    ring = radius
+    ring = int(radius * VIGNETTE_FEATHER_START)
     while ring < max_radius:
-        fraction = min(1.0, (ring - radius) / (radius * 1.6))
-        alpha = round(88 * strength * fraction**1.5)
+        # Sample the curve at the ring's outer edge so adjacent
+        # rings meet without a step.
+        alpha = vignette_alpha((ring + ring_width) / radius, strength)
         if alpha > 0:
             pygame.draw.circle(
                 overlay, (0, 0, 0, alpha), center, ring + ring_width,
@@ -1345,6 +1363,7 @@ def draw_hero_cloak(
     tile: int,
     mode: str,
     palette: str = PALETTE_DEFAULT,
+    hero_class: str = "wanderer",
 ) -> None:
     """Hero cloak cloth ribbon, under entities and telegraphs.
 
@@ -1352,8 +1371,8 @@ def draw_hero_cloak(
     resolved by the verlet sim (shoulder -> hem); reduced motion
     arrives as a near-static drape and intensity 0 as no
     segments, so this never re-checks settings. Sprites mode
-    paints each quad in the palette cloak color shaded by its
-    fold factor, with a gold/yellow trim line down one edge and
+    paints each quad in the class/palette cloak color shaded by
+    its fold factor, with a class trim line down one edge and
     across the hem — the scarf edge that ties the ribbon to the
     hero. Shapes mode and high contrast keep a flat fill with a
     stronger outline and trim, so the flat fallback and the
@@ -1367,7 +1386,7 @@ def draw_hero_cloak(
         return
     high_contrast = normalize_palette(palette) == PALETTE_HIGH_CONTRAST
     flat = mode != RENDERER_SPRITES or high_contrast
-    base, trim = cloak_colors(palette)
+    base, trim = cloak_colors(palette, hero_class)
     points = [point for segment in segments for point in segment.polygon]
     min_x = min(point[0] for point in points)
     min_y = min(point[1] for point in points)
@@ -2764,32 +2783,408 @@ def draw_item(
 # -- fighters ------------------------------------------------------------
 
 
-def _draw_hero_sprite(screen, fighter: Fighter, center, tile: int, color, palette) -> None:
+def _hero_body_points(profile, x: int, y: int):
+    """Class body silhouette at the approved 24px tile size."""
+    if profile.key == "warden":
+        # Broad shoulders and a near-rectangular fall: the tank
+        # reads wider than every other class even in grayscale.
+        return [
+            (x - 7, y - 3), (x + 7, y - 3),
+            (x + 9, y + 10), (x - 9, y + 10),
+        ]
+    if profile.key == "pyromancer":
+        # Narrow robe with a three-point flame hem.
+        return [
+            (x, y - 5), (x + 7, y + 7), (x + 3, y + 11),
+            (x, y + 8), (x - 3, y + 11), (x - 7, y + 7),
+        ]
+    if profile.key == "shadow":
+        # Asymmetric wrap cloak: one shoulder high, hem slashed.
+        return [
+            (x - 2, y - 4), (x + 6, y - 1), (x + 8, y + 10),
+            (x + 2, y + 8), (x - 1, y + 11), (x - 7, y + 9),
+        ]
+    return [(x, y - 4), (x + 8, y + 10), (x - 8, y + 10)]
+
+
+def _draw_cloak_pattern(screen, profile, colors, x: int, y: int) -> None:
+    """Hem pattern: a second shape cue under the class tint."""
+    if profile.cloak_pattern == "bands":
+        for offset in (5, 8):
+            pygame.draw.line(
+                screen, colors.trim,
+                (x - 8, y + offset), (x + 8, y + offset), 1,
+            )
+    elif profile.cloak_pattern == "flame_hem":
+        for tip_x in (-5, 0, 5):
+            pygame.draw.polygon(
+                screen, colors.accent,
+                [(x + tip_x - 2, y + 9), (x + tip_x, y + 5),
+                 (x + tip_x + 2, y + 9)],
+            )
+    elif profile.cloak_pattern == "slash":
+        pygame.draw.line(
+            screen, colors.trim, (x - 6, y + 9), (x + 6, y + 2), 2
+        )
+        pygame.draw.line(
+            screen, colors.accent, (x - 4, y + 10), (x + 7, y + 4), 1
+        )
+    else:  # Wanderer chevrons.
+        pygame.draw.lines(
+            screen, colors.trim, False,
+            [(x - 6, y + 8), (x, y + 5), (x + 6, y + 8)], 1,
+        )
+        pygame.draw.lines(
+            screen, colors.accent, False,
+            [(x - 4, y + 10), (x, y + 8), (x + 4, y + 10)], 1,
+        )
+
+
+def _draw_class_emblem(screen, emblem: str, center, colors, cutout) -> None:
+    """Chest/shield emblem, readable without its class color."""
     x, y = center
-    # Cloak, head, sword; a chest plate appears when armor is worn.
-    cloak = (0, 114, 178) if palette != PALETTE_DEFAULT else (70, 90, 200)
-    body = [(x, y - 4), (x + 8, y + 10), (x - 8, y + 10)]
-    pygame.draw.polygon(screen, cloak, body)
-    # Cloak shading: lit left edge, shadowed right fall, fold lines,
-    # and a darker hem so the hero pops off the floor tiles.
-    pygame.draw.polygon(
-        screen, _dark(cloak, 0.65), [(x + 2, y - 2), (x + 8, y + 10), (x + 1, y + 10)]
-    )
-    pygame.draw.line(screen, _lit(cloak, 1.5), (x, y - 4), (x - 8, y + 10), 2)
-    _fold_lines(screen, cloak, [((x - 3, y + 2), (x - 5, y + 9)),
-                                ((x + 3, y + 2), (x + 5, y + 9))])
-    pygame.draw.line(screen, _dark(cloak, 0.5), (x - 8, y + 10), (x + 8, y + 10), 2)
-    pygame.draw.polygon(screen, COLOR_OUTLINE, body, 1)
-    # Belt with a brass buckle under the chest.
-    pygame.draw.line(screen, COLOR_WOOD, (x - 5, y + 7), (x + 5, y + 7), 2)
-    pygame.draw.rect(screen, (240, 200, 90), (x - 1, y + 6, 3, 3))
+    if emblem == "shield":
+        points = [
+            (x - 3, y - 4), (x + 3, y - 4), (x + 3, y + 1),
+            (x, y + 5), (x - 3, y + 1),
+        ]
+        pygame.draw.polygon(screen, colors.trim, points)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+        pygame.draw.line(screen, colors.accent, (x, y - 3), (x, y + 3), 2)
+    elif emblem == "flame":
+        flame = [
+            (x, y - 5), (x + 3, y), (x + 2, y + 4),
+            (x - 2, y + 4), (x - 3, y),
+        ]
+        pygame.draw.polygon(screen, colors.accent, flame)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, flame, 1)
+        pygame.draw.circle(screen, colors.trim, (x, y + 2), 2)
+    elif emblem == "crescent":
+        pygame.draw.circle(screen, colors.accent, (x, y), 4)
+        pygame.draw.circle(screen, cutout, (x + 2, y - 1), 4)
+        pygame.draw.circle(screen, colors.trim, (x + 3, y + 3), 1)
+    else:  # Compass rose.
+        pygame.draw.circle(screen, colors.trim, (x, y), 3, 1)
+        pygame.draw.line(screen, colors.accent, (x, y - 3), (x, y + 3), 1)
+        pygame.draw.line(screen, colors.accent, (x - 3, y), (x + 3, y), 1)
+        pygame.draw.circle(screen, colors.trim, (x, y), 1)
+
+
+def _draw_hero_offhand(screen, profile, colors, x: int, y: int) -> None:
+    """Class off-hand prop on the hero's left side."""
+    if profile.offhand == "tower_shield":
+        shield = [
+            (x - 12, y - 2), (x - 5, y - 2), (x - 5, y + 7),
+            (x - 8, y + 11), (x - 12, y + 7),
+        ]
+        pygame.draw.polygon(screen, _dark(colors.cloak, 0.72), shield)
+        pygame.draw.polygon(
+            screen, _lit(colors.cloak, 1.25),
+            [(x - 12, y - 2), (x - 8, y - 2), (x - 8, y + 11),
+             (x - 12, y + 7)],
+        )
+        pygame.draw.line(
+            screen, colors.accent, (x - 8, y - 2), (x - 8, y + 10), 1
+        )
+        pygame.draw.polygon(screen, colors.trim, shield, 1)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, shield, 1)
+    elif profile.offhand == "ember_orb":
+        pygame.draw.line(
+            screen, COLOR_SKIN, (x - 4, y + 5), (x - 8, y + 3), 2
+        )
+        pygame.draw.circle(screen, _dark(colors.accent, 0.65), (x - 9, y + 1), 4)
+        pygame.draw.circle(screen, colors.accent, (x - 9, y + 1), 3)
+        pygame.draw.circle(screen, colors.trim, (x - 9, y), 2)
+        pygame.draw.circle(screen, COLOR_GLINT, (x - 10, y - 1), 1)
+    elif profile.offhand == "second_dagger":
+        blade = [
+            (x - 6, y + 3), (x - 12, y + 8),
+            (x - 10, y + 10), (x - 5, y + 6),
+        ]
+        pygame.draw.polygon(screen, colors.weapon_edge, blade)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, blade, 1)
+        pygame.draw.line(
+            screen, COLOR_WOOD, (x - 4, y + 2), (x - 7, y + 5), 2
+        )
+        pygame.draw.line(
+            screen, colors.trim, (x - 8, y + 2), (x - 5, y + 6), 1
+        )
+
+
+def _draw_hero_head(screen, profile, colors, hero_color, x: int, y: int) -> None:
+    """Face plus class headwear (hood/helm/pointed/deep hood)."""
+    if profile.headwear == "pointed_hood":
+        hood = [
+            (x - 6, y - 3), (x - 3, y - 11), (x + 3, y - 15),
+            (x + 4, y - 9), (x + 6, y - 3), (x, y - 1),
+        ]
+        pygame.draw.polygon(screen, colors.cloak, hood)
+        pygame.draw.polygon(screen, _dark(colors.cloak, 0.65), [
+            (x + 1, y - 10), (x + 3, y - 15), (x + 4, y - 9),
+            (x + 6, y - 3), (x + 1, y - 2),
+        ])
+        pygame.draw.polygon(screen, COLOR_OUTLINE, hood, 1)
+    elif profile.headwear == "deep_hood":
+        hood = [
+            (x - 6, y - 2), (x - 4, y - 11), (x + 2, y - 13),
+            (x + 6, y - 8), (x + 5, y - 1), (x, y + 1),
+        ]
+        pygame.draw.polygon(screen, colors.cloak, hood)
+        pygame.draw.polygon(screen, _dark(colors.cloak, 0.55), [
+            (x + 1, y - 11), (x + 2, y - 13), (x + 6, y - 8),
+            (x + 5, y - 1), (x + 1, y),
+        ])
+        pygame.draw.polygon(screen, COLOR_OUTLINE, hood, 1)
+
     pygame.draw.circle(screen, COLOR_SKIN, (x, y - 7), 4)
     _rim_arc(screen, (x - 4, y - 11, 8, 8), COLOR_SKIN, 1)
-    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y - 7), 1)  # eyes
-    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y - 7), 1)
-    # Hood/helm arc with a lit crest line.
-    pygame.draw.arc(screen, color, (x - 5, y - 12, 10, 8), 0, 3.2, 3)
-    pygame.draw.arc(screen, _lit(color, 1.5), (x - 5, y - 12, 10, 8), 0.7, 2.4, 1)
+    if profile.headwear == "deep_hood":
+        # Mask across the lower face; pale eyes carry the read.
+        pygame.draw.polygon(
+            screen, _dark(colors.cloak, 0.5),
+            [(x - 4, y - 6), (x + 4, y - 6), (x + 3, y - 3),
+             (x - 3, y - 3)],
+        )
+        pygame.draw.circle(screen, colors.accent, (x - 2, y - 8), 1)
+        pygame.draw.circle(screen, colors.accent, (x + 2, y - 8), 1)
+        pygame.draw.arc(
+            screen, colors.trim, (x - 5, y - 12, 10, 9), 0.2, 2.9, 2
+        )
+        _draw_class_emblem(
+            screen, "crescent", (x + 5, y - 10), colors, colors.cloak
+        )
+    else:
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y - 7), 1)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y - 7), 1)
+
+    if profile.headwear == "helm":
+        # Flat steel cap, central ridge, and cheek guards.
+        pygame.draw.polygon(
+            screen, COLOR_STEEL,
+            [(x - 6, y - 8), (x - 4, y - 12), (x + 4, y - 12),
+             (x + 6, y - 8)],
+        )
+        pygame.draw.line(
+            screen, _lit(COLOR_STEEL, 1.2), (x - 4, y - 12), (x + 4, y - 12), 2
+        )
+        pygame.draw.line(screen, colors.trim, (x, y - 13), (x, y - 8), 2)
+        for side in (-1, 1):
+            pygame.draw.polygon(
+                screen, _dark(COLOR_STEEL, 0.72),
+                [(x + side * 6, y - 8), (x + side * 4, y - 8),
+                 (x + side * 4, y - 3), (x + side * 6, y - 4)],
+            )
+        pygame.draw.line(
+            screen, COLOR_OUTLINE, (x - 6, y - 8), (x + 6, y - 8), 1
+        )
+    elif profile.headwear == "pointed_hood":
+        pygame.draw.arc(
+            screen, colors.trim, (x - 5, y - 12, 10, 9), 0.2, 2.9, 2
+        )
+        _draw_class_emblem(
+            screen, "flame", (x + 4, y - 12), colors, colors.cloak
+        )
+    elif profile.headwear == "hood":
+        # Established Wanderer hood arc in the hero color.
+        pygame.draw.arc(screen, hero_color, (x - 5, y - 12, 10, 8), 0, 3.2, 3)
+        pygame.draw.arc(
+            screen, _lit(hero_color, 1.5), (x - 5, y - 12, 10, 8),
+            0.7, 2.4, 1,
+        )
+
+
+def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
+    """Signature or equipped weapon, styled by class.
+
+    Equipped tiers keep their loot silhouettes: short dagger,
+    long sword, headed axe. Class styling changes guard/blade
+    shape and edge treatment, never the tier read.
+    """
+    edge = colors.weapon_edge
+    if variant.kind == "mace":
+        pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 4), 3)
+        pygame.draw.circle(screen, COLOR_STEEL, (x + 11, y - 6), 5)
+        pygame.draw.circle(screen, _dark(COLOR_STEEL, 0.65), (x + 12, y - 5), 4)
+        for stud in ((11, -11), (15, -7), (13, -2), (7, -7)):
+            pygame.draw.circle(
+                screen, colors.trim, (x + stud[0], y + stud[1]), 1
+            )
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + 11, y - 6), 5, 1)
+        _glint(screen, (x + 9, y - 8))
+        return
+    if variant.kind == "staff":
+        pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 8), (x + 10, y - 8), 2)
+        flame = [
+            (x + 11, y - 15), (x + 15, y - 9), (x + 13, y - 5),
+            (x + 9, y - 5), (x + 8, y - 9),
+        ]
+        pygame.draw.polygon(screen, colors.accent, flame)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, flame, 1)
+        pygame.draw.circle(screen, colors.trim, (x + 11, y - 8), 2)
+        pygame.draw.circle(screen, COLOR_GLINT, (x + 10, y - 10), 1)
+        return
+    if variant.kind == "paired_daggers":
+        blade = [
+            (x + 6, y + 3), (x + 13, y - 7),
+            (x + 14, y - 4), (x + 8, y + 5),
+        ]
+        pygame.draw.polygon(screen, edge, blade)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, blade, 1)
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+        pygame.draw.line(screen, colors.trim, (x + 5, y + 2), (x + 8, y + 5), 1)
+        _glint(screen, (x + 13, y - 6))
+        return
+
+    if variant.kind == "axe":
+        pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)
+        if variant.style == "heavy":
+            head = [
+                (x + 8, y - 10), (x + 15, y - 9),
+                (x + 15, y), (x + 9, y - 2),
+            ]
+            head_color = COLOR_STEEL
+        elif variant.style == "curved":
+            head = [
+                (x + 8, y - 10), (x + 15, y - 7), (x + 13, y + 1),
+                (x + 10, y - 2), (x + 12, y - 5),
+            ]
+            head_color = edge
+        else:
+            head = [
+                (x + 8, y - 9), (x + 14, y - 5),
+                (x + 12, y + 1), (x + 9, y - 2),
+            ]
+            head_color = (240, 170, 90) if variant.style == "balanced" else edge
+        pygame.draw.polygon(screen, head_color, head)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, head, 1)
+        pygame.draw.line(
+            screen, colors.accent, (x + 13, y - 7), (x + 13, y), 1
+        )
+        if variant.style == "ember":
+            for spark in ((15, -9), (16, -4), (14, 2)):
+                pygame.draw.circle(
+                    screen, colors.accent, (x + spark[0], y + spark[1]), 1
+                )
+        _glint(screen, (x + 13, y - 6))
+        return
+
+    if variant.kind == "dagger":
+        if variant.style == "curved":
+            blade = [
+                (x + 6, y + 3), (x + 11, y - 4),
+                (x + 12, y - 1), (x + 8, y + 5),
+            ]
+            pygame.draw.polygon(screen, edge, blade)
+            pygame.draw.polygon(screen, COLOR_OUTLINE, blade, 1)
+        elif variant.style == "heavy":
+            blade = [
+                (x + 6, y + 4), (x + 9, y - 3),
+                (x + 11, y - 2), (x + 8, y + 5),
+            ]
+            pygame.draw.polygon(screen, COLOR_STEEL, blade)
+            pygame.draw.polygon(screen, COLOR_OUTLINE, blade, 1)
+            pygame.draw.line(
+                screen, colors.trim, (x + 4, y + 2), (x + 9, y + 6), 2
+            )
+        else:
+            pygame.draw.line(screen, edge, (x + 6, y + 4), (x + 9, y - 2), 2)
+            if variant.style == "ember":
+                pygame.draw.line(
+                    screen, colors.accent, (x + 7, y + 3), (x + 10, y - 3), 1
+                )
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+        _glint(screen, (x + 9, y - 2))
+        return
+
+    # Sword: signature Wanderer blade or equipped tier 2.
+    if variant.style == "heavy":
+        blade = [
+            (x + 6, y + 4), (x + 12, y - 8),
+            (x + 15, y - 7), (x + 9, y + 5),
+        ]
+        pygame.draw.polygon(screen, COLOR_STEEL, blade)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, blade, 1)
+        pygame.draw.line(
+            screen, colors.trim, (x + 4, y + 2), (x + 9, y + 7), 2
+        )
+    elif variant.style == "curved":
+        blade = [
+            (x + 6, y + 4), (x + 14, y - 8),
+            (x + 15, y - 4), (x + 8, y + 5),
+        ]
+        pygame.draw.polygon(screen, edge, blade)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, blade, 1)
+    else:
+        blade_color = (170, 200, 240) if variant.tier == 2 else COLOR_STEEL
+        if variant.style == "ember":
+            blade_color = edge
+        # Signature sword is shorter than the equipped tier-2 blade.
+        tip = (x + 11, y - 5) if variant.tier == 0 else (x + 13, y - 8)
+        pygame.draw.line(screen, blade_color, (x + 6, y + 4), tip, 2)
+        pygame.draw.line(
+            screen, _lit(blade_color, 1.25), (x + 7, y + 3), tip, 1
+        )
+        if variant.style == "ember":
+            for rune in ((9, 0), (11, -4), (13, -8)):
+                pygame.draw.circle(
+                    screen, colors.accent, (x + rune[0], y + rune[1]), 1
+                )
+    pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+    _glint(screen, (x + 11, y - 5) if variant.tier == 0 else (x + 13, y - 8))
+
+
+def _draw_class_badge(screen, profile, colors, center, hero_color) -> None:
+    """Shapes-fallback class badge at the hero circle's lower right."""
+    x, y = center[0] + 8, center[1] + 8
+    if profile.badge == "square":
+        points = [(x - 4, y - 4), (x + 4, y - 4), (x + 4, y + 4), (x - 4, y + 4)]
+    elif profile.badge == "triangle":
+        points = [(x, y - 5), (x + 5, y + 4), (x - 5, y + 4)]
+    elif profile.badge == "crescent":
+        pygame.draw.circle(screen, colors.cloak, (x, y), 5)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y), 5, 1)
+        pygame.draw.circle(screen, hero_color, (x + 2, y - 1), 4)
+        pygame.draw.circle(screen, colors.trim, (x + 3, y + 3), 1)
+        return
+    else:  # Diamond.
+        points = [(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)]
+    pygame.draw.polygon(screen, colors.cloak, points)
+    pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+    pygame.draw.circle(screen, colors.trim, (x, y), 1)
+
+
+def _draw_hero_sprite(
+    screen, fighter: Fighter, center, tile: int, color, palette,
+    hero_class: str = "wanderer",
+) -> None:
+    x, y = center
+    profile = hero_sprite_profile(hero_class)
+    colors = hero_sprite_colors(profile.key, palette)
+    cloak = colors.cloak
+    # Class silhouette first: tint is only one of several cues.
+    body = _hero_body_points(profile, x, y)
+    pygame.draw.polygon(screen, cloak, body)
+    # Cloak shading: shadowed right fall, fold lines, class hem
+    # pattern, and a darker hem so the hero pops off floor tiles.
+    half = profile.body_half_width
+    pygame.draw.polygon(
+        screen, _dark(cloak, 0.65),
+        [(x + 2, y - 2), (x + half, y + 10), (x + 1, y + 10)],
+    )
+    pygame.draw.line(
+        screen, _lit(cloak, 1.5), body[0], (x - half, y + 10), 2
+    )
+    _fold_lines(screen, cloak, [((x - 3, y + 2), (x - 5, y + 9)),
+                                ((x + 3, y + 2), (x + 5, y + 9))])
+    _draw_cloak_pattern(screen, profile, colors, x, y)
+    pygame.draw.line(
+        screen, _dark(cloak, 0.5), (x - half, y + 10), (x + half, y + 10), 2
+    )
+    pygame.draw.polygon(screen, COLOR_OUTLINE, body, 1)
+    # Belt with a class-trim buckle under the chest.
+    pygame.draw.line(screen, COLOR_WOOD, (x - 5, y + 7), (x + 5, y + 7), 2)
+    pygame.draw.rect(screen, colors.trim, (x - 1, y + 6, 3, 3))
+    plate = None
     if fighter.armor_bonus > 0:
         plate = (
             (170, 120, 70)
@@ -2808,33 +3203,29 @@ def _draw_hero_sprite(screen, fighter: Fighter, center, tile: int, color, palett
             pygame.draw.circle(screen, _dark(plate, 0.5), (x + rx, y - 1), 1)
         pygame.draw.polygon(screen, COLOR_OUTLINE, chest, 1)
         _glint(screen, (x - 3, y))
-    # Held weapon shows the equipped tier: bare hand sword, dagger,
-    # longer sword, then axe head.
-    if fighter.weapon_bonus >= 3:
-        pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)
-        pygame.draw.polygon(
-            screen, (240, 170, 90),
-            [(x + 8, y - 9), (x + 14, y - 5), (x + 12, y + 1), (x + 9, y - 2)],
+    _draw_hero_offhand(screen, profile, colors, x, y)
+    if profile.key == "warden":
+        # The shield carries the emblem; the chest stays readable
+        # for armor tier underneath.
+        _draw_class_emblem(
+            screen, profile.emblem, (x - 8, y + 3), colors,
+            _dark(colors.cloak, 0.72),
         )
-        pygame.draw.line(
-            screen, _lit((240, 170, 90), 1.2), (x + 12, y - 7), (x + 12, y), 1
-        )
-        _glint(screen, (x + 13, y - 6))
-    elif fighter.weapon_bonus == 1:
-        pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 9, y - 2), 2)
-        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
-        _glint(screen, (x + 9, y - 2))
-    elif fighter.weapon_bonus == 2:
-        pygame.draw.line(screen, (170, 200, 240), (x + 6, y + 4), (x + 13, y - 8), 2)
-        pygame.draw.line(
-            screen, _lit((170, 200, 240), 1.25), (x + 7, y + 3), (x + 13, y - 8), 1
-        )
-        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
-        _glint(screen, (x + 13, y - 8))
     else:
-        pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 11, y - 5), 2)
-        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
-        _glint(screen, (x + 11, y - 5))
+        _draw_class_emblem(
+            screen, profile.emblem, (x, y + 1), colors,
+            plate if plate is not None else _dark(cloak, 0.65),
+        )
+    _draw_hero_head(screen, profile, colors, color, x, y)
+    # Signature weapon at tier 0; equipped dagger/sword/axe tiers
+    # keep their silhouettes with class styling (core/class_sprites).
+    _draw_hero_weapon(
+        screen,
+        hero_weapon_variant(
+            profile.key, fighter.weapon_bonus, fighter.weapon_key
+        ),
+        colors, x, y,
+    )
 
 
 def _draw_bat_sprite(screen, fighter, center, tile, color, palette):
@@ -3508,8 +3899,13 @@ def draw_fighter(
     scale_y: float | None = None,
     walk=None,
     ground_shadow: bool = True,
+    hero_class: str = "wanderer",
 ) -> None:
     """Draw one fighter (sprite or shapes circle + glyph).
+
+    ``hero_class`` only affects the hero: class silhouette/cloak/
+    emblem/weapon in sprites mode, shape badge beside ``H`` in
+    shapes mode (see ``core/class_sprites.py``).
 
     ``alpha``/``scale`` exist for the spawn-in reveal
     (``core/spawn_animation.py``) and boss-intro pulse: a
@@ -3555,6 +3951,7 @@ def draw_fighter(
         _draw_fighter_body(
             screen, fighter, font, center, tile=tile, mode=mode,
             is_hero=is_hero, palette=palette, flash=flash,
+            hero_class=hero_class,
         )
         return
     # Materializing: render the whole body (sprite/shapes, flash,
@@ -3566,6 +3963,7 @@ def draw_fighter(
     _draw_fighter_body(
         body, fighter, font, (span // 2, span // 2), tile=tile,
         mode=mode, is_hero=is_hero, palette=palette, flash=flash,
+        hero_class=hero_class,
     )
     if scale != 1.0 or scale_y != 1.0:
         body = pygame.transform.smoothscale(
@@ -3592,6 +3990,7 @@ def _draw_fighter_body(
     is_hero: bool = False,
     palette: str = PALETTE_DEFAULT,
     flash: float = 0.0,
+    hero_class: str = "wanderer",
 ) -> None:
     """Fighter body + flash + markers at ``center`` (no shadow)."""
     color = fighter_color(
@@ -3601,7 +4000,10 @@ def _draw_fighter_body(
     if mode == RENDERER_SPRITES:
         try:
             if is_hero:
-                _draw_hero_sprite(screen, fighter, center, tile, color, palette)
+                _draw_hero_sprite(
+                    screen, fighter, center, tile, color, palette,
+                    hero_class=hero_class,
+                )
             elif fighter.key in _FIGHTER_SPRITES:
                 _FIGHTER_SPRITES[fighter.key](
                     screen, fighter, center, tile, color, palette
@@ -3629,6 +4031,12 @@ def _draw_fighter_body(
             (center[0] - glyph.get_width() // 2,
              center[1] - glyph.get_height() // 2),
         )
+        if is_hero:
+            profile = hero_sprite_profile(hero_class)
+            _draw_class_badge(
+                screen, profile,
+                hero_sprite_colors(profile.key, palette), center, color,
+            )
     if flash > 0:
         # Hit flash in both renderers and both palettes: a bright
         # wash plus a pale ring with a dark edge, so the cue is a

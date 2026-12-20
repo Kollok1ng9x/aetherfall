@@ -17,6 +17,7 @@ from aetherfall.ambient_render import (
     draw_ambient_particles,
     draw_color_grade,
 )
+from aetherfall.bloom_render import draw_bloom
 from aetherfall.boss_bar_render import draw_boss_bar
 from aetherfall.core.abilities import (
     ABILITY_ORDER,
@@ -39,6 +40,12 @@ from aetherfall.core.accessibility import (
 from aetherfall.core.ambient import ambient_particles, color_grade
 from aetherfall.core.biomes import biome_for_depth
 from aetherfall.core.blink import choose_blink_destination
+from aetherfall.core.bloom import (
+    MAGIC_ENEMY_KEYS,
+    MAGIC_ITEM_KINDS,
+    BloomInput,
+    resolve_bloom,
+)
 from aetherfall.core.boss_bar import BossBarTracker
 from aetherfall.core.brightness import (
     BRIGHTNESS_LEVELS,
@@ -168,6 +175,7 @@ from aetherfall.core.palette import (
     semantic_color,
     shrine_color,
 )
+from aetherfall.core.parallax import resolve_parallax
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.ranged import can_ranged_attack, distance
 from aetherfall.core.records import (
@@ -299,6 +307,7 @@ from aetherfall.menu_render import (
 from aetherfall.menu_render import (
     draw_difficulty_menu as draw_menu_title_screen,
 )
+from aetherfall.parallax_render import draw_parallax
 from aetherfall.room_decor_render import draw_room_decor
 from aetherfall.sound import SoundBank
 from aetherfall.sprites import (
@@ -5490,7 +5499,19 @@ def draw(
     smoke wisps up the wall face (core/torch_smoke.py; visible
     torches only, alpha scaled by effects intensity, stilled by
     reduced motion, absent in shapes/high-contrast, below
-    torches/entities/telegraphs/markers).
+    torches/entities/telegraphs/markers), and the unexplored
+    dark beyond the walls holds two parallax layers of faint
+    distant architecture shifting a few px against the hero
+    (core/parallax.py; hash-placed, clipped to unexplored
+    tiles so it never reveals layout or covers explored tiles,
+    alpha scaled by effects intensity, static under reduced
+    motion, absent in shapes/high-contrast).
+    Visible torches, items, shrines, stairs, and magic
+    spill wide soft bloom halos from cached
+    radial sprites (core/bloom.py; visible sources only, alpha
+    capped and scaled by effects intensity/brightness, pulse
+    stilled by reduced motion, absent in shapes/high-contrast;
+    the vignette feather is the smoothstep curve there too).
     ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
@@ -5696,6 +5717,40 @@ def draw(
                     else ()
                 ),
             )
+    if sprites_mode and not high_contrast and not game.tutorial_active:
+        # Parallax backdrop (core/parallax.py): two layers of
+        # faint distant architecture (arches/pillars/towers by
+        # biome) standing in the unexplored dark beyond the
+        # walls, shifting a few px against the hero's offset
+        # from board centre — near layer more than far — so the
+        # darkness has depth. Placement is hash-only (seed/
+        # biome/slot, never the grid) and the renderer clips to
+        # unexplored tiles, so it can never reveal layout or
+        # paint over explored tiles/entities/telegraphs/markers.
+        # Alpha follows effects intensity (0 removes it);
+        # reduced motion zeroes the offset (static backdrop).
+        # Drawn over the tiles but under the vignette/grade and
+        # everything readable; the tutorial room stays bare.
+        draw_parallax(
+            board,
+            resolve_parallax(
+                GRID_WIDTH,
+                GRID_HEIGHT,
+                hero_x,
+                hero_y,
+                seed=game._level_seed(),
+                biome_key=biome.key,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            ),
+            tile=TILE_SIZE,
+            mode=mode,
+            palette=palette,
+            biome_key=biome.key,
+            explored=game.explored,
+            board_width=GRID_WIDTH,
+            board_height=GRID_HEIGHT,
+        )
     if sprites_mode and not game.tutorial_active:
         # Room dressing (core/room_decor.py): rugs, wall banners,
         # and pooled floor patches, hash-placed from the level
@@ -5900,6 +5955,100 @@ def draw(
             ),
             tile=TILE_SIZE, mode=mode, palette=palette,
         )
+    if sprites_mode and not high_contrast:
+        # Bloom (core/bloom.py): wide soft additive halos around
+        # visible torches/grates and the hero's carried light
+        # (only while lit, like their pools/shafts), ready
+        # shrines, stairs, items (magic kinds spill more), and
+        # magic/elite/boss enemies — the outer falloff around
+        # the tighter item glow below. Visible sources only, so
+        # memory never blooms; alpha follows effects intensity
+        # (0 removes it), reduced motion stills the pulse, and
+        # the source cap keeps crowded floors bounded. Above
+        # tiles/vignette/shafts/wet floor, below torches,
+        # entities, telegraphs, and markers.
+        bloom_sources = []
+        if lit:
+            bloom_sources += [
+                BloomInput(
+                    "torch", x + 0.5, y + 0.3, (255, 196, 110)
+                )
+                for x, y in visible_torches
+            ]
+            bloom_sources += [
+                BloomInput(
+                    "grate", x + 0.5, y + 0.3, (165, 210, 255)
+                )
+                for x, y in wall_grates
+                if (x, y) in game.visible
+            ]
+            if game.player.is_alive:
+                bloom_sources.append(BloomInput(
+                    "hero", hero_x + 0.5, hero_y + 0.5,
+                    (255, 210, 140),
+                ))
+        if game.stairs in game.visible:
+            bloom_sources.append(BloomInput(
+                "stairs", game.stairs[0] + 0.5, game.stairs[1] + 0.5,
+                semantic_color(palette, "stairs"),
+            ))
+        bloom_sources += [
+            BloomInput(
+                "shrine",
+                shrine.position[0] + 0.5, shrine.position[1] + 0.5,
+                shrine_color(
+                    palette, key=shrine.key,
+                    default_color=shrine.color,
+                ),
+            )
+            for shrine in game.shrines
+            if not shrine.spent and shrine.position in game.visible
+        ]
+        bloom_sources += [
+            BloomInput(
+                "magic_item" if item.kind in MAGIC_ITEM_KINDS else "item",
+                item.position[0] + 0.5, item.position[1] + 0.5,
+                item_color(
+                    palette, key=item.key, kind=item.kind,
+                    default_color=item.color,
+                ),
+            )
+            for item in game.items
+            if item.position in game.visible
+        ]
+        bloom_sources += [
+            BloomInput(
+                "boss" if enemy.is_boss else "magic",
+                enemy.position[0] + 0.5, enemy.position[1] + 0.5,
+                fighter_color(
+                    palette, key=enemy.key,
+                    default_color=enemy.color,
+                ),
+            )
+            for enemy in game.enemies
+            if enemy.is_alive
+            and enemy.position in game.visible
+            and (
+                enemy.is_boss
+                or enemy.is_elite
+                or enemy.key in MAGIC_ENEMY_KEYS
+            )
+        ]
+        draw_bloom(
+            board,
+            resolve_bloom(
+                bloom_sources,
+                # The hero's own tile is always "visible" to the
+                # resolver so the carried-light halo never drops
+                # out mid-glide at a sight edge.
+                game.visible | {game.player.position},
+                now_ms,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+                brightness=game.brightness,
+            ),
+            tile=TILE_SIZE, mode=mode, palette=palette,
+        )
     for torch_position in wall_torches:
         if torch_position in game.explored:
             draw_wall_torch(
@@ -6072,6 +6221,7 @@ def draw(
                 scale_y=base_scale * (walk.scale_y if walk else 1.0),
                 walk=walk,
                 ground_shadow=entity_shadow is None,
+                hero_class=game.hero_class if is_hero else DEFAULT_HERO_CLASS,
             )
 
         return draw_one
@@ -6159,6 +6309,7 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
             tile=TILE_SIZE, mode=mode, palette=palette,
+            hero_class=game.hero_class,
         )
     # Elite/boss ground auras (core/elite_aura.py): a subtle
     # pulsing ring under each visible living elite (ground
