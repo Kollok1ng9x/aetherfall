@@ -555,6 +555,67 @@ class _Bot:
             status.key == "poison" for status in self.game.player.statuses
         )
 
+    def _ability_ready(self, key: str) -> bool:
+        return self.game.ability_cooldown(key) == 0
+
+    def _surrounding(self, visible) -> list:
+        """Visible enemies on any of the 8 surrounding tiles."""
+        pos = self.game.player.position
+        return [
+            e
+            for e in visible
+            if max(abs(e.position[0] - pos[0]), abs(e.position[1] - pos[1]))
+            == 1
+        ]
+
+    def _dash_away(self, visible) -> bool:
+        """Dash to the explored landing tile farthest from foes.
+
+        Fair information only: both dash tiles must already be
+        explored, walkable, free of visible enemies, and the
+        landing tile must not hold a revealed trap. Returns True
+        when a dash was actually spent.
+        """
+        game = self.game
+        if not self._ability_ready("dash"):
+            return False
+        pos = game.player.position
+        enemy_tiles = {e.position for e in visible}
+        trap_tiles = {
+            trap.position
+            for trap in game.traps
+            if trap.revealed and not trap.triggered
+        }
+        best: tuple[int, int, int] | None = None
+        for dx, dy in _DIRECTIONS:
+            mid = (pos[0] + dx, pos[1] + dy)
+            dest = (pos[0] + 2 * dx, pos[1] + 2 * dy)
+            if mid not in game.explored or dest not in game.explored:
+                continue
+            if not is_walkable(game.grid, mid[0], mid[1]):
+                continue
+            if not is_walkable(game.grid, dest[0], dest[1]):
+                continue
+            if dest in enemy_tiles or dest in trap_tiles:
+                continue
+            if any(
+                door.locked and door.position in (mid, dest)
+                for door in game.doors
+            ):
+                continue
+            nearest = min(
+                (_manhattan(dest, e.position) for e in visible),
+                default=99,
+            )
+            candidate = (nearest, dx, dy)
+            if best is None or candidate > best:
+                best = candidate
+        if best is None:
+            return False
+        turns_before = game.turn_count
+        game.dash(best[1], best[2])
+        return game.turn_count != turns_before
+
     def _shoot_at(self, target) -> None:
         self.game.targeting_mode = True
         self.game.selected_target = target
@@ -616,6 +677,25 @@ class _Bot:
             game.use_smoke_bomb()
             return
 
+        # Whirlwind when surrounded: it hits all 8 surrounding
+        # tiles, so two or more foes there beat a single bump.
+        if (
+            len(self._surrounding(visible)) >= 2
+            and self._ability_ready("whirlwind")
+        ):
+            game.whirlwind()
+            return
+
+        # Dash out of a telegraphed shot: dash i-frames make the
+        # held shot miss, and two tiles also breaks the line.
+        if (
+            policy.key == "cautious"
+            and aiming
+            and frac <= 0.60
+            and self._dash_away(visible)
+        ):
+            return
+
         if adjacent:
             # Never retreat from an enemy one melee hit would kill.
             killable = [
@@ -629,6 +709,11 @@ class _Bot:
                 and not killable
                 and self._retreat_streak < 4
             ):
+                # A dash covers two tiles and dodges telegraphs;
+                # prefer it over a single retreat step when ready.
+                if self._dash_away(visible):
+                    self._retreat_streak += 1
+                    return
                 step = self._retreat_step(visible)
                 if step is not None:
                     self._retreat_streak += 1
@@ -761,6 +846,22 @@ class _Bot:
                 and s.position in game.explored
             }
             if shrines and self._move_toward(shrines):
+                return
+
+        # Ward shrine detour when afflicted: it cures statuses
+        # and steadies against stun/freeze for a stretch.
+        if any(
+            status.key in ("poison", "stun", "frozen")
+            for status in player.statuses
+        ):
+            wards = {
+                s.position
+                for s in game.shrines
+                if not s.spent
+                and s.effect == "ward"
+                and s.position in game.explored
+            }
+            if wards and self._move_toward(wards):
                 return
 
         # Loot detour (remembered items only, and only gear that
