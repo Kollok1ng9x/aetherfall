@@ -307,6 +307,18 @@ rendering in `ambient_render.py`): per-biome particle kind/motion
 below entities/markers, visible tiles only, lighting on; reduced
 motion stills particles and removes flicker. Nothing is saved.
 
+Juice & clarity (0.23.0): hit-stop/effects intensity (pure
+`core/effects.py`; F4 100/50/0, reduced motion forces 0, animation
+timers pause, never the event loop), brightness levels (pure
+`core/brightness.py`; F6 dim/normal/bright/vivid with an ambient
+floor), richer palette-derived sprite shading in `sprites.py`,
+menu/death layout (pure `core/menu.py`, rendering
+`menu_render.py`), low-HP vignette + pickup sparkle (pure
+`core/low_health.py`, `low_health_render.py`), and status pips /
+enemy intent (pure `core/status_display.py`). All presentation or
+settings-file state; nothing enters the run save and no gameplay
+RNG is consumed.
+
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
 Vault 7–8, Aether Deep 9–10, cycling) tint floor/wall tiles in the
