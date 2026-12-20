@@ -74,7 +74,8 @@ def test_biome_table_is_well_formed():
             # Mild multipliers only: a tint must never crush a tile
             # to black or blow it out to white.
             assert all(0.7 <= factor <= 1.35 for factor in tint)
-    # The Stone Crypt is the original look, pixel for pixel.
+    # The Stone Crypt's tint is the identity (its cracks/rubble
+    # come from the decal layer, core/tile_texture.py).
     crypt = BIOMES[0]
     assert crypt.floor_tint == (1.0, 1.0, 1.0)
     assert crypt.wall_tint == (1.0, 1.0, 1.0)
@@ -151,10 +152,28 @@ def test_shapes_fallback_is_untinted(screen):
             )
 
 
-def test_crypt_tiles_match_untinted(screen):
+def test_crypt_tint_is_neutral_but_decals_dress_tiles(screen):
+    # Neutral tint + neutral speckle, but the Stone Crypt still
+    # gets its hash-placed cracks/rubble (core/tile_texture.py),
+    # so a board of crypt tiles differs from the untinted board.
     crypt = biome_for_depth(1)
+    assert crypt.floor_tint == crypt.wall_tint == (1.0, 1.0, 1.0)
+    assert crypt.accent is None
     for tile_value in (FLOOR, WALL):
-        assert tile_pixels(crypt, tile_value) == tile_pixels(None, tile_value)
+        surface = pygame.Surface((24 * TILE_SIZE, TILE_SIZE))
+        for x in range(24):
+            sprites.draw_tile(
+                surface, x, 0, tile_value, visible=True, explored=True,
+                tile=TILE_SIZE, mode="sprites", biome=crypt, depth=1,
+            )
+        dressed = pygame.image.tobytes(surface, "RGB")
+        surface.fill((0, 0, 0))
+        for x in range(24):
+            sprites.draw_tile(
+                surface, x, 0, tile_value, visible=True, explored=True,
+                tile=TILE_SIZE, mode="sprites", biome=None, depth=1,
+            )
+        assert dressed != pygame.image.tobytes(surface, "RGB")
 
 
 def test_full_frame_differs_by_biome_but_not_in_shapes(screen, font):
