@@ -15,6 +15,7 @@ from aetherfall.core.items import item_from_template
 from aetherfall.core.palette import (
     PALETTE_COLORBLIND,
     PALETTE_DEFAULT,
+    PALETTE_HIGH_CONTRAST,
     fighter_color,
     item_color,
     load_palette_preference,
@@ -72,7 +73,8 @@ def test_normalize_next_and_label():
     assert normalize_palette("nonsense") == PALETTE_DEFAULT
     assert normalize_palette(None) == PALETTE_DEFAULT
     assert next_palette(PALETTE_DEFAULT) == PALETTE_COLORBLIND
-    assert next_palette(PALETTE_COLORBLIND) == PALETTE_DEFAULT
+    assert next_palette(PALETTE_COLORBLIND) == PALETTE_HIGH_CONTRAST
+    assert next_palette(PALETTE_HIGH_CONTRAST) == PALETTE_DEFAULT
     assert next_palette("nonsense") == PALETTE_COLORBLIND
     assert palette_label(PALETTE_COLORBLIND) == "Colorblind-friendly"
     assert palette_label(PALETTE_DEFAULT) == "Default"
@@ -218,6 +220,7 @@ def test_toggle_palette_in_memory_and_persisted(tmp_path):
     assert game.palette == PALETTE_DEFAULT
     assert game.toggle_palette() == PALETTE_COLORBLIND
     assert "Colorblind-friendly" in game.log[-1]
+    assert game.toggle_palette() == PALETTE_HIGH_CONTRAST
     assert game.toggle_palette() == PALETTE_DEFAULT
 
     path = tmp_path / "settings.json"
@@ -245,6 +248,8 @@ def test_palette_toggle_reachable_from_menu_and_in_game():
     assert game.palette == PALETTE_COLORBLIND
     # In game C is a free action: no turn spent.
     turns = game.turn_count
+    handle_key(pygame.K_c, game)
+    assert game.palette == PALETTE_HIGH_CONTRAST
     handle_key(pygame.K_c, game)
     assert game.palette == PALETTE_DEFAULT
     assert game.turn_count == turns

@@ -1,0 +1,117 @@
+"""Auto-play bot balance harness (tools/balance_sim.py --bots).
+
+The bots play real runs through the Game API with fair information
+(explored tiles, visible enemies). These tests lock the harness
+contract — determinism, both policies and modes run, aggregates
+add up, and the difficulty/policy ordering the numbers are read
+for — without asserting human win rates, which bots cannot prove.
+"""
+
+import importlib.util
+import os
+import statistics
+import sys
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "balance_sim",
+    Path(__file__).resolve().parents[1] / "tools" / "balance_sim.py",
+)
+balance_sim = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = balance_sim  # dataclasses resolve via sys.modules
+_spec.loader.exec_module(balance_sim)
+
+
+def test_bot_run_is_deterministic():
+    first = balance_sim.simulate_run(1234, policy="cautious")
+    second = balance_sim.simulate_run(1234, policy="cautious")
+    assert first == second
+    assert first.depth_reached >= 2
+    assert first.kills > 0
+    assert not first.stuck
+
+
+def test_both_policies_and_classes_run():
+    for policy in ("cautious", "aggressive"):
+        for hero_class in ("wanderer", "warden", "pyromancer"):
+            result = balance_sim.simulate_run(
+                7,
+                difficulty="story",
+                hero_class=hero_class,
+                policy=policy,
+                target_depth=3,
+            )
+            assert result.policy == policy
+            assert result.hero_class == hero_class
+            assert result.depth_reached >= 1
+            assert not result.stuck
+            # A run ends by winning, dying, or hitting the turn cap.
+            assert result.won or result.died or result.turns >= 8000
+
+
+def test_expedition_win_and_endless_cap():
+    won = balance_sim.simulate_run(
+        8, difficulty="story", policy="cautious", target_depth=2
+    )
+    assert won.won and not won.died and won.depth_reached >= 2
+    capped = balance_sim.simulate_run(
+        8,
+        difficulty="story",
+        policy="cautious",
+        mode="endless",
+        target_depth=2,
+    )
+    assert capped.mode == "endless"
+    assert capped.won and capped.depth_reached >= 2
+
+
+def test_unknown_policy_and_mode_rejected():
+    with pytest.raises(ValueError):
+        balance_sim.simulate_run(1, policy="reckless")
+    with pytest.raises(ValueError):
+        balance_sim.simulate_run(1, mode="speedrun")
+
+
+def test_aggregate_runs_math():
+    results = [
+        balance_sim.simulate_run(seed, difficulty="story", target_depth=3)
+        for seed in range(3)
+    ]
+    agg = balance_sim.aggregate_runs(results)
+    assert agg.runs == 3
+    assert agg.mean_depth == pytest.approx(
+        statistics.fmean(r.depth_reached for r in results)
+    )
+    assert 0.0 <= agg.win_rate <= 1.0
+    assert 0.0 <= agg.death_rate <= 1.0
+    assert agg.stuck_rate == 0.0
+    with pytest.raises(ValueError):
+        balance_sim.aggregate_runs([])
+
+
+def test_cautious_outlives_aggressive_and_story_is_gentlest():
+    # Small seed set, depth-capped so the test stays fast: the
+    # cautious policy should reach at least as deep on average,
+    # and Story should be gentler than Hard for the same policy.
+    def mean_depth(difficulty, policy):
+        return statistics.fmean(
+            balance_sim.simulate_run(
+                seed,
+                difficulty=difficulty,
+                policy=policy,
+                target_depth=6,
+            ).depth_reached
+            for seed in range(6)
+        )
+
+    assert mean_depth("story", "cautious") >= mean_depth(
+        "story", "aggressive"
+    )
+    assert mean_depth("story", "cautious") > mean_depth(
+        "hard", "cautious"
+    )
