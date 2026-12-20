@@ -315,7 +315,11 @@ backdrop (pure `core/title_backdrop.py`, hash-placed, contrast
 guard pinned in tests), damage-direction chevron (pure
 `core/damage_direction.py`, shape-first, never fully hidden by
 effects intensity), and enemy death dissolve (pure
-`core/death_dissolve.py`, hash-placed blocks/chunks). All
+`core/death_dissolve.py`, hash-placed blocks/chunks plus
+biome-tinted ash/spore/ember/frost/aether motes and an elite/boss
+ring, rendered by `death_dissolve_render.py` under telegraphs;
+shapes/high-contrast keep a fading tier outline, reduced motion a
+few static motes, intensity 0 none). All
 presentation math is headless and consumes no gameplay RNG;
 reduced motion stills or simplifies every new effect. Save
 format stays version 1, additive.
@@ -389,6 +393,44 @@ rendering `wet_floor_render.py`) hash-places damp tiles by
 biome/depth and smears visible hero/enemy/torch light into broken
 specular streaks, kept off markers. All presentation-only: no
 gameplay RNG, no save fields.
+
+Loot beams (pure `core/loot_beams.py`, rendering
+`loot_beams_render.py`): visible floor loot raises a soft
+vertical beam with a tier-shaped ground ring (ellipse / diamond /
+double ellipse / ticked ellipse) and rising sparkle motes. There
+is no rarity/gold field yet, so tier (common..epic) is derived
+from item stats (heal/bonuses/damage/kind; a future `rarity`,
+`value`, or gold `amount` is honoured duck-typed). Height, width,
+alpha, ring radius/shape, and mote count all grow with tier, so
+rarity never reads by color alone; the colorblind palette remaps
+beam colors to Okabe-Ito. Drawn over floor/decor under
+entities/telegraphs, visible tiles only; intensity 0 removes
+beams (classic item glow returns), reduced motion stills the
+pulse and drops motes, and shapes/high-contrast keep only the
+minimal ring outline. Deterministic from position/key/clock; no
+gameplay RNG, no save fields.
+Elite/boss auras (pure `core/elite_aura.py`, rendering
+`elite_aura_render.py`): a subtle pulsing ground ring under each
+visible living elite (diamond, 4 vertex pips) and boss (double
+octagon, 8 pips) — tier by shape, not color alone, in both
+renderers (sprites adds a soft fill wash; shapes keeps the flat
+outline). Drawn under entities/telegraphs and travelling with
+the glide; reduced motion holds a steady ring, effects intensity
+50 dims alpha only and 0 removes it, and unseen/dead/normal
+fighters never resolve one. Presentation-only: deterministic
+identity-hashed pulse, no RNG, no save fields.
+Torch smoke (pure `core/torch_smoke.py`, rendering
+`torch_smoke_render.py`): visible wall torches trail soft,
+hash-phased smoke wisps that rise, grow, curl on a per-torch
+draft, and fade up the wall face (one shared period per plume,
+so the staggered ages never bunch). Alpha is capped and scaled
+by effects intensity (0 removes it); reduced motion stills the
+plume; shapes/high-contrast skip it; it draws below torches/
+entities/telegraphs/markers. Only visible torches smoke — the
+plume's shape is a fixed function of its torch, so its faint
+haze over the unseen wall above reveals no layout. No gameplay
+RNG, no save fields. (Distinct from `core/smoke.py`, the
+smoke-bomb item.)
 
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
@@ -804,6 +846,31 @@ bold white-on-black HUD/log font, a compact six-line
 `Game.hud_lines` layout that fits beside the minimap at that font
 (asserted with real font metrics in tests), one log line instead of
 two, and a wider difficulty menu. The menu and HUD name the state.
+
+## Floor-descent transition (`core/floor_transition.py`, `floor_transition_render.py`)
+
+Taking the stairs plays a ~600ms transition: darkness irises in
+around the hero (soft feathered edge, faint contracting
+stairwell-shaft rings, a small torch-glow hole through the hold),
+a centered "Depth N — biome" banner with the biome tagline fades
+in during the dark hold and out as the iris opens on the new
+floor. Timing/geometry is pure and deterministic in
+`core/floor_transition.py` (`FloorTransition.frame(now_ms, ...)`);
+`floor_transition_render.py` only paints a resolved frame.
+`Game.descend` swaps the floor immediately as always — rules,
+saves, and RNG never wait on presentation — and merely queues the
+transition; `main.draw` stamps its clock on the first frame and
+paints it last, on the real clock so hit-stop/animation speed
+cannot stretch it. The iris closes over a snapshot of the board
+captured while the hero stands on the stairs (only then, never
+every frame; cleared when stepping off, opening a menu, skipping,
+or finishing). Accessibility: effects intensity 0 queues nothing
+(instant cut), reduced motion gets a quick ~240ms fade with the
+banner and no iris geometry, and the banner font sizes follow the
+large-text setting. Any keypress skips the transition and is
+consumed by the skip (so a key mashed in the dark cannot move the
+hero blind); it never blocks input longer than the animation.
+Transient state only: never saved, reset on load.
 
 ## Overlays (`Game.inventory_lines` / `help_lines` / `inspect_lines` / `records_lines`)
 
