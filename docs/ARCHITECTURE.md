@@ -304,6 +304,22 @@ failed loads never write), sync-tested `docs/ENEMIES.md` bestiary,
 and `tools/frame_time.py` headless benchmark with pixel-identical
 render caches. Save format stays version 1, additive.
 
+Classes & omens (0.25.0): hero classes (pure
+`core/hero_classes.py`; Wanderer identical to the pre-class hero,
+per-class records in `core/records.py`, class saved additively
+as `hero_class`), depth events (pure `core/depth_events.py`;
+own floor-seeded RNG stream, never on boss floors, saved
+additively as `floor_event`), dart/alarm/teleport traps
+(data-driven in `data/traps.json`, level-gated), animated title
+backdrop (pure `core/title_backdrop.py`, hash-placed, contrast
+guard pinned in tests), damage-direction chevron (pure
+`core/damage_direction.py`, shape-first, never fully hidden by
+effects intensity), and enemy death dissolve (pure
+`core/death_dissolve.py`, hash-placed blocks/chunks). All
+presentation math is headless and consumes no gameplay RNG;
+reduced motion stills or simplifies every new effect. Save
+format stays version 1, additive.
+
 Telegraph clarity (0.22.0, math in pure `core/telegraph.py`,
 rendering in `telegraph.py`): the telegraphed-shot overlay draws
 after lighting/glow/grade so markers never wash out — dashed
