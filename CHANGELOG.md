@@ -6,6 +6,56 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-19
+
+### Added
+
+- Smoother movement: tile glides ease in and out over ~120ms,
+  double-steps glide as one motion, blinks/teleports snap, and
+  visual anchors keep shadows/telegraphs attached mid-glide.
+  Presentation only (pure `core/glide.py`); F3 reduced motion
+  stays instant and logical tiles/rules/saves are untouched.
+- Framed minimap: biome-tinted border panel with the biome named
+  in its label and shape-first markers (hero diamond with a
+  gentle pulse, stairs chevron, door square, shrine triangles,
+  boss hollow star), explored tiles only; math in
+  `core/minimap.py`.
+- Room variety: solid pillars as cover in larger rooms (kept
+  only when nothing reachable becomes unreachable), an open 2x2
+  vault alcove holding one bonus item, and walkable biome decor
+  (rubble, puddles, ember cracks, ice, crystals) named in the
+  help overlay so it is never mistaken for a hazard. Placement
+  uses its own RNG streams after all spawns, so existing seeds'
+  layouts and spawns are unchanged. Pure `core/room_features.py`.
+- Second boss: the **Pyre Tyrant** alternates with the Aether
+  Warden on boss floors (data-driven `boss_cycle` order) —
+  slower, harder-hitting, better armored, stun on hit instead
+  of poison, ranged attack, sealing the stairs until defeated,
+  with its own sprite and colorblind-palette color.
+- Sound cues: procedural shrine, boss-seal, and low-HP warning
+  sounds with volume scaling (`tools/generate_sfx.py`).
+- Bestiary: `docs/ENEMIES.md` lists every enemy's base stats
+  with field notes, kept in sync with `data/enemies.json` by
+  `tests/test_bestiary.py` (#48).
+- `tools/frame_time.py`: headless frame-time benchmark for
+  menu/floor/effects scenes, plus pixel-identical render caches
+  for color math and alpha surfaces.
+
+### Fixed
+
+- Corrupt saves fail gracefully instead of crashing (#49):
+  unhashable difficulty, binary/non-UTF-8 files, deeply nested
+  JSON, and boolean/float version values now raise the readable
+  save error; sanity caps bound file size, grid, and entity
+  lists; a failed load never modifies the save file.
+
+### Changed
+
+- Save format stays version 1 and additive: 0.23.0 saves load
+  exactly as before. Balance, difficulty scaling, and existing
+  seeds' layouts/spawns are unchanged (the Tyrant only joins
+  boss-floor alternation). README screenshot regenerated.
+
 ## [0.23.0] - 2026-12-19
 
 ### Added

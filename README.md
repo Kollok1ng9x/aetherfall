@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.23.0). Descend floor by floor, fight what
+> Status: early development (v0.24.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -215,6 +215,24 @@ actively looked after:
   (steady under F3) and pickups sparkle. Status effects show
   duration pips and the inspect overlay names each enemy's
   intent (aiming, hunting, fleeing) in words, not color alone
+  Depth & motion (0.24.0): movement glides ease in and out over
+  ~120ms (double-steps glide as one, blinks snap, F3 reduced
+  motion is instant; logical tiles, rules, and saves never see
+  the glide). The minimap is a framed panel with a biome-tinted
+  border and shape-first markers — hero diamond, stairs chevron,
+  door square, shrine triangles, boss star — explored tiles only.
+  Rooms gain character: solid pillars as cover in larger rooms
+  (never sealing off progress), an open 2x2 vault alcove holding
+  a bonus item, and walkable biome decor (rubble, puddles, ember
+  cracks, ice, crystals) that is dressing, never a hazard. Boss
+  floors now alternate two bosses: the Aether Warden and the new
+  **Pyre Tyrant** — slower, harder-hitting, better armored, its
+  attacks stun instead of poison — each sealing the stairs until
+  defeated. Shrines, boss seals, and dropping to low HP get
+  their own procedural sound cues with volume scaling, corrupt
+  save files fail gracefully with a readable error instead of
+  crashing, and a sync-tested [bestiary](docs/ENEMIES.md) lists
+  every enemy's base stats.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -568,6 +586,7 @@ ruff check src tests tools
 - [x] Ambient depth: wall ambient occlusion + dust motes in torchlight (0.21.0)
 - [x] Telegraph clarity overlay + per-biome ambient particles/color grade (0.22.0)
 - [x] Hit-stop + F4 effects intensity, F6 brightness, richer sprites, menu/death polish, low-HP vignette, status pips + enemy intent (0.23.0)
+- [x] Eased movement glides, framed shape-marker minimap, room variety (pillars/vault/decor), Pyre Tyrant second boss, shrine/boss-seal/low-HP sound cues, corrupt-save robustness, bestiary (0.24.0)
 
 ## Contributing
 
