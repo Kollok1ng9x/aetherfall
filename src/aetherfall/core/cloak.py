@@ -23,11 +23,12 @@ Accessibility contract:
   sprite's own cloak body remains, so no information is lost);
   50 narrows/fades it. Reduced motion overrides intensity 0 with
   the static drape, matching "dampen, don't remove".
-* Color derives from the palette (the hero sprite's cloak blue,
-  with a gold/yellow trim tying it to the hero), so the
-  colorblind and high-contrast remaps carry through; identity
-  never relies on color alone — the ribbon hangs from the hero
-  and the ``H`` glyph / silhouette are unchanged.
+* Color derives from the palette and hero class (see
+  ``core/class_sprites.py``: Wanderer blue/gold, Warden teal/pale,
+  Pyromancer rust/ember, Shadow violet/lilac), so the colorblind
+  and high-contrast remaps carry through; identity never relies
+  on color alone — the ribbon hangs from the hero and each class
+  also has its own silhouette, emblem, prop, and badge.
 * Tasteful at 24px: the ribbon tapers from shoulder width to a
   point, alpha fades toward the hem, total length is ~1.25
   tiles, and the caller draws it under every entity and
@@ -39,12 +40,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from aetherfall.core.class_sprites import hero_sprite_colors
 from aetherfall.core.effects import normalize_effects_intensity
-from aetherfall.core.palette import (
-    PALETTE_COLORBLIND,
-    PALETTE_HIGH_CONTRAST,
-    normalize_palette,
-)
 
 Color = tuple[int, int, int]
 Point = tuple[float, float]
@@ -76,20 +73,20 @@ _FACING_SPEED_PX_S = 40.0
 _MAX_ANCHOR_SPEED_PX_S = 700.0
 
 
-def cloak_colors(palette: str) -> tuple[Color, Color]:
-    """``(base, trim)`` cloak colors for a palette.
+def cloak_colors(
+    palette: str, hero_class: object = "wanderer"
+) -> tuple[Color, Color]:
+    """``(base, trim)`` cloak colors for a palette and hero class.
 
-    Matches the hero sprite's cloak body exactly (default blue,
-    Okabe-Ito blue for colorblind) with a gold/yellow trim that
-    ties the ribbon to the hero's own palette color; high
-    contrast brightens both so the drape reads on black floors.
+    Matches the hero sprite's cloak body exactly for every class
+    (Wanderer keeps the established blue/gold values), with the
+    class trim tying the ribbon to the sprite's emblem and hem.
+    Unknown classes fall back to Wanderer; unknown palettes to
+    default. High contrast brightens both so the drape reads on
+    black floors.
     """
-    normalized = normalize_palette(palette)
-    if normalized == PALETTE_COLORBLIND:
-        return (0, 114, 178), (240, 228, 66)
-    if normalized == PALETTE_HIGH_CONTRAST:
-        return (64, 156, 255), (255, 255, 0)
-    return (70, 90, 200), (240, 200, 90)
+    colors = hero_sprite_colors(hero_class, palette)
+    return colors.cloak, colors.trim
 
 
 def wind_vector(
