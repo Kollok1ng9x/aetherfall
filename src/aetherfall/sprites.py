@@ -58,6 +58,11 @@ and shape-first markers — hero filled diamond (gentle pulse, steady
 under reduced motion), stairs ``>`` chevron, door square, shrine
 triangles, boss hollow star — with the marker/layout math in
 ``core/minimap.py``.
+An enemy's first reveal materializes over ~200ms (fade/rise/scale
+plus an expanding shape ring — circle, elite diamond, boss double
+octagon — and converging motes in sprites; shapes keeps the
+ring/fade/rise, reduced motion is instant; math in
+``core/spawn_animation.py``).
 Compare before/after by toggling
 lighting (F2) / reduced motion (F3) or launching with
 ``AETHERFALL_RENDERER=shapes`` for the original flat look.
@@ -117,14 +122,17 @@ from aetherfall.core.minimap import (
 from aetherfall.core.minimap import layout as minimap_layout
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
+    PALETTE_HIGH_CONTRAST,
     fighter_color,
     item_color,
+    normalize_palette,
     semantic_color,
     shrine_color,
     status_color,
     trap_color,
 )
 from aetherfall.core.shrines import Shrine
+from aetherfall.core.spawn_animation import BOSS_INNER_RING, ring_points
 from aetherfall.core.status import get_status
 from aetherfall.core.status_display import pip_layout
 from aetherfall.core.traps import Trap
@@ -252,6 +260,7 @@ def draw_shadow(
     mode: str,
     scale: float = 1.0,
     offset: tuple[int, int] = (0, 0),
+    alpha: int = 110,
 ) -> None:
     """Soft drop shadow under a fighter/item/shrine (sprites only).
 
@@ -259,16 +268,19 @@ def draw_shadow(
     the wall faces. The shadow stays on the ground while the
     sprite bobs/lunges above it, which is what sells the height;
     ``offset`` carries the tile-slide so the shadow travels with a
-    sliding fighter instead of detaching from it.
+    sliding fighter instead of detaching from it. ``alpha`` lets
+    a materializing fighter's shadow fade in with it.
     """
-    if mode != RENDERER_SPRITES:
+    if mode != RENDERER_SPRITES or alpha <= 0:
         return
     base = _center(position, tile)
     center = (base[0] + offset[0], base[1] + offset[1])
     width = max(6, round(tile * 0.72 * scale))
     height = max(3, round(tile * 0.26 * scale))
     shadow = pygame.Surface((width, height), pygame.SRCALPHA)
-    pygame.draw.ellipse(shadow, (0, 0, 0, 110), (0, 0, width, height))
+    pygame.draw.ellipse(
+        shadow, (0, 0, 0, max(0, min(255, alpha))), (0, 0, width, height)
+    )
     screen.blit(
         shadow,
         (center[0] - width // 2 + 2, center[1] + tile // 2 - height - 1),
@@ -564,6 +576,85 @@ def draw_death_dissolve(
             chunk,
             (center[0] + dx - size // 2, center[1] + dy - size // 2),
         )
+
+
+def draw_spawn_animation(
+    screen: pygame.Surface,
+    state,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """Expanding reveal ring + converging motes (both renderers).
+
+    ``state`` is a ``core.spawn_animation.SpawnState`` for a
+    currently visible enemy (the caller never resolves one for
+    an unseen tile). The ring's shape carries the tier — circle
+    for a normal enemy, diamond for an elite, double octagon for
+    a boss — with a dark outline under the palette color (elite
+    gold / boss purple / the fighter's own color, colorblind
+    remap included), so it reads by shape in grayscale and in
+    the shapes fallback. Motes are sprites-only juice, matching
+    the death dissolve; shapes keeps ring + fade + rise. Drawn
+    by the caller under the fighter, above its tile, so the
+    ring marks the ground it materializes on; ``offset`` carries
+    the tile-slide so the ring travels with a stepping enemy.
+    """
+    if state.ring_alpha <= 0:
+        return
+    base = _center(state.position, tile)
+    center = (base[0] + offset[0], base[1] + offset[1])
+    if state.is_boss:
+        color = semantic_color(palette, "boss")
+    elif state.is_elite:
+        color = semantic_color(palette, "elite")
+    else:
+        color = fighter_color(
+            palette, key=state.key, default_color=state.color
+        )
+    radius = state.ring_radius_fraction * tile
+    radii = [radius]
+    if state.ring_kind == "octagon":
+        radii.append(radius * BOSS_INNER_RING)
+    # Overlay so ring/mote alpha blends instead of overwriting;
+    # sized to hold the ring plus mote travel around the tile.
+    span = tile * 2
+    overlay = pygame.Surface((span, span), pygame.SRCALPHA)
+    local = (span // 2, span // 2)
+    for ring_radius in radii:
+        points = [
+            (local[0] + dx, local[1] + dy)
+            for dx, dy in ring_points(state.ring_kind, ring_radius)
+        ]
+        pygame.draw.lines(
+            overlay,
+            (*COLOR_OUTLINE, state.ring_alpha),
+            True,
+            points,
+            state.ring_width_px + 2,
+        )
+        pygame.draw.lines(
+            overlay,
+            (*color, state.ring_alpha),
+            True,
+            points,
+            state.ring_width_px,
+        )
+    if mode == RENDERER_SPRITES:
+        # Motes converge on the fighter: pale specks with a dark
+        # rim pixel, luminance cues in both palettes.
+        mote_color = semantic_color(palette, "stairs")
+        for dx, dy, size, alpha in state.particles:
+            point = (local[0] + dx, local[1] + dy)
+            pygame.draw.circle(
+                overlay, (*COLOR_OUTLINE, alpha), point, size + 1
+            )
+            pygame.draw.circle(
+                overlay, (*mote_color, alpha), point, size
+            )
+    screen.blit(overlay, (center[0] - span // 2, center[1] - span // 2))
 
 
 def draw_damage_direction(
@@ -884,7 +975,11 @@ def draw_tile(
         # Unseen tiles are one flat color; skip the palette/tint/
         # lighting math entirely (most of the board early in a floor).
         pygame.draw.rect(
-            screen, COLOR_UNSEEN, (x * tile, y * tile, tile - 1, tile - 1)
+            screen,
+            (0, 0, 0)
+            if normalize_palette(palette) == PALETTE_HIGH_CONTRAST
+            else COLOR_UNSEEN,
+            (x * tile, y * tile, tile - 1, tile - 1),
         )
         return
     base = semantic_color(palette, "floor" if tile_value == FLOOR else "wall")
@@ -892,12 +987,20 @@ def draw_tile(
     # only, so the shapes fallback stays flat and unchanged. Only
     # floor/wall tiles are tinted — fighters, items, traps, shrines,
     # doors, and markers keep their palette colors exactly.
-    if biome is not None and mode == RENDERER_SPRITES:
+    if (
+        biome is not None
+        and mode == RENDERER_SPRITES
+        and normalize_palette(palette) != PALETTE_HIGH_CONTRAST
+    ):
         base = apply_tint(
             base, biome.floor_tint if tile_value == FLOOR else biome.wall_tint
         )
     if visible:
         color = lit_color(base, brightness, visible=True, warmth=warmth)
+    elif normalize_palette(palette) == PALETTE_HIGH_CONTRAST:
+        # Memory stays clearly apart from unseen black and from
+        # the visible black-floor/white-wall pair.
+        color = (64, 64, 64) if tile_value == FLOOR else (192, 192, 192)
     else:  # explored memory (unseen returned above)
         color = dim(base)
     rect = (x * tile, y * tile, tile - 1, tile - 1)
@@ -2553,13 +2656,70 @@ def draw_fighter(
     offset: tuple[int, int] = (0, 0),
     flash: float = 0.0,
     shadow_offset: tuple[int, int] = (0, 0),
+    alpha: int = 255,
+    scale: float = 1.0,
 ) -> None:
+    """Draw one fighter (sprite or shapes circle + glyph).
+
+    ``alpha``/``scale`` exist for the spawn-in reveal
+    (``core/spawn_animation.py``): a materializing enemy fades
+    and grows into its tile in both renderers, markers included,
+    while its ground shadow fades/scales with it. At the defaults
+    (full opacity, full size — every settled fighter) the body
+    draws straight to ``screen`` exactly as before.
+    """
+    alpha = max(0, min(255, alpha))
+    scale = max(0.1, min(2.0, scale))
+    if alpha <= 0:
+        return
     draw_shadow(
         screen, fighter.position, tile=tile, mode=mode,
-        scale=1.15 if fighter.is_boss else 1.0, offset=shadow_offset,
+        scale=(1.15 if fighter.is_boss else 1.0) * scale,
+        offset=shadow_offset, alpha=round(110 * alpha / 255),
     )
     base_center = _center(fighter.position, tile)
     center = (base_center[0] + offset[0], base_center[1] + offset[1])
+    if alpha >= 255 and scale == 1.0:
+        _draw_fighter_body(
+            screen, fighter, font, center, tile=tile, mode=mode,
+            is_hero=is_hero, palette=palette, flash=flash,
+        )
+        return
+    # Materializing: render the whole body (sprite/shapes, flash,
+    # elite/status markers) offscreen, then scale/fade it as one
+    # piece around its centre. The canvas is 3 tiles so overhead
+    # markers (elite star, status glyphs) are never clipped.
+    span = tile * 3
+    body = pygame.Surface((span, span), pygame.SRCALPHA)
+    _draw_fighter_body(
+        body, fighter, font, (span // 2, span // 2), tile=tile,
+        mode=mode, is_hero=is_hero, palette=palette, flash=flash,
+    )
+    if scale != 1.0:
+        size = max(1, round(span * scale))
+        body = pygame.transform.smoothscale(body, (size, size))
+    if alpha < 255:
+        body.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+    screen.blit(
+        body,
+        (center[0] - body.get_width() // 2,
+         center[1] - body.get_height() // 2),
+    )
+
+
+def _draw_fighter_body(
+    screen: pygame.Surface,
+    fighter: Fighter,
+    font: pygame.font.Font,
+    center,
+    *,
+    tile: int,
+    mode: str,
+    is_hero: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    flash: float = 0.0,
+) -> None:
+    """Fighter body + flash + markers at ``center`` (no shadow)."""
     color = fighter_color(
         palette, key=fighter.key, default_color=fighter.color, is_hero=is_hero
     )
@@ -2698,7 +2858,13 @@ def draw_minimap(
     border, hairline, tick, label_color = frame_colors(
         biome, palette=palette, large_text=large_text
     )
-    pygame.draw.rect(screen, COLOR_MINIMAP_PANEL, rect)
+    pygame.draw.rect(
+        screen,
+        (0, 0, 0)
+        if normalize_palette(palette) == PALETTE_HIGH_CONTRAST
+        else COLOR_MINIMAP_PANEL,
+        rect,
+    )
     pygame.draw.rect(screen, border, rect, panel.frame_width)
     pygame.draw.rect(screen, hairline, panel.inner_rect, 1)
     for start, end in panel.corner_ticks:
@@ -2715,6 +2881,7 @@ def draw_minimap(
             is_floor=grid[y][x] == FLOOR,
             visible=(x, y) in visible,
             large_text=large_text,
+            palette=palette,
         )
         pygame.draw.rect(
             screen,

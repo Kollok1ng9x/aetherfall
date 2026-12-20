@@ -47,6 +47,10 @@ ACTIONS = (
     "reduced_motion",
     "effects_intensity",
     "brightness",
+    "lore",
+    "animation_speed",
+    "export_log",
+    "fullscreen",
     "inventory",
     "help",
     "inspect",
@@ -83,6 +87,15 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "effects_intensity": (pygame.K_F4,),
     # F6 cycles brightness levels (F4/F5 are effects/save).
     "brightness": (pygame.K_F6,),
+    # F7 opens the lore/intro page (free overlay, like help).
+    "lore": (pygame.K_F7,),
+    # Accessibility actions on the remaining function keys:
+    # F10 animation speed, F12 plain-text log export. F11 remains
+    # a fixed fullscreen fallback in handle_key (anti-soft-lock),
+    # and is also the remappable fullscreen action's default.
+    "animation_speed": (pygame.K_F10,),
+    "export_log": (pygame.K_F12,),
+    "fullscreen": (pygame.K_F11,),
     # H stays heal's alternate (classic controls), so help is F1.
     "inventory": (pygame.K_i,),
     "help": (pygame.K_F1,),

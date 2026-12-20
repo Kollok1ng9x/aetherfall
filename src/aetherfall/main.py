@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import random
+import textwrap
 from datetime import date
 from pathlib import Path
 
@@ -16,9 +17,20 @@ from aetherfall.ambient_render import (
     draw_ambient_particles,
     draw_color_grade,
 )
+from aetherfall.boss_bar_render import draw_boss_bar
+from aetherfall.core.accessibility import (
+    ANIMATION_SPEEDS,
+    DEFAULT_ANIMATION_SPEED,
+    AnimationSpeedClock,
+    cycle_animation_speed,
+    default_log_export_path,
+    export_log,
+    normalize_animation_speed,
+)
 from aetherfall.core.ambient import ambient_particles, color_grade
 from aetherfall.core.biomes import biome_for_depth
 from aetherfall.core.blink import choose_blink_destination
+from aetherfall.core.boss_bar import BossBarTracker
 from aetherfall.core.brightness import (
     BRIGHTNESS_LEVELS,
     DEFAULT_BRIGHTNESS,
@@ -69,29 +81,47 @@ from aetherfall.core.items import (
     item_from_template,
     use_item,
 )
+from aetherfall.core.lore import (
+    LANGUAGES,
+    biome_lore,
+    boss_taunt,
+    epitaph,
+    intro_lines,
+    item_flavor,
+    lore_text,
+    normalize_language,
+)
 from aetherfall.core.low_health import intensity as low_hp_intensity
+from aetherfall.core.low_health import is_low_health
 from aetherfall.core.map_gen import FLOOR, WALL, generate_dungeon, is_walkable
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
+    PALETTE_HIGH_CONTRAST,
     PALETTES,
     default_settings_path,
     item_color,
+    load_animation_speed_preference,
     load_brightness_preference,
     load_effects_intensity_preference,
     load_fullscreen_preference,
+    load_language_preference,
     load_large_text_preference,
     load_lighting_preference,
+    load_lore_preference,
     load_muted_preference,
     load_palette_preference,
     load_reduced_motion_preference,
     next_palette,
     normalize_palette,
     palette_label,
+    save_animation_speed_preference,
     save_brightness_preference,
     save_effects_intensity_preference,
     save_fullscreen_preference,
+    save_language_preference,
     save_large_text_preference,
     save_lighting_preference,
+    save_lore_preference,
     save_muted_preference,
     save_palette_preference,
     save_reduced_motion_preference,
@@ -216,6 +246,7 @@ from aetherfall.sprites import (
     draw_particles,
     draw_pillar,
     draw_shrine,
+    draw_spawn_animation,
     draw_stairs,
     draw_tile,
     draw_trap,
@@ -618,6 +649,11 @@ class Game:
         reduced_motion: bool = False,
         effects_intensity: int = 100,
         brightness: str = DEFAULT_BRIGHTNESS,
+        lore: bool = True,
+        lang: str = "en",
+        show_intro: bool = False,
+        animation_speed: int = DEFAULT_ANIMATION_SPEED,
+        log_export_path: Path | None = None,
     ) -> None:
         self.seed = seed
         # Readable note when an entered seed was rejected and a random
@@ -699,9 +735,31 @@ class Game:
         # vivid); scales torch falloff + vignette with a hard
         # ambient floor, presentation only, never saved in the run.
         self.brightness = normalize_brightness(brightness)
+        # Lore/flavor text (core/lore.py): intro page, biome
+        # lines on descend, boss taunts, item flavor, death
+        # epitaphs. Presentation only, shares the settings
+        # file, never saved in the run; --no-lore silences it.
+        # ``lang`` selects the lore table (en/pt) and is the
+        # hook the pt-BR i18n work threads through Game.
+        self.lore = bool(lore)
+        self.lang = normalize_language(lang)
+        # Animation speed (50/100/150%): scales only the renderer's
+        # animation clock; input/turns/rules never wait on it.
+        # Shares the settings file, never saved in the run. Reduced
+        # motion still stills motion outright at every speed.
+        self.animation_speed = normalize_animation_speed(animation_speed)
+        self.animation_clock = AnimationSpeedClock()
+        # Plain-text log export destination (F12); front end passes
+        # the default path, tests pass a temp file. None means the
+        # default ~/.aetherfall/log-export.txt at export time.
+        self.log_export_path = log_export_path
         # Transient animation observer: baselines/effects only,
         # reset on every new floor, never saved, never read by rules.
         self.visual_effects = VisualEffects()
+        # Boss bar/banner tracker: seen latch + intro clock,
+        # transient presentation state, reset per floor, never
+        # saved and never read by rules (core/boss_bar.py).
+        self.boss_bar = BossBarTracker()
         # Hit-stop clock: maps real ticks to the animation clock
         # draw() renders with, freezing it briefly on impactful
         # hits. Transient, never saved, input never waits on it.
@@ -715,7 +773,9 @@ class Game:
         # Free-action overlay ("inventory" / "help" / "inspect" /
         # "records" / None); transient UI, never saved, and
         # opening/closing never spends a turn.
-        self.overlay: str | None = None
+        self.overlay: str | None = (
+            "lore" if show_intro and self.lore else None
+        )
         # Enemy shown by the inspect overlay; transient, and only
         # ever a currently visible enemy (see inspect_lines).
         self.inspected: Fighter | None = None
@@ -831,7 +891,7 @@ class Game:
         return palette_label(self.palette)
 
     def toggle_palette(self) -> str:
-        """Flip default/colorblind-friendly palette; a free action.
+        """Cycle default/colorblind/high-contrast palette; free.
 
         Reachable from the difficulty menu (C) and in game (the
         remappable ``palette`` action, default C). Never spends a turn
@@ -896,7 +956,9 @@ class Game:
     def toggle_fullscreen(self) -> bool:
         """Flip fullscreen/windowed; a free action, persisted.
 
-        **F11** is a fixed key (like the menu keys), reachable on
+        **F11** is a fixed fallback key (like the menu keys) and
+        the default of the remappable ``fullscreen`` action,
+        reachable on
         the difficulty menu, in game, while an overlay is open, and
         during seed entry; ``--fullscreen`` / ``--windowed`` set it
         at launch. It never spends a turn or wastes a
@@ -1037,6 +1099,142 @@ class Game:
         self.log.append(message)
         return self.brightness
 
+    @property
+    def lore_label(self) -> str:
+        return "on" if self.lore else "off"
+
+    def toggle_lore(self) -> bool:
+        """Flip lore/flavor text; a free action, persisted.
+
+        Reachable at launch with ``--lore`` / ``--no-lore``; the
+        lore page itself is the remappable ``lore`` action
+        (default F7, also fixed on the menu). Turning lore off
+        silences the intro page, biome lines, boss taunts, item
+        flavor, and epitaphs; rules/seeds/saves never change.
+        """
+        self.lore = not self.lore
+        message = lore_text(
+            "ui.lore_on" if self.lore else "ui.lore_off", self.lang
+        )
+        if self.palette_path is not None and not save_lore_preference(
+            self.lore, self.palette_path
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.lore
+
+    def lore_lines(self) -> list[str]:
+        """Lore overlay text: intro, here-and-now, carried notes.
+
+        Kept as data like the other overlays. Carried-item flavor
+        is capped so the panel fits both text sizes with a full
+        pack; the table itself covers every item (pickup log
+        lines quote it too).
+        """
+        lines = intro_lines(self.lang)[:-1]
+
+        def wrapped(text: str) -> None:
+            # Dynamic lines wrap so the panel fits large text too.
+            lines.extend(textwrap.wrap(text, width=68) or [text])
+
+        wrapped(
+            f"{lore_text('ui.here', self.lang)}: {self.biome.name}. "
+            f"{biome_lore(self.biome.key, self.level, self.lang)}"
+        )
+        boss = self.living_boss()
+        if boss is not None:
+            taunt = boss_taunt(boss.key, "arrival", self.lang)
+            if taunt:
+                wrapped(taunt)
+        templates = load_item_templates()
+        carried = [
+            key for key in templates if self.inventory.get(key, 0) > 0
+        ]
+        noted = [
+            (templates[key].get("name", key), item_flavor(key, self.lang))
+            for key in carried
+        ]
+        noted = [(name, flavor) for name, flavor in noted if flavor]
+        lines.append(lore_text("ui.carried", self.lang))
+        if not noted:
+            lines.append(lore_text("ui.carried_none", self.lang))
+        for name, flavor in noted[:4]:
+            wrapped(f"{name} — {flavor}")
+        if len(noted) > 4:
+            lines.append(
+                lore_text("ui.more", self.lang).format(
+                    count=len(noted) - 4
+                )
+            )
+        lines.append(lore_text("intro.footer", self.lang))
+        return lines
+
+    @property
+    def animation_speed_label(self) -> str:
+        return f"{self.animation_speed}%"
+
+    def cycle_animation_speed(self) -> int:
+        """Cycle animation speed 100 -> 50 -> 150; free, persisted.
+
+        Reachable from the difficulty menu (fixed **F10**) and in
+        game (the remappable ``animation_speed`` action, default
+        F10), or at launch with ``--animation-speed``. Only the
+        renderer's animation clock scales: slides/bob/particles/
+        floaters run slower or faster, while input, turns, seeds,
+        and saves are identical. Reduced motion (F3) still stills
+        motion outright. Cycling never spends a turn.
+        """
+        self.animation_speed = cycle_animation_speed(self.animation_speed)
+        message = (
+            f"Animation speed: {self.animation_speed_label} "
+            "(F10 cycles 100/50/150)."
+        )
+        if self.palette_path is not None and (
+            not save_animation_speed_preference(
+                self.animation_speed, self.palette_path
+            )
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.animation_speed
+
+    def export_log_to_file(self) -> Path | None:
+        """Export the game log as plain text; a free action.
+
+        Reachable from the difficulty menu (fixed **F12**) and in
+        game (the remappable ``export_log`` action, default F12).
+        Writes numbered, symbol-spelled-out messages with a short
+        run-context header to ``~/.aetherfall/log-export.txt``
+        (or ``$AETHERFALL_LOG_EXPORT``), readable in any text
+        editor or screen reader. Never spends a turn; a failed
+        write is reported in the log instead of crashing.
+        """
+        context = [
+            (
+                f"Seed: {self.seed}. Difficulty: {self.difficulty_label}. "
+                f"Class: {self.hero_class_label}."
+            ),
+            (
+                f"Depth: {self.level}. Turn: {self.turn_count}. "
+                f"Hero health: {self.player.hp} of {self.player.max_hp}."
+            ),
+            (
+                f"Palette: {self.palette_label}. "
+                f"Animation speed: {self.animation_speed_label}."
+            ),
+        ]
+        try:
+            path = export_log(
+                list(self.log), self.log_export_path, context=context
+            )
+        except OSError as error:
+            self.log.append(
+                f"Could not export the log: {error.strerror or error}"
+            )
+            return None
+        self.log.append(f"Log exported to {path}.")
+        return path
+
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
 
@@ -1078,6 +1276,8 @@ class Game:
             return self.inspect_lines()
         if self.overlay == "records":
             return self.records_lines()
+        if self.overlay == "lore":
+            return self.lore_lines()
         return []
 
     def _overlay_footer(self, action: str) -> str:
@@ -1313,9 +1513,9 @@ class Game:
                 "D daily, C palette, T text, M sound, 4/5/6 class,"
             ),
             (
-                "I inventory, L inspect, P past runs, F1 help, "
-                "F2 lighting, F3 motion, F4 effects, F6 bright, "
-                "F11 fullscreen."
+                "I inv, L inspect, F1 help, F2 lighting, "
+                "F3 motion, F4 fx, F6 bright, F7 lore, "
+                "anim F10, F11 fullscreen, log F12."
             ),
             (
                 "Goal: find the stairs (>) and descend deep. "
@@ -1362,8 +1562,10 @@ class Game:
                 "drop a health potion."
             ),
             (
-                "Free actions: targeting/cancel, palette, large text, "
-                "mute, lighting, motion, effects, F11, overlays."
+                "Free: targeting/cancel, palette, text, mute, light, "
+                "motion, fx, "
+                f"anim {self._key_text('animation_speed')}, "
+                f"log {self._key_text('export_log')}, F11, overlays."
             ),
             self._overlay_footer("help"),
         ]
@@ -1609,7 +1811,11 @@ class Game:
                     f"intensity {self.effects_intensity_label} "
                     f"({self._key_text('effects_intensity')}); "
                     f"brightness {self.brightness_label} "
-                    f"({self._key_text('brightness')})."
+                    f"({self._key_text('brightness')}); animation "
+                    f"speed {self.animation_speed_label} "
+                    f"({self._key_text('animation_speed')}); "
+                    f"{self._key_text('export_log')} exports this "
+                    "log as plain text."
                 ),
                 (
                     f"Press {self._key_text('inventory')} to inspect "
@@ -1765,14 +1971,14 @@ class Game:
             "(F3 toggles; --reduced-motion also works)"
         )
         lines.append(
-            f"Effects intensity: {self.effects_intensity_label} "
-            "(F4 cycles 100/50/0)  "
-            f"Brightness: {self.brightness_label} "
-            "(F6 cycles; --brightness also works)"
+            f"Effects: {self.effects_intensity_label} (F4)  "
+            f"Brightness: {self.brightness_label} (F6)  "
+            f"Animation: {self.animation_speed_label} "
+            "(F10; F12 log)"
         )
         lines.append(
             "I inventory. L inspect. P past runs. F1 help. "
-            "(Free; Esc closes.)"
+            "F7 lore. (Free; Esc closes.)"
         )
         if self.entering_seed:
             lines.append(
@@ -1954,7 +2160,15 @@ class Game:
         game.reduced_motion = False
         game.effects_intensity = 100
         game.brightness = DEFAULT_BRIGHTNESS
+        # Lore/language are preferences, never saved; the
+        # front end reattaches the player's choices on load.
+        game.lore = True
+        game.lang = "en"
+        game.animation_speed = DEFAULT_ANIMATION_SPEED
+        game.animation_clock = AnimationSpeedClock()
+        game.log_export_path = None
         game.visual_effects = VisualEffects()
+        game.boss_bar = BossBarTracker()
         game.hit_stop = HitStopClock()
         new_record_note = data.get("new_record_note", "")
         if not isinstance(new_record_note, str):
@@ -2349,6 +2563,7 @@ class Game:
         self.inspected = None
         # A new floor never ghosts/flashes the previous one.
         self.visual_effects.reset()
+        self.boss_bar.reset()
         self.cancel_targeting(log=False)
         self._update_fov()
         self._spot_traps()
@@ -2400,6 +2615,10 @@ class Game:
         if healed:
             message += f" (+{healed} HP)"
         self.log.append(message)
+        if self.lore:
+            flavor = biome_lore(self.biome.key, self.level, self.lang)
+            if flavor:
+                self.log.append(flavor)
         if self.floor_event is not None:
             self.log.append(
                 f"{self.floor_event.name}: "
@@ -2411,6 +2630,10 @@ class Game:
                 f"Warning: {boss.name} guards the stairs on this level. "
                 "The stairs stay sealed until the boss falls."
             )
+            if self.lore:
+                taunt = boss_taunt(boss.key, "arrival", self.lang)
+                if taunt:
+                    self.log.append(taunt)
             self._play("boss")
         self._play("descend")
         self._check_low_hp()
@@ -2633,6 +2856,10 @@ class Game:
         self.inventory["stun_bomb"] = self.inventory.get("stun_bomb", 0) + 1
         self.inventory["frost_bomb"] = self.inventory.get("frost_bomb", 0) + 1
         self.inventory["smoke_bomb"] = self.inventory.get("smoke_bomb", 0) + 1
+        if self.lore:
+            taunt = boss_taunt(boss.key, "defeat", self.lang)
+            if taunt:
+                self.log.append(taunt)
         self.log.append(
             f"{boss.name} falls! The stair ward breaks. "
             "You claim a Greater Health Potion, a Regeneration Potion, "
@@ -3686,11 +3913,16 @@ class Game:
                     self.inventory.get(item.key, 0) + item.amount
                 )
                 if item.kind == "ammo":
-                    self.log.append(
+                    message = (
                         f"You pick up {item.amount} {item.name.lower()}."
                     )
                 else:
-                    self.log.append(f"You pick up a {item.name}.")
+                    message = f"You pick up a {item.name}."
+                if self.lore:
+                    flavor = item_flavor(item.key, self.lang)
+                    if flavor:
+                        message += f' "{flavor}"'
+                self.log.append(message)
                 self._play("pickup")
                 self.visual_effects.queue_burst(
                     "pickup", self.player.position
@@ -3764,15 +3996,34 @@ class Game:
             outcome="fallen",
         )
 
+    def death_epitaph(self) -> str:
+        """Lore epitaph for this run; empty when lore is off."""
+        if not self.lore:
+            return ""
+        return epitaph(
+            self.seed, self.level, self.enemies_defeated, self.lang
+        )
+
     def death_banner_lines(self) -> list[str]:
-        """Death-screen banner text (title, share line, restart hint)."""
+        """Death-screen banner text (title, share line, footer).
+
+        The footer leads with the run's epitaph when lore is on,
+        keeping the three-line layout the renderer expects.
+        """
+        footer = (
+            f"Press {self._key_text('restart')} to try again. "
+            f"{self._key_text('records')} shows past runs."
+        )
+        epitaph_text = self.death_epitaph()
+        if epitaph_text:
+            footer = (
+                f"{epitaph_text} {self._key_text('restart')} again; "
+                f"{self._key_text('records')} past runs."
+            )
         return [
             "You have fallen",
             self.share_summary_line(),
-            (
-                f"Press {self._key_text('restart')} to try again. "
-                f"{self._key_text('records')} shows past runs."
-            ),
+            footer,
         ]
 
     def _announce_death(self) -> None:
@@ -3818,10 +4069,14 @@ class Game:
                     outcome="fallen",
                     hero_class=self.hero_class,
                 )
-            self.log.append(
+            fallen = (
                 f"You have fallen on level {self.level}. "
                 f"Press {self._key_text('restart')} to try again."
             )
+            epitaph_text = self.death_epitaph()
+            if epitaph_text:
+                fallen += f" {epitaph_text}"
+            self.log.append(fallen)
             # Summary and the copy-friendly share line are their own
             # last log lines (the HUD shows the last two), so neither
             # is overwritten by the death message; the share line is
@@ -4270,7 +4525,8 @@ def draw(
     """Render one frame. ``renderer`` is "sprites" (default) or "shapes";
 
     when omitted, ``AETHERFALL_RENDERER`` decides. ``palette`` is
-    "default" or "colorblind"; when omitted, the game's palette
+    "default", "colorblind", or "high_contrast"; when omitted, the
+    game's palette
     decides. Sprite failures fall back to shapes per tile (see
     sprites.py), never crash the frame.
 
@@ -4288,7 +4544,11 @@ def draw(
     visible items/stairs/ready shrines, beveled UI panels, and an
     HP bar beside the numeric HP, plus (0.21.0) ambient occlusion
     darkening floors toward explored neighbouring walls and dust
-    motes drifting in the torchlight (visible tiles only). ``now_ms`` is
+    motes drifting in the torchlight (visible tiles only), and an
+    enemy's first reveal materializes over ~200ms (fade/rise/scale
+    plus a shape ring — circle, elite diamond, boss double octagon;
+    reduced motion is instant, shapes keeps ring/fade/rise).
+    ``now_ms`` is
     the animation clock; the main loop passes real ticks and tests
     pass fixed values, so a given frame renders deterministically.
     Lighting/animation are rendering-only: explored memory is never
@@ -4301,7 +4561,11 @@ def draw(
     color_target = semantic_color(palette, "target")
     color_boss = semantic_color(palette, "boss")
     sprites_mode = mode == RENDERER_SPRITES
-    lit = sprites_mode and game.lighting
+    high_contrast = palette == PALETTE_HIGH_CONTRAST
+    # High contrast suppresses torch falloff/vignette/grading so
+    # readability never depends on lighting; F2 still controls the
+    # other palettes exactly as before.
+    lit = sprites_mode and game.lighting and not high_contrast
     # Hit-stop: render on the animation clock, which freezes for
     # 40-70ms (scaled by effects intensity) after an impactful
     # hit. Only this clock pauses — input and turns never wait.
@@ -4311,6 +4575,10 @@ def draw(
         game.effects_intensity, reduced_motion=game.reduced_motion
     )
     now_ms = game.hit_stop.animation_ms(real_ms, enabled=intensity > 0)
+    # Animation speed scales the same clock (50% slower, 150%
+    # faster) with no jump when cycled; reduced motion stills the
+    # motion itself inside the renderers at every speed.
+    now_ms = game.animation_clock.animation_ms(now_ms, game.animation_speed)
     # Animation observer: baselines first, effects from HP/death
     # changes since the last frame. Unseen changes stay silent.
     impacts = game.visual_effects.observe(
@@ -4324,6 +4592,7 @@ def draw(
             (shrine, shrine.position in game.visible)
             for shrine in game.shrines
         ],
+        reduced_motion=game.reduced_motion,
     )
     if impacts and intensity > 0:
         # One freeze per frame, sized by the hardest hit seen.
@@ -4336,7 +4605,8 @@ def draw(
                 for damage, _is_hero, killed in impacts
             ),
         )
-    screen.fill(COLOR_BACKGROUND)
+    background = (0, 0, 0) if high_contrast else COLOR_BACKGROUND
+    screen.fill(background)
     # Hero-damage shake shifts the board only: draw it to a scratch
     # surface and blit it offset, so the HUD/log/minimap (drawn
     # after, on ``screen``) never move or get obscured. No shake
@@ -4347,7 +4617,7 @@ def draw(
     board = screen
     if shake != (0, 0):
         board = pygame.Surface(screen.get_size())
-        board.fill(COLOR_BACKGROUND)
+        board.fill(background)
     # Torch light/vignette travel with the hero sprite's glide
     # instead of snapping to the logical tile a frame ahead of it
     # (exactly the logical tile at rest / under reduced motion).
@@ -4572,11 +4842,38 @@ def draw(
             fighter, now_ms, tile_size=TILE_SIZE,
             reduced_motion=game.reduced_motion,
         )
-        return lambda: draw_fighter(
-            board, fighter, font, tile=TILE_SIZE, mode=mode,
-            is_hero=is_hero, palette=palette, offset=offset, flash=flash,
-            shadow_offset=shadow_offset,
-        )
+        # Spawn-in reveal: only a currently visible enemy on its
+        # first appearance has a state (never the hero, never
+        # unseen, instant under reduced motion). Raw intensity
+        # scales only its motes, like the death dissolve.
+        spawn = None
+        if not is_hero:
+            spawn = game.visual_effects.spawn_state(
+                fighter, now_ms,
+                intensity=game.effects_intensity,
+                reduced_motion=game.reduced_motion,
+            )
+        if spawn is not None:
+            # Rise into place: starts sunk below the tile centre.
+            offset = (offset[0], offset[1] + spawn.y_offset_px)
+
+        def draw_one():
+            if spawn is not None:
+                # Ring/motes on the ground under the fighter; the
+                # ring follows the slide, not the bob/rise.
+                draw_spawn_animation(
+                    board, spawn, tile=TILE_SIZE, mode=mode,
+                    palette=palette, offset=shadow_offset,
+                )
+            draw_fighter(
+                board, fighter, font, tile=TILE_SIZE, mode=mode,
+                is_hero=is_hero, palette=palette, offset=offset,
+                flash=flash, shadow_offset=shadow_offset,
+                alpha=spawn.alpha if spawn is not None else 255,
+                scale=spawn.scale if spawn is not None else 1.0,
+            )
+
+        return draw_one
 
     # Item/shrine glows (0.20.0) under the entities, visible tiles
     # only; a spent shrine no longer glows, matching its dimmed
@@ -4829,16 +5126,54 @@ def draw(
             mode=mode,
         )
 
+    # Boss health bar + intro banner: top of the board, fixed to
+    # the screen like the vignette, under HUD/menus/overlays.
+    # Nothing shows until the boss is first seen on this floor
+    # (core/boss_bar.py reveal contract); after that the bar
+    # latches while the boss lives, showing name + HP only --
+    # never a position. Real clock, so hit-stop cannot stall the
+    # banner; reduced motion keeps it steady (no slide/fade).
+    if game.player.is_alive and not game.choosing_difficulty:
+        boss_view = game.boss_bar.observe(
+            level=game.level,
+            boss_key=boss.key if boss is not None else "",
+            boss_name=boss.name if boss is not None else "",
+            hp=boss.hp if boss is not None else 0,
+            max_hp=boss.max_hp if boss is not None else 0,
+            boss_visible=(
+                boss is not None and boss.position in game.visible
+            ),
+            now_ms=real_ms,
+            reduced_motion=game.reduced_motion,
+        )
+        draw_boss_bar(
+            screen,
+            GRID_WIDTH * TILE_SIZE,
+            (
+                pygame.font.SysFont(None, 24, bold=True)
+                if game.large_text
+                else font
+            ),
+            view=boss_view,
+            palette=palette,
+            large_text=game.large_text,
+            low_hp_plate=is_low_health(
+                game.player.hp, game.player.max_hp
+            ),
+        )
+
     hud_top = GRID_HEIGHT * TILE_SIZE
     # Large text: bigger bold font on a black panel (high contrast),
     # with the compact hud_lines layout; normal text is unchanged.
     hud_font = (
         pygame.font.SysFont(None, 24, bold=True) if game.large_text else font
     )
-    hud_color = (255, 255, 255) if game.large_text else COLOR_TEXT
+    hud_color = (
+        (255, 255, 255) if game.large_text or high_contrast else COLOR_TEXT
+    )
     pygame.draw.rect(
         screen,
-        (0, 0, 0) if game.large_text else COLOR_HUD,
+        (0, 0, 0) if game.large_text or high_contrast else COLOR_HUD,
         (0, hud_top, GRID_WIDTH * TILE_SIZE, HUD_HEIGHT),
     )
     lines = game.hud_lines()
@@ -4886,7 +5221,7 @@ def draw(
     else:
         for index, line in enumerate(lines):
             screen.blit(
-                font.render(line, True, COLOR_TEXT),
+                font.render(line, True, hud_color),
                 (8, hud_top + 6 + index * 20),
             )
         screen.blit(
@@ -4894,7 +5229,7 @@ def draw(
         )
         for index, message in enumerate(game.log[-2:]):
             screen.blit(
-                font.render(message, True, COLOR_TEXT),
+                font.render(message, True, hud_color),
                 (8, hud_top + 118 + index * 20),
             )
     if sprites_mode:
@@ -4919,9 +5254,9 @@ def draw(
         mode=mode,
         palette=palette,
         biome=game.biome,
-        # Real clock, not the hit-stop animation clock: the hero
-        # diamond's slow pulse should not freeze mid-breath.
-        now_ms=real_ms,
+        # Speed-scaled animation clock, like the rest of the
+        # frame (hit-stop may hold it for a beat on a big hit).
+        now_ms=now_ms,
         reduced_motion=game.reduced_motion,
         large_text=game.large_text,
     )
@@ -4934,7 +5269,7 @@ def draw(
     # Backing patch so a long log line never runs under the bar.
     pygame.draw.rect(
         screen,
-        (0, 0, 0) if game.large_text else COLOR_HUD,
+        (0, 0, 0) if game.large_text or high_contrast else COLOR_HUD,
         (
             bar_rect[0] - 4, bar_rect[1] - 4,
             bar_rect[2] + 10, HUD_HEIGHT - (bar_rect[1] - hud_top) + 4,
@@ -5025,8 +5360,13 @@ def _draw_overlay(
         lines, large_text=game.large_text
     )
     color_target = semantic_color(palette, "target")
-    background = (0, 0, 0) if game.large_text else (18, 18, 30)
-    text_color = (255, 255, 255) if game.large_text else COLOR_TEXT
+    high_contrast = palette == PALETTE_HIGH_CONTRAST
+    background = (
+        (0, 0, 0) if game.large_text or high_contrast else (18, 18, 30)
+    )
+    text_color = (
+        (255, 255, 255) if game.large_text or high_contrast else COLOR_TEXT
+    )
     draw_panel(
         screen, (left, top, width, height), background, color_target,
         mode=mode,
@@ -5063,7 +5403,11 @@ def _draw_death_banner(
         screen,
         game.death_banner_lines(),
         board_size=(GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
-        text_color=COLOR_TEXT,
+        text_color=(
+            (255, 255, 255)
+            if palette == PALETTE_HIGH_CONTRAST
+            else COLOR_TEXT
+        ),
         large_text=game.large_text,
         palette=palette,
         mode=mode,
@@ -5100,7 +5444,11 @@ def _draw_difficulty_menu(
         lines,
         board_size=(GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE),
         font=font,
-        text_color=COLOR_TEXT,
+        text_color=(
+            (255, 255, 255)
+            if palette == PALETTE_HIGH_CONTRAST
+            else COLOR_TEXT
+        ),
         large_text=game.large_text,
         palette=palette,
         mode=mode,
@@ -5135,12 +5483,24 @@ def handle_key(
     inventory/inspect/records/help overlays (the remapped overlay
     actions work too unless they collide with a fixed menu key);
     menu keys take precedence over bindings so a remapped action
-    can never soft-lock run start. **F11** toggles fullscreen in
-    every state (menu, seed entry, overlay, in game) as a free
+    can never soft-lock run start. Remapped display/accessibility
+    actions (palette, large text, mute, lighting, motion, effects,
+    brightness, animation speed, log export, fullscreen) also work
+    on the menu and in seed entry unless their key
+    collides with a fixed menu key. The remaining fixed keys are
+    deliberate anti-soft-lock fallbacks: 1/2/3 difficulty, 4/5/6
+    class, S seed, D daily, digits/Backspace in seed entry, Esc,
+    and **F11** fullscreen (also the remappable ``fullscreen``
+    action's default). Fullscreen toggles in every state as a free
     action; the main loop applies the display mode change.
     """
-    if key == pygame.K_F11:
+    if key == pygame.K_F11 or action_for_key(game.keybindings, key) == "fullscreen":
         game.toggle_fullscreen()
+        return game
+    if game.overlay == "lore":
+        # The intro/lore page is skippable with any key; it is
+        # a free overlay and never spends a turn.
+        game.close_overlay()
         return game
     if game.overlay is not None:
         action = action_for_key(game.keybindings, key)
@@ -5151,7 +5511,9 @@ def handle_key(
             or (game.choosing_difficulty and key == pygame.K_l)
         ):
             game.cycle_inspect()
-        elif action in ("inventory", "help", "inspect", "records"):
+        elif action in (
+            "inventory", "help", "inspect", "records", "lore"
+        ):
             game.toggle_overlay(action)
         elif game.choosing_difficulty and key == pygame.K_i:
             game.toggle_overlay("inventory")
@@ -5164,6 +5526,13 @@ def handle_key(
         return game
     if game.choosing_difficulty:
         if game.entering_seed:
+            seed_action = action_for_key(game.keybindings, key)
+            if seed_action == "animation_speed":
+                game.cycle_animation_speed()
+                return game
+            if seed_action == "export_log":
+                game.export_log_to_file()
+                return game
             if key == pygame.K_F1:
                 game.toggle_overlay("help")
                 return game
@@ -5175,6 +5544,9 @@ def handle_key(
                 return game
             if key == pygame.K_p:
                 game.toggle_overlay("records")
+                return game
+            if key == pygame.K_F7:
+                game.toggle_overlay("lore")
                 return game
             digit_keys = {
                 pygame.K_0: "0", pygame.K_1: "1", pygame.K_2: "2",
@@ -5189,9 +5561,11 @@ def handle_key(
                 game.seed_entry += digit_keys[key]
             elif key == pygame.K_BACKSPACE:
                 game.seed_entry = game.seed_entry[:-1]
-            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) or (
+                seed_action == "descend" and key not in digit_keys
+            ):
                 game.enter_seed(game.seed_entry)
-            elif key == pygame.K_ESCAPE:
+            elif key == pygame.K_ESCAPE or seed_action == "cancel":
                 game.entering_seed = False
                 game.seed_entry = ""
             return game
@@ -5205,7 +5579,8 @@ def handle_key(
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
             pygame.K_c, pygame.K_t,
             pygame.K_m, pygame.K_F2, pygame.K_F3, pygame.K_F4,
-            pygame.K_F6,
+            pygame.K_F6, pygame.K_F7,
+            pygame.K_F6, pygame.K_F10, pygame.K_F12,
             pygame.K_RETURN, pygame.K_KP_ENTER,
             pygame.K_ESCAPE,
         }
@@ -5226,6 +5601,28 @@ def handle_key(
             menu_action == "records" and key not in fixed_menu_keys
         ):
             game.toggle_overlay("records")
+        elif menu_action == "palette" and key not in fixed_menu_keys:
+            game.toggle_palette()
+        elif menu_action == "large_text" and key not in fixed_menu_keys:
+            game.toggle_large_text()
+        elif menu_action == "mute" and key not in fixed_menu_keys:
+            game.toggle_mute()
+        elif menu_action == "lighting" and key not in fixed_menu_keys:
+            game.toggle_lighting()
+        elif menu_action == "reduced_motion" and key not in fixed_menu_keys:
+            game.toggle_reduced_motion()
+        elif menu_action == "effects_intensity" and key not in fixed_menu_keys:
+            game.cycle_effects_intensity()
+        elif menu_action == "brightness" and key not in fixed_menu_keys:
+            game.cycle_brightness()
+        elif key == pygame.K_F10 or (
+            menu_action == "animation_speed" and key not in fixed_menu_keys
+        ):
+            game.cycle_animation_speed()
+        elif key == pygame.K_F12 or (
+            menu_action == "export_log" and key not in fixed_menu_keys
+        ):
+            game.export_log_to_file()
         elif key in class_keys:
             game.choose_hero_class(class_keys[key])
         elif key in menu_keys:
@@ -5251,6 +5648,10 @@ def handle_key(
             game.cycle_effects_intensity()
         elif key == pygame.K_F6:
             game.cycle_brightness()
+        elif key == pygame.K_F7 or (
+            menu_action == "lore" and key not in fixed_menu_keys
+        ):
+            game.toggle_overlay("lore")
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         return game
@@ -5286,7 +5687,13 @@ def handle_key(
         game.cycle_effects_intensity()
     elif action == "brightness":
         game.cycle_brightness()
-    elif action in ("inventory", "help", "inspect", "records"):
+    elif action == "animation_speed":
+        game.cycle_animation_speed()
+    elif action == "export_log":
+        game.export_log_to_file()
+    elif action in (
+        "inventory", "help", "inspect", "records", "lore"
+    ):
         game.toggle_overlay(action)
     elif action == "frost":
         game.throw_frost_bomb()
@@ -5317,6 +5724,10 @@ def handle_key(
             loaded.reduced_motion = game.reduced_motion
             loaded.effects_intensity = game.effects_intensity
             loaded.brightness = game.brightness
+            loaded.lore = game.lore
+            loaded.lang = game.lang
+            loaded.animation_speed = game.animation_speed
+            loaded.log_export_path = game.log_export_path
             loaded.records_path = game.records_path
             loaded.records = dict(game.records)
             loaded.class_records = {
@@ -5350,6 +5761,10 @@ def handle_key(
             reduced_motion=game.reduced_motion,
             effects_intensity=game.effects_intensity,
             brightness=game.brightness,
+            lore=game.lore,
+            lang=game.lang,
+            animation_speed=game.animation_speed,
+            log_export_path=game.log_export_path,
         )
         # Keep the in-memory history too: it may hold a run whose
         # history write failed, which a reload would lose.
@@ -5397,9 +5812,11 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=PALETTES,
         default=None,
         help=(
-            "color palette: 'default' or 'colorblind' (colorblind-"
-            "friendly). Overrides the saved preference and is saved "
-            "for future launches. Pressing C in game toggles too."
+            "color palette: 'default', 'colorblind' (colorblind-"
+            "friendly), or 'high_contrast' (black/white with bright "
+            "markers; torch falloff suppressed). Overrides the saved "
+            "preference and is saved for future launches. Pressing "
+            "C in game cycles palettes too."
         ),
     )
     parser.add_argument(
@@ -5491,6 +5908,51 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Pressing F6 in game cycles levels too. A minimum "
             "ambient floor keeps visible threats readable at "
             "every level."
+        ),
+    )
+    parser.add_argument(
+        "--lore",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "lore/flavor text: intro page (any key skips), biome "
+            "lines, boss taunts, item flavor, death epitaphs. "
+            "Overrides the saved preference and is saved for "
+            "future launches; --no-lore silences it. F7 reads "
+            "the lore page in game."
+        ),
+    )
+    parser.add_argument(
+        "--lang",
+        choices=LANGUAGES,
+        default=None,
+        help=(
+            "lore language: 'en' or 'pt' (pt-BR). Overrides the "
+            "saved preference and is saved for future launches."
+        ),
+    )
+    parser.add_argument(
+        "--animation-speed",
+        type=int,
+        choices=ANIMATION_SPEEDS,
+        default=None,
+        metavar="{50,100,150}",
+        help=(
+            "animation speed percent for slides/bob/particles/"
+            "floaters. Overrides the saved preference and is saved "
+            "for future launches; input and turns never wait on "
+            "animation, and reduced motion still stills motion. "
+            "Pressing F10 in game cycles 100/50/150 too."
+        ),
+    )
+    parser.add_argument(
+        "--log-export-path",
+        metavar="PATH",
+        default=None,
+        help=(
+            "where the plain-text log export (F12 in game) is "
+            "written; defaults to ~/.aetherfall/log-export.txt "
+            "or $AETHERFALL_LOG_EXPORT."
         ),
     )
     parser.add_argument(
@@ -5606,6 +6068,23 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.brightness is not None:
         save_brightness_preference(brightness, settings_path)
+    lore = (
+        args.lore
+        if args.lore is not None
+        else load_lore_preference(settings_path)
+    )
+    if args.lore is not None:
+        save_lore_preference(lore, settings_path)
+    lang = args.lang or load_language_preference(settings_path)
+    if args.lang is not None:
+        save_language_preference(lang, settings_path)
+    animation_speed = (
+        args.animation_speed
+        if args.animation_speed is not None
+        else load_animation_speed_preference(settings_path)
+    )
+    if args.animation_speed is not None:
+        save_animation_speed_preference(animation_speed, settings_path)
     pygame.init()
     screen = apply_display_mode(fullscreen)
     pygame.display.set_caption("Aetherfall")
@@ -5630,6 +6109,15 @@ def main(argv: list[str] | None = None) -> None:
         reduced_motion=reduced_motion,
         effects_intensity=effects_intensity,
         brightness=brightness,
+        lore=lore,
+        lang=lang,
+        show_intro=True,
+        animation_speed=animation_speed,
+        log_export_path=(
+            Path(args.log_export_path)
+            if args.log_export_path
+            else default_log_export_path()
+        ),
     )
     game.sounds = sounds
     for error in binding_errors:
