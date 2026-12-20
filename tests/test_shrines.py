@@ -387,7 +387,7 @@ def test_stepping_on_shrine_heals_once_costs_turn_enemies_act():
     assert game.player.hp == 33
     assert game.turn_count == turns + 1
     assert any("restores 16 HP" in m for m in game.log)
-    assert "regen" in game.sounds.played
+    assert "shrine" in game.sounds.played
 
 
 def test_shrine_heal_caps_and_does_not_cure_poison():

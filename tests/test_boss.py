@@ -1,10 +1,11 @@
-"""Tests for the fifth-level boss guarding the stairs."""
+"""Tests for the fifth-level bosses guarding the stairs."""
 
 import copy
 
+import aetherfall.main as main_module
 from aetherfall.core.ranged import distance
 from aetherfall.core.status import apply_status, get_status
-from aetherfall.main import Game, status_template
+from aetherfall.main import Game, load_enemy_templates, status_template
 
 
 def game_on_level(level, seed=42):
@@ -19,12 +20,18 @@ def test_boss_spawns_only_every_fifth_level():
         game = game_on_level(level)
         assert game.boss_enemy() is None
         assert all(not enemy.is_boss for enemy in game.enemies)
-    for level in (5, 10, 15):
+    for level in (5, 10, 15, 20, 25):
         game = game_on_level(level)
         bosses = [enemy for enemy in game.enemies if enemy.is_boss]
         assert len(bosses) == 1
-        assert bosses[0].key == "aether_warden"
-        assert bosses[0].name == "Aether Warden"
+        # Bosses alternate by boss_cycle: Warden, Tyrant, Warden, ...
+        if (level // 5) % 2 == 1:
+            assert bosses[0].key == "aether_warden"
+            assert bosses[0].name == "Aether Warden"
+        else:
+            assert bosses[0].key == "pyre_tyrant"
+            assert bosses[0].name == "Pyre Tyrant"
+        assert not bosses[0].is_elite
 
 
 def test_boss_placement_is_near_stairs_and_never_shares_a_tile():
@@ -51,12 +58,31 @@ def test_boss_generation_is_deterministic_and_scales_gently():
         e.position for e in second.enemies
     ]
 
+    # Level 10 is the Pyre Tyrant: lower base HP than the Warden but
+    # heavier melee, shorter range, and stun instead of poison, so
+    # the second boss fight plays differently without a stat wall
+    # (44 + 10 HP, 9 + 1 attack, 6 + 1 ranged on Normal).
     tenth = game_on_level(10, seed=123)
-    assert tenth.boss_enemy().max_hp == 58  # 48 + 10 (0.13.0 Normal)
-    assert tenth.boss_enemy().attack == first.boss_enemy().attack + 1
+    tyrant = tenth.boss_enemy()
+    assert tyrant.key == "pyre_tyrant"
+    assert tyrant.max_hp == 54
+    assert tyrant.attack == first.boss_enemy().attack + 2
+    assert tyrant.effective_ranged_attack == (
+        first.boss_enemy().effective_ranged_attack
+    )
+    assert tyrant.ranged_range < first.boss_enemy().ranged_range
+    assert tyrant.defense > first.boss_enemy().defense
+    assert tyrant.inflicts_status is not None
+    assert tyrant.inflicts_status.key == "stun"
+
+    # Level 15 cycles back to the Warden with the usual growth.
+    fifteenth = game_on_level(15, seed=123)
+    assert fifteenth.boss_enemy().key == "aether_warden"
+    assert fifteenth.boss_enemy().max_hp == 68  # 48 + 2 * 10
+    assert fifteenth.boss_enemy().attack == first.boss_enemy().attack + 2
     assert (
-        tenth.boss_enemy().effective_ranged_attack
-        == first.boss_enemy().effective_ranged_attack + 1
+        fifteenth.boss_enemy().effective_ranged_attack
+        == first.boss_enemy().effective_ranged_attack + 2
     )
 
 
@@ -120,3 +146,62 @@ def test_boss_save_load_preserves_identity_state_and_blocking():
     loaded.descend()
     assert loaded.level == 6
     assert loaded.arrow_count() == arrows_before + 6
+
+
+def test_tyrant_seals_stairs_rewards_and_save_loads_like_the_warden():
+    game = game_on_level(10)
+    boss = game.living_boss()
+    assert boss is not None and boss.key == "pyre_tyrant"
+    boss.hp -= 9
+    boss.aiming = True
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    loaded_boss = loaded.living_boss()
+    assert loaded_boss is not None
+    assert loaded_boss.key == "pyre_tyrant"
+    assert loaded_boss.name == "Pyre Tyrant"
+    assert loaded_boss.is_boss and not loaded_boss.is_elite
+    assert loaded_boss.hp == boss.hp
+    assert loaded_boss.aiming
+    assert loaded_boss.inflicts_status is not None
+    assert loaded_boss.inflicts_status.key == "stun"
+
+    loaded.player.position = loaded.stairs
+    turn_before = loaded.turn_count
+    loaded.descend()
+    assert loaded.level == 10
+    assert loaded.turn_count == turn_before
+    assert any(
+        "Pyre Tyrant's ward seals the stairs" in message
+        for message in loaded.log
+    )
+
+    arrows_before = loaded.arrow_count()
+    loaded_boss.hp = 0
+    loaded.descend()
+    assert loaded.level == 11
+    assert loaded.arrow_count() == arrows_before + 6
+    assert any("stair ward breaks" in message for message in loaded.log)
+
+
+def test_bosses_never_spawn_in_the_normal_pool():
+    for level in (1, 2, 3, 4, 6, 7, 8, 9, 11, 14, 16, 19):
+        game = game_on_level(level, seed=7)
+        assert all(
+            enemy.key not in ("aether_warden", "pyre_tyrant")
+            for enemy in game.enemies
+        ), level
+
+
+def test_fallback_templates_match_data_bosses(monkeypatch):
+    data_bosses = {
+        key: template
+        for key, template in load_enemy_templates().items()
+        if template.get("boss")
+    }
+    monkeypatch.setattr(main_module, "_load_data", lambda filename: None)
+    fallback_bosses = {
+        key: template
+        for key, template in load_enemy_templates().items()
+        if template.get("boss")
+    }
+    assert fallback_bosses == data_bosses

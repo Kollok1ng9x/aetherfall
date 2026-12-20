@@ -307,7 +307,7 @@ def test_stepping_on_ward_cures_before_poison_tick_and_steadies():
     assert any("steadies you for 3 turns" in m for m in game.log)
     assert any("clears poison" in m for m in game.log)
     assert any("STEADIED (3 turns" in line for line in game.hud_lines())
-    assert "regen" in game.sounds.played
+    assert "shrine" in game.sounds.played
 
 
 def test_ward_steadied_blocks_stun_and_counts_down():

@@ -8,6 +8,24 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 import pytest
 
+from aetherfall.core.biomes import BIOMES, biome_for_depth
+from aetherfall.core.minimap import (
+    COLOR_BORDER,
+    COLOR_PANEL,
+    HERO_PULSE_PERIOD_MS,
+    HERO_RADIUS_MAX,
+    HERO_RADIUS_STEADY,
+    MARKER_SHAPES,
+    biome_border_color,
+    contrast_ratio,
+    hero_marker_radius,
+    layout,
+    marker_points,
+    minimap_label,
+    relative_luminance,
+    tile_color,
+)
+from aetherfall.core.palette import semantic_color
 from aetherfall.main import GRID_HEIGHT, GRID_WIDTH, HUD_HEIGHT, TILE_SIZE, Game, draw
 from aetherfall.sprites import (
     COLOR_MINIMAP_BOSS,
@@ -120,20 +138,29 @@ def test_hero_stairs_boss_markers_render_in_both_modes():
         screen = make_screen()
         draw(screen, game, font, renderer=mode)
         assert minimap_pixel(screen, game, game.player.position) == COLOR_MINIMAP_HERO
-        # Stairs cross center is white (boss diamond may overlay the
-        # stairs tile only when the boss stands there; it does not).
-        if game.stairs != boss.position:
-            assert minimap_pixel(screen, game, game.stairs) == COLOR_MINIMAP_STAIRS
-        # Boss diamond ring: a pixel 5px above the boss center.
         rect = minimap_rect(
             GRID_WIDTH,
             GRID_HEIGHT,
             GRID_WIDTH * TILE_SIZE,
             GRID_HEIGHT * TILE_SIZE,
         )
+        # Stairs ">" chevron vertex is white (boss star may overlay
+        # the stairs tile only when the boss stands there; it does
+        # not).
+        if game.stairs != boss.position:
+            sx = (
+                rect[0] + 4 + game.stairs[0] * MINIMAP_SCALE
+                + MINIMAP_SCALE // 2
+            )
+            sy = (
+                rect[1] + 18 + game.stairs[1] * MINIMAP_SCALE
+                + MINIMAP_SCALE // 2
+            )
+            assert screen.get_at((sx + 4, sy))[:3] == COLOR_MINIMAP_STAIRS
+        # Boss star: a pixel 6px above the boss center (top point).
         cx = rect[0] + 4 + boss.position[0] * MINIMAP_SCALE + MINIMAP_SCALE // 2
         cy = rect[1] + 18 + boss.position[1] * MINIMAP_SCALE + MINIMAP_SCALE // 2
-        assert screen.get_at((cx, cy - 5))[:3] == COLOR_MINIMAP_BOSS
+        assert screen.get_at((cx, cy - 6))[:3] == COLOR_MINIMAP_BOSS
 
 
 def test_minimap_rect_fits_hud_without_covering_log():
@@ -163,3 +190,300 @@ def test_draw_minimap_ignores_out_of_bounds_explored():
         ),
         mode="sprites",
     )
+
+
+# -- minimap polish: shape markers, framed panel, pulse ----------------
+
+
+def test_marker_shapes_are_all_distinct():
+    # Identity by silhouette, never color alone: no two marker
+    # kinds share a shape name.
+    assert len(set(MARKER_SHAPES.values())) == len(MARKER_SHAPES)
+    assert MARKER_SHAPES["hero"] == "filled_diamond"
+    assert MARKER_SHAPES["stairs"] == "chevron_right"
+    assert MARKER_SHAPES["boss"] == "star_outline"
+
+
+def test_marker_points_geometry():
+    center = (20, 20)
+    hero = marker_points("hero", center, 4)
+    assert hero == ((20, 16), (24, 20), (20, 24), (16, 20))
+    stairs = marker_points("stairs", center, 4)
+    # ">" chevron: vertex rightmost, arms trailing left.
+    assert stairs[1] == (24, 20)
+    assert stairs[0][0] < stairs[1][0] and stairs[2][0] < stairs[1][0]
+    assert stairs[0][1] < 20 < stairs[2][1]
+    door = marker_points("door", center, 3)
+    assert door == ((17, 17), (23, 17), (23, 23), (17, 23))
+    shrine = marker_points("shrine", center, 4)
+    ward = marker_points("ward_shrine", center, 4)
+    assert shrine[0] == (20, 16)  # apex up
+    assert ward[0] == (20, 24)  # apex down: kinds differ by shape
+    boss = marker_points("boss", center, 6)
+    assert len(boss) == 16  # eight-point star, hollow
+    assert boss[0] == (20, 14)
+    assert center not in boss
+    trap = marker_points("trap", center, 2)
+    assert trap == ((18, 18), (22, 22), (18, 22), (22, 18))
+    assert marker_points("trap_spent", center, 2) == (center,)
+    with pytest.raises(ValueError):
+        marker_points("enemy", center, 3)
+
+
+def test_hero_pulse_is_slow_bounded_and_steady_under_reduced_motion():
+    assert HERO_PULSE_PERIOD_MS >= 1000  # at most 1 Hz
+    radii = [hero_marker_radius(t) for t in range(0, 4801, 25)]
+    assert set(radii) <= {HERO_RADIUS_STEADY, HERO_RADIUS_MAX}
+    assert HERO_RADIUS_MAX in radii and HERO_RADIUS_STEADY in radii
+    # Deterministic and periodic: same clock, same radius.
+    for t in (0, 137, 400, 999, 1600):
+        assert hero_marker_radius(t) == hero_marker_radius(
+            t + HERO_PULSE_PERIOD_MS
+        )
+    # Reduced motion pins the steady radius at every clock value.
+    assert {
+        hero_marker_radius(t, reduced_motion=True)
+        for t in range(0, 10000, 137)
+    } == {HERO_RADIUS_STEADY}
+
+
+def test_biome_border_tint_preserves_panel_contrast():
+    for palette in ("default", "colorblind"):
+        colors = {
+            biome_border_color(biome, palette=palette) for biome in BIOMES
+        }
+        # Every biome's frame is its own hue...
+        assert len(colors) == len(BIOMES)
+        for biome in BIOMES:
+            normal = biome_border_color(biome, palette=palette)
+            large = biome_border_color(
+                biome, palette=palette, large_text=True
+            )
+            # ...at the same strength against the panel, brighter
+            # under large text, in both palettes.
+            assert contrast_ratio(normal, COLOR_PANEL) >= 2.6
+            assert contrast_ratio(large, COLOR_PANEL) >= 4.5
+            assert relative_luminance(large) > relative_luminance(normal)
+    # Stone Crypt is the neutral frame, pixel for pixel.
+    assert biome_border_color(biome_for_depth(1)) == COLOR_BORDER
+    assert biome_border_color(None) == COLOR_BORDER
+    # Colorblind frames stay nearer the neutral border than the
+    # default tint does (never confusable with a marker hue).
+    for biome in BIOMES[1:]:
+        def distance(color):
+            return sum(
+                abs(a - b) for a, b in zip(color, COLOR_BORDER, strict=True)
+            )
+
+        assert distance(
+            biome_border_color(biome, palette="colorblind")
+        ) < distance(biome_border_color(biome, palette="default"))
+
+
+def test_minimap_label_names_the_biome_and_fits_both_text_sizes():
+    assert minimap_label(None) == "MAP"
+    assert minimap_label("nonsense") == "MAP"
+    rect = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+    )
+    for biome in BIOMES:
+        label = minimap_label(biome)
+        assert label.startswith("MAP·") and len(label) > 4
+        normal = pygame.font.SysFont(None, 20)
+        large = pygame.font.SysFont(None, 24, bold=True)
+        assert normal.size(label)[0] <= rect[2] - 8
+        assert large.size(label)[0] <= rect[2] - 8
+
+
+def test_tile_color_luminance_ladder_and_large_text_gap():
+    for large_text in (False, True):
+        ladder = [
+            COLOR_PANEL,
+            tile_color(is_floor=True, visible=False, large_text=large_text),
+            tile_color(is_floor=False, visible=False, large_text=large_text),
+            tile_color(is_floor=True, visible=True, large_text=large_text),
+            tile_color(is_floor=False, visible=True, large_text=large_text),
+        ]
+        luminances = [relative_luminance(color) for color in ladder]
+        # Panel < explored floor < explored wall < visible floor
+        # < visible wall: memory and current view never swap.
+        assert luminances == sorted(luminances)
+        assert len(set(luminances)) == len(luminances)
+    # Large text widens the explored/visible floor gap.
+    def floor_gap(large_text):
+        return relative_luminance(
+            tile_color(is_floor=True, visible=True, large_text=large_text)
+        ) - relative_luminance(
+            tile_color(is_floor=True, visible=False, large_text=large_text)
+        )
+
+    assert floor_gap(True) > floor_gap(False)
+
+
+def test_layout_frame_clears_tiles_and_large_text_grows_down_only():
+    hud_top = GRID_HEIGHT * TILE_SIZE
+    normal = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, hud_top
+    )
+    large = minimap_rect(
+        GRID_WIDTH,
+        GRID_HEIGHT,
+        GRID_WIDTH * TILE_SIZE,
+        hud_top,
+        large_text=True,
+    )
+    # Same left edge/width (HUD text clearance unchanged), taller
+    # panel, and the HP bar below it still fits the HUD strip.
+    assert large[0] == normal[0] and large[2] == normal[2]
+    assert large[3] > normal[3]
+    assert large[1] + large[3] + 8 + 14 + 20 <= hud_top + HUD_HEIGHT
+    for rect, large_text in ((normal, False), (large, True)):
+        panel = layout(rect, GRID_WIDTH, GRID_HEIGHT, large_text=large_text)
+        inner = panel.inner_rect
+        tiles = panel.tile_area
+        # Hairline frame surrounds the tile field without painting
+        # over explored geometry.
+        assert inner[0] < tiles[0] and inner[1] < tiles[1]
+        assert inner[0] + inner[2] > tiles[0] + tiles[2]
+        assert inner[1] + inner[3] > tiles[1] + tiles[3]
+        assert panel.frame_width == (3 if large_text else 2)
+        assert len(panel.corner_ticks) == 8
+
+
+def _synthetic_markers():
+    explored = {
+        (x, y) for y in range(GRID_HEIGHT) for x in range(GRID_WIDTH)
+    }
+    return {
+        "explored": explored,
+        "visible": set(explored),
+        "hero": (5, 5),
+        "stairs": (12, 5),
+        "boss": (19, 5),
+        "traps": [((26, 5), False), ((33, 5), True)],
+        "doors": [((5, 14), True), ((12, 14), False)],
+        "shrines": [((19, 14), False), ((26, 14), True)],
+        "ward_shrines": [((33, 14), False)],
+    }
+
+
+def _center(rect, position, large_text=False):
+    panel = layout(rect, GRID_WIDTH, GRID_HEIGHT, large_text=large_text)
+    origin = panel.tile_origin
+    return (
+        origin[0] + position[0] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
+        origin[1] + position[1] * MINIMAP_SCALE + MINIMAP_SCALE // 2,
+    )
+
+
+def test_all_marker_shapes_render_in_both_palettes_and_modes():
+    grid = [[0] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
+    font = pygame.font.SysFont(None, 20)
+    rect = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+    )
+    markers = _synthetic_markers()
+    for palette in ("default", "colorblind"):
+        for mode in ("sprites", "shapes"):
+            screen = make_screen()
+            draw_minimap(
+                screen,
+                grid,
+                markers,
+                font,
+                rect=rect,
+                mode=mode,
+                palette=palette,
+                biome=biome_for_depth(5),  # Ember Halls
+                now_ms=400,  # hero pulse crest
+            )
+
+            def pixel(position, dx=0, dy=0, screen=screen):
+                cx, cy = _center(rect, position)
+                return screen.get_at((cx + dx, cy + dy))[:3]
+
+            # Hero filled diamond: center and shoulder are hero color.
+            hero = semantic_color(palette, "minimap_hero")
+            assert pixel(markers["hero"]) == hero
+            assert pixel(markers["hero"], dx=2) == hero
+            # Stairs chevron vertex, boss star top point.
+            assert pixel(markers["stairs"], dx=4) == semantic_color(
+                palette, "minimap_stairs"
+            )
+            assert pixel(markers["boss"], dy=-6) == semantic_color(
+                palette, "minimap_boss"
+            )
+            # Live trap X center; door square corner; shrine apex
+            # up, ward apex down.
+            assert pixel((26, 5)) == semantic_color(palette, "minimap_trap")
+            assert pixel((5, 14), dx=-3, dy=-3) == semantic_color(
+                palette, "minimap_door"
+            )
+            assert pixel((19, 14), dy=-5) == semantic_color(
+                palette, "minimap_shrine"
+            )
+            assert pixel((33, 14), dy=5) == semantic_color(
+                palette, "minimap_ward_shrine"
+            )
+            # Biome-tinted frame on the panel's top edge.
+            border = biome_border_color(
+                biome_for_depth(5), palette=palette
+            )
+            assert screen.get_at((rect[0] + rect[2] // 2, rect[1]))[:3] == border
+            assert border != COLOR_BORDER  # Ember tint, not neutral
+
+
+def test_reduced_motion_minimap_is_steady_and_pulse_moves_hero():
+    grid = [[0] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
+    font = pygame.font.SysFont(None, 20)
+    rect = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+    )
+    markers = _synthetic_markers()
+
+    def frame(now_ms, reduced_motion):
+        screen = make_screen()
+        draw_minimap(
+            screen,
+            grid,
+            markers,
+            font,
+            rect=rect,
+            mode="sprites",
+            biome=biome_for_depth(3),
+            now_ms=now_ms,
+            reduced_motion=reduced_motion,
+        )
+        return pygame.image.tobytes(screen, "RGB")
+
+    # Reduced motion: identical frame at trough and crest clocks.
+    assert frame(1200, True) == frame(400, True)
+    # Full motion: the hero diamond breathes between the two.
+    assert frame(1200, False) != frame(400, False)
+
+
+def test_large_text_minimap_frame_and_full_draw_fit_hud():
+    game = Game(seed=1234)
+    game.large_text = True
+    game.level = 9  # Aether Deep: longest label tag
+    game._generate_level()
+    font = pygame.font.SysFont(None, 20)
+    for mode in ("sprites", "shapes"):
+        screen = make_screen()
+        draw(screen, game, font, renderer=mode, now_ms=400)
+    rect = minimap_rect(
+        GRID_WIDTH,
+        GRID_HEIGHT,
+        GRID_WIDTH * TILE_SIZE,
+        GRID_HEIGHT * TILE_SIZE,
+        large_text=True,
+    )
+    # Panel + HP bar + HP label stay inside the HUD strip.
+    assert rect[1] + rect[3] + 8 + 14 + 20 <= (
+        GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT
+    )
+    # Thicker large-text frame: third row in is still border.
+    screen = make_screen()
+    draw(screen, game, font, renderer="sprites", now_ms=400)
+    border = biome_border_color(game.biome, large_text=True)
+    assert screen.get_at((rect[0] + rect[2] // 2, rect[1] + 2))[:3] == border

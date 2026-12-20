@@ -113,13 +113,24 @@ def test_cultist_stuns_and_stun_bomb_inflicts_stun():
     assert items["stun_bomb"]["status_on_hit"] == "stun"
 
 
-def test_exactly_one_boss_is_defined_with_existing_systems():
+def test_two_alternating_bosses_are_defined_with_existing_systems():
     enemies = load("enemies.json")
     bosses = {key: enemy for key, enemy in enemies.items() if enemy.get("boss")}
-    assert list(bosses) == ["aether_warden"]
-    boss = bosses["aether_warden"]
-    assert boss["ranged_range"] >= 2
-    assert boss["status_on_hit"] == "poison"
+    assert list(bosses) == ["aether_warden", "pyre_tyrant"]
+    # boss_cycle fixes the alternation order (5 Warden, 10 Tyrant, ...).
+    assert [boss["boss_cycle"] for boss in bosses.values()] == [0, 1]
+    warden = bosses["aether_warden"]
+    assert warden["ranged_range"] >= 2
+    assert warden["status_on_hit"] == "poison"
+    tyrant = bosses["pyre_tyrant"]
+    assert tyrant["ranged_range"] >= 2
+    assert tyrant["status_on_hit"] == "stun"
+    # Conservative trade: heavier melee and armor than the Warden,
+    # paid for with less HP and a shorter telegraph range.
+    assert tyrant["attack"] > warden["attack"]
+    assert tyrant["defense"] > warden["defense"]
+    assert tyrant["hp"] < warden["hp"]
+    assert tyrant["ranged_range"] < warden["ranged_range"]
 
 
 def test_ember_imp_is_ranged_poison_from_data_alone():

@@ -3,6 +3,8 @@
 import wave
 from pathlib import Path
 
+from aetherfall.sound import SOUND_NAMES, SOUND_VOLUMES
+
 SFX_DIR = Path(__file__).resolve().parents[1] / "assets" / "sfx"
 EXPECTED = {
     "hit",
@@ -18,6 +20,9 @@ EXPECTED = {
     "boss",
     "stun",
     "equip",
+    "shrine",
+    "boss_seal",
+    "low_hp",
 }
 
 
@@ -29,3 +34,11 @@ def test_all_sound_effects_present_and_valid():
             assert wav.getnchannels() == 1
             assert wav.getframerate() == 22050
             assert wav.getnframes() > 0
+
+
+def test_expected_matches_sound_bank_names():
+    # The bank, the committed WAVs, and this list stay in sync;
+    # tools/generate_sfx.py regenerates exactly these files.
+    assert EXPECTED == set(SOUND_NAMES)
+    assert set(SOUND_VOLUMES) <= EXPECTED
+    assert all(0 < volume <= 1 for volume in SOUND_VOLUMES.values())

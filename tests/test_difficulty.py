@@ -115,10 +115,12 @@ def test_boss_stats_scale_but_ward_rules_unchanged():
     assert story.living_boss().attack == 8
     assert normal.living_boss().attack == 9
     assert hard.living_boss().attack == normal.living_boss().attack + 1
+    # Level 10 alternates to the Pyre Tyrant (44 base HP).
     deep_hard = game_at_level("hard", 10)
     deep_normal = game_at_level("normal", 10)
-    assert deep_normal.living_boss().max_hp == 58
-    assert deep_hard.living_boss().max_hp == 62
+    assert deep_normal.living_boss().key == "pyre_tyrant"
+    assert deep_normal.living_boss().max_hp == 54  # 44 + 10
+    assert deep_hard.living_boss().max_hp == 58  # 44 + 14
     # The ward still seals the stairs on every difficulty.
     for game in (story, normal, hard):
         game.player.position = game.stairs
