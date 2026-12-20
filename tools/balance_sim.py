@@ -38,11 +38,40 @@ Normal for the before/after comparison. ``tests/test_balance.py``
 imports the same functions and asserts the ordering
 Story < Normal < Hard and that new Normal's early pressure exceeds
 classic Normal's.
+
+Auto-play bots (``--bots``) complement the duel model: two scripted
+policies play *real* runs through the public ``Game`` API — moving,
+bump-attacking, shooting, drinking potions, using bombs/smoke,
+unlocking doors, stepping on shrines, and descending — so traps,
+telegraphs, aggro, healing economy, and boss wards all count. The
+bots are deliberately fair: they only use explored tiles for
+navigation and visible enemies/items for decisions, exactly the
+information a human has (plus perfect memory of explored items).
+They are still bots, not humans: no mistakes, no misclicks, perfect
+telegraph discipline, but also no clever kiting or corner play, so
+read their survival/depth numbers as comparisons between
+difficulty/class/policy cells, not as human win-rate predictions.
+
+* ``cautious`` heals early, retreats at low HP, shoots aiming
+  enemies, spends smoke/bombs to break up danger, detours for
+  loot and healing shrines, and explores a floor before descending
+  (unless hurt, when the descend heal wins).
+* ``aggressive`` heals late, never retreats, rushes melee, saves
+  arrows for aiming/elite/boss targets, ignores most loot, and
+  descends as soon as the stairs are found.
+
+Modes are run objectives for the harness: ``expedition`` wins on
+reaching the target depth (default 15, mirroring the victory
+design); ``endless`` plays until death or the depth cap (default
+20) and reports survival to the cap. Generation and rules are
+identical either way.
 """
 
 from __future__ import annotations
 
 import argparse
+import heapq
+import json
 import os
 import statistics
 import sys
@@ -59,6 +88,8 @@ from aetherfall.core.difficulty import (
     DIFFICULTIES,
     DifficultySettings,
 )
+from aetherfall.core.hero_classes import HERO_CLASS_ORDER
+from aetherfall.core.map_gen import is_walkable
 
 # Pre-0.13.0 Normal, kept only as the simulation's "before" baseline.
 CLASSIC_NORMAL = DifficultySettings(
@@ -223,10 +254,831 @@ def simulate(
     return results
 
 
+# ---------------------------------------------------------------------------
+# Auto-play bots: full runs through the real Game API.
+# ---------------------------------------------------------------------------
+
+Point = tuple[int, int]
+_DIRECTIONS: tuple[Point, ...] = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+
+@dataclass(frozen=True)
+class BotPolicy:
+    """One scripted play style; fractions are of max HP."""
+
+    key: str
+    label: str
+    heal_at: float  # drink a healing potion at/below this HP fraction
+    regen_at: float  # drink a regeneration potion at/below this
+    retreat_at: float  # step away from adjacent enemies at/below this
+    shrine_at: float  # detour to a healing shrine at/below this
+    arrow_reserve: int  # arrows kept back for aiming/elite/boss targets
+    explore_floor: bool  # clear/explore before descending when healthy
+    seek_loot: bool  # detour for remembered floor items
+
+
+POLICIES: dict[str, BotPolicy] = {
+    "cautious": BotPolicy(
+        key="cautious",
+        label="Cautious",
+        heal_at=0.50,
+        regen_at=0.70,
+        retreat_at=0.30,
+        shrine_at=0.85,
+        arrow_reserve=3,
+        explore_floor=True,
+        seek_loot=True,
+    ),
+    "aggressive": BotPolicy(
+        key="aggressive",
+        label="Aggressive",
+        heal_at=0.25,
+        regen_at=0.40,
+        retreat_at=0.0,  # never retreats
+        shrine_at=0.55,
+        arrow_reserve=0,
+        explore_floor=False,
+        seek_loot=False,
+    ),
+}
+
+# Run objectives for the harness (generation/rules are identical).
+MODES = ("expedition", "endless")
+DEFAULT_TARGET_DEPTH = {"expedition": 15, "endless": 20}
+
+
+@dataclass(frozen=True)
+class RunResult:
+    seed: int
+    difficulty: str
+    hero_class: str
+    policy: str
+    mode: str
+    depth_reached: int
+    died: bool
+    won: bool  # reached the expedition target / endless cap alive
+    stuck: bool  # gave up: no progress (should not happen; reported)
+    turns: int
+    kills: int
+    damage_taken: int  # gross HP lost, summed per action
+    potions_used: int
+    hp_remaining: int
+
+
+def _manhattan(a: Point, b: Point) -> int:
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
+class _Bot:
+    """Drives one ``Game`` with one policy, fair-information only."""
+
+    def __init__(self, game, policy: BotPolicy) -> None:
+        self.game = game
+        self.policy = policy
+        # Item templates are read from disk by Game's count helpers;
+        # cache them once so a bot turn never re-reads data files.
+        self._templates = game_main.load_item_templates()
+        # Floor items the hero stepped on and left (gear no better
+        # than equipped): never path back to them this floor.
+        self._ignored_loot: set[Point] = set()
+        self._loot_level = game.level
+        # Committed path: following one plan to its goal prevents
+        # oscillation when danger costs make the cheapest first
+        # step flip back and forth between two tiles.
+        self._plan: list[Point] = []
+        self._plan_goals: frozenset[Point] = frozenset()
+        self._plan_level = game.level
+        # Consecutive retreat steps: capped, because a pursuer who
+        # matches the hero's speed would otherwise be kited forever
+        # between two tiles without the hero ever fighting back.
+        self._retreat_streak = 0
+        # Unexplored tiles the bot bumped into and found solid,
+        # learned the fair way; reset each floor.
+        self._blocked_unknown: set[Point] = set()
+        self._unknown_level = game.level
+
+    def _count(self, predicate) -> int:
+        return sum(
+            count
+            for key, count in self.game.inventory.items()
+            if count > 0 and predicate(self._templates.get(key, {}))
+        )
+
+    def potion_count(self) -> int:
+        return self._count(
+            lambda tpl: tpl.get("kind") == "potion" and tpl.get("heal", 0) > 0
+        )
+
+    def regeneration_potion_count(self) -> int:
+        return self._count(
+            lambda tpl: tpl.get("grants_status") == "regeneration"
+        )
+
+    # -- navigation ---------------------------------------------------
+    def _passable_set(
+        self, *, avoid_traps: bool, allow_unknown: bool = False
+    ) -> set[Point]:
+        """Explored tiles the bot may step on, computed once per plan."""
+        game = self.game
+        # Only visible enemies block a plan: an unseen enemy in a
+        # corridor is discovered by walking into it (bump-attack),
+        # exactly as a human would find it. Blocking on every
+        # enemy's true position would also leak information and
+        # can seal a one-tile corridor forever.
+        blocked = {e.position for e in game.visible_enemies()}
+        if avoid_traps:
+            blocked |= {
+                trap.position
+                for trap in game.traps
+                if trap.revealed and not trap.triggered
+            }
+        tiles = {
+            pos
+            for pos in game.explored
+            if pos not in blocked
+            and is_walkable(game.grid, pos[0], pos[1])
+        }
+        if allow_unknown:
+            # Explored regions can be disconnected by an unexplored
+            # corridor bend (seen across a room, never walked).
+            # The fallback assumes unknown tiles are passable and
+            # learns otherwise by bumping, like a human would.
+            if game.level != self._unknown_level:
+                self._unknown_level = game.level
+                self._blocked_unknown.clear()
+            height = len(game.grid)
+            width = len(game.grid[0]) if height else 0
+            tiles |= {
+                (x, y)
+                for y in range(height)
+                for x in range(width)
+                if (x, y) not in game.explored
+                and (x, y) not in blocked
+                and (x, y) not in self._blocked_unknown
+            }
+        if game.key_count() > 0:
+            tiles |= {
+                door.position
+                for door in game.doors
+                if door.locked and door.position in game.explored
+            }
+        tiles.add(game.player.position)
+        return tiles
+
+    def _plan_path(self, goals: set[Point]) -> list[Point]:
+        """Cheapest explored path to any goal (Dijkstra).
+
+        Tiles next to a visible enemy cost extra for the cautious
+        bot so it routes around danger when a detour exists.
+        Revealed traps are avoided unless no trap-free path exists.
+        """
+        game = self.game
+        start = game.player.position
+        if start in goals:
+            return []
+        danger: set[Point] = set()
+        if self.policy.key == "cautious":
+            for enemy in game.visible_enemies():
+                for dx, dy in _DIRECTIONS:
+                    danger.add(
+                        (enemy.position[0] + dx, enemy.position[1] + dy)
+                    )
+        for avoid_traps, allow_unknown in (
+            (True, False),
+            (False, False),
+            (False, True),
+        ):
+            passable = self._passable_set(
+                avoid_traps=avoid_traps, allow_unknown=allow_unknown
+            )
+            dist: dict[Point, int] = {start: 0}
+            came_from: dict[Point, Point] = {}
+            heap: list[tuple[int, int, Point]] = [(0, 0, start)]
+            counter = 0
+            found: Point | None = None
+            while heap:
+                cost, _, pos = heapq.heappop(heap)
+                if cost > dist.get(pos, cost):
+                    continue
+                if pos in goals and pos != start:
+                    found = pos
+                    break
+                for dx, dy in _DIRECTIONS:
+                    nxt = (pos[0] + dx, pos[1] + dy)
+                    if nxt not in passable:
+                        continue
+                    new_cost = (
+                        cost
+                        + 1
+                        + (3 if nxt in danger else 0)
+                        + (6 if nxt not in game.explored else 0)
+                    )
+                    if new_cost < dist.get(nxt, 1 << 30):
+                        dist[nxt] = new_cost
+                        came_from[nxt] = pos
+                        counter += 1
+                        heapq.heappush(heap, (new_cost, counter, nxt))
+            if found is not None:
+                path = [found]
+                while path[-1] != start:
+                    path.append(came_from[path[-1]])
+                path.reverse()
+                return path[1:]
+        return []
+
+    def _move_toward(self, goals: set[Point]) -> bool:
+        game = self.game
+        pos = game.player.position
+        if pos in goals:
+            self._plan = []
+            return False
+        goal_key = frozenset(goals)
+        if (
+            game.level != self._plan_level
+            or goal_key != self._plan_goals
+            or not self._plan
+            or _manhattan(self._plan[0], pos) != 1
+            or self._plan[0] not in self._passable_set(avoid_traps=False)
+        ):
+            self._plan = self._plan_path(goals)
+            self._plan_goals = goal_key
+            self._plan_level = game.level
+        # Consecutive retreat steps: capped, because a pursuer who
+        # matches the hero's speed would otherwise be kited forever
+        # between two tiles without the hero ever fighting back.
+        self._retreat_streak = 0
+        for _ in range(8):
+            if not self._plan:
+                return False
+            step = self._plan.pop(0)
+            turns_before = game.turn_count
+            game.player_move(step[0] - pos[0], step[1] - pos[1])
+            if game.player.position != pos or game.turn_count != turns_before:
+                # Moved, or bump-attacked an unseen enemy: either
+                # way the turn was spent.
+                return True
+            # Bumped something solid in the unknown: learn and
+            # replan within the same turn (a wall bump is free).
+            self._blocked_unknown.add(step)
+            self._plan = self._plan_path(goals)
+            pos = game.player.position
+        return False
+
+    def _frontier_goals(self) -> set[Point]:
+        """Explored walkable tiles bordering the unexplored."""
+        game = self.game
+        height = len(game.grid)
+        width = len(game.grid[0]) if height else 0
+        goals = set()
+        for x, y in game.explored:
+            if not is_walkable(game.grid, x, y):
+                continue
+            for dx, dy in _DIRECTIONS:
+                nx, ny = x + dx, y + dy
+                if (
+                    0 <= nx < width
+                    and 0 <= ny < height
+                    and (nx, ny) not in game.explored
+                ):
+                    goals.add((x, y))
+                    break
+        goals.discard(game.player.position)
+        return goals
+
+    # -- decisions ------------------------------------------------------
+    def _hp_fraction(self) -> float:
+        player = self.game.player
+        return player.hp / player.max_hp if player.max_hp else 0.0
+
+    def _poisoned(self) -> bool:
+        return any(
+            status.key == "poison" for status in self.game.player.statuses
+        )
+
+    def _shoot_at(self, target) -> None:
+        self.game.targeting_mode = True
+        self.game.selected_target = target
+        self.game.shoot()
+
+    def _throw_at(self, target, *, frost: bool) -> None:
+        self.game.targeting_mode = True
+        self.game.selected_target = target
+        if frost:
+            self.game.throw_frost_bomb()
+        else:
+            self.game.throw_stun_bomb()
+
+    def act(self) -> None:
+        """Take exactly one turn (or a free action that leads to one)."""
+        game = self.game
+        policy = self.policy
+        player = game.player
+        frac = self._hp_fraction()
+        visible = game.visible_enemies()
+        adjacent = [
+            e for e in visible if _manhattan(e.position, player.position) == 1
+        ]
+        aiming = [e for e in visible if e.aiming]
+
+        # Healing first: a potion also cures poison, so poison lowers
+        # the cautious bot's threshold further.
+        heal_at = policy.heal_at + (0.15 if self._poisoned() else 0.0)
+        if frac <= heal_at and self.potion_count() > 0:
+            game.use_potion()
+            return
+        if (
+            frac <= policy.regen_at
+            and self.regeneration_potion_count() > 0
+            and (self.potion_count() == 0 or frac > policy.heal_at)
+        ):
+            game.use_regeneration_potion()
+            return
+
+        if (
+            policy.key == "cautious"
+            and frac <= 0.20
+            and self.potion_count() == 0
+            and any(
+                _manhattan(e.position, player.position) == 1
+                for e in visible
+            )
+            and game.blink_scroll_count() > 0
+        ):
+            game.use_blink_scroll()
+            return
+
+        # Smoke breaks up multiple telegraphed shots at once.
+        if (
+            policy.key == "cautious"
+            and len(aiming) >= 2
+            and game.smoke_bomb_count() > 0
+        ):
+            game.use_smoke_bomb()
+            return
+
+        if adjacent:
+            # Never retreat from an enemy one melee hit would kill.
+            killable = [
+                e
+                for e in adjacent
+                if max(1, player.effective_attack - e.effective_defense)
+                >= e.hp
+            ]
+            if (
+                frac <= policy.retreat_at
+                and not killable
+                and self._retreat_streak < 4
+            ):
+                step = self._retreat_step(visible)
+                if step is not None:
+                    self._retreat_streak += 1
+                    game.player_move(
+                        step[0] - player.position[0],
+                        step[1] - player.position[1],
+                    )
+                    return
+            self._retreat_streak = 0
+            # Bombs for crowds and for a boss who is winning the trade.
+            boss_adjacent = [e for e in adjacent if e.is_boss]
+            if len(adjacent) >= 3 or (boss_adjacent and frac < 0.5):
+                target = (boss_adjacent or adjacent)[0]
+                if game.stun_bomb_count() > 0 and (
+                    target in game.stun_bomb_targets()
+                ):
+                    self._throw_at(target, frost=False)
+                    return
+                if game.frost_bomb_count() > 0 and (
+                    target in game.frost_bomb_targets()
+                ):
+                    self._throw_at(target, frost=True)
+                    return
+            # Focus fire: boss first for aggressive, otherwise the
+            # weakest adjacent enemy (fewest incoming attacks soonest).
+            if policy.key == "aggressive" and boss_adjacent:
+                target = boss_adjacent[0]
+            else:
+                target = min(
+                    adjacent, key=lambda e: (e.hp, e.position, e.name)
+                )
+            game.player_move(
+                target.position[0] - player.position[0],
+                target.position[1] - player.position[1],
+            )
+            return
+
+        # Ranged: answer telegraphs, soften elites/bosses, and (for
+        # the cautious bot) take free shots while enemies approach.
+        if visible and game.arrow_count() > 0:
+            nearest = min(
+                _manhattan(e.position, player.position) for e in visible
+            )
+            priority_visible = any(
+                e.aiming or e.is_boss or e.is_elite for e in visible
+            )
+            might_shoot = priority_visible or (
+                policy.key == "cautious"
+                and nearest >= 2
+                and game.arrow_count() > policy.arrow_reserve
+            ) or (policy.key == "aggressive" and nearest >= 5)
+            targets = game.bow_targets() if might_shoot else []
+            if targets:
+                priority = [e for e in targets if e.aiming] or [
+                    e for e in targets if e.is_boss or e.is_elite
+                ]
+                if priority or might_shoot:
+                    target = priority[0] if priority else min(
+                        targets, key=lambda e: (e.hp, e.position, e.name)
+                    )
+                    self._shoot_at(target)
+                    return
+
+        if policy.key == "cautious" and frac < 0.65:
+            threats = [
+                e for e in visible if e.is_boss or e.is_elite
+            ]
+            for threat in threats:
+                if game.stun_bomb_count() > 0 and (
+                    threat in game.stun_bomb_targets()
+                ):
+                    self._throw_at(threat, frost=False)
+                    return
+                if game.frost_bomb_count() > 0 and (
+                    threat in game.frost_bomb_targets()
+                ):
+                    self._throw_at(threat, frost=True)
+                    return
+
+        # A visible enemy is the next job unless we are leaving.
+        stairs_known = game.stairs in game.explored
+        boss = game.living_boss()
+        want_descend = stairs_known and boss is None and (
+            not policy.explore_floor
+            or frac < 0.60
+            or (self.potion_count() == 0 and frac < 0.75)
+            or not self._frontier_goals()
+        )
+        engage = [
+            e
+            for e in visible
+            if policy.key == "aggressive"
+            or e.is_boss
+            or e.aiming
+            or _manhattan(e.position, player.position) <= 4
+        ]
+        if engage and not want_descend:
+            # Path to a tile next to the nearest engaged enemy; the
+            # bump-attack happens when we arrive adjacent.
+            enemy = min(
+                engage,
+                key=lambda e: (
+                    _manhattan(e.position, player.position),
+                    e.hp,
+                    e.position,
+                ),
+            )
+            goals = {
+                (enemy.position[0] + dx, enemy.position[1] + dy)
+                for dx, dy in _DIRECTIONS
+            }
+            if self._move_toward(goals):
+                return
+            # Enemy unreachable through explored tiles (behind a
+            # locked door we cannot open): fall through to exploring.
+
+        if player.position == game.stairs and boss is None:
+            game.descend()
+            return
+        if want_descend and self._move_toward({game.stairs}):
+            return
+
+        # Healing shrine detour.
+        if frac <= policy.shrine_at:
+            shrines = {
+                s.position
+                for s in game.shrines
+                if not s.spent
+                and s.effect == "heal"
+                and s.position in game.explored
+            }
+            if shrines and self._move_toward(shrines):
+                return
+
+        # Loot detour (remembered items only, and only gear that
+        # beats the equipped piece — the game leaves worse gear on
+        # the floor, and pathing back to it would loop forever).
+        if game.level != self._loot_level:
+            self._loot_level = game.level
+            self._ignored_loot.clear()
+        for item in game.items:
+            if item.position == player.position:
+                self._ignored_loot.add(item.position)
+        if policy.seek_loot or frac < 0.5:
+            loot = set()
+            for item in game.items:
+                if (
+                    item.position not in game.explored
+                    or item.position in self._ignored_loot
+                ):
+                    continue
+                if item.kind in ("potion", "key", "ammo") or (
+                    item.kind == "armor"
+                    and item.defense_bonus > player.armor_bonus
+                ) or (
+                    item.kind == "melee_weapon"
+                    and item.attack_bonus > player.weapon_bonus
+                ):
+                    loot.add(item.position)
+            loot.discard(player.position)
+            if loot and self._move_toward(loot):
+                return
+
+        # Explore, then descend when the floor is known.
+        frontier = self._frontier_goals()
+        if frontier and self._move_toward(frontier):
+            return
+        if stairs_known and boss is None:
+            if player.position == game.stairs:
+                game.descend()
+            elif not self._move_toward({game.stairs}):
+                game.wait()
+            return
+        game.wait()
+
+    def _retreat_step(self, visible) -> Point | None:
+        game = self.game
+        pos = game.player.position
+        current = min(
+            (_manhattan(e.position, pos) for e in visible), default=99
+        )
+        best: Point | None = None
+        best_score: tuple[int, int] | None = None
+        for dx, dy in _DIRECTIONS:
+            nxt = (pos[0] + dx, pos[1] + dy)
+            if nxt not in self._passable_set(avoid_traps=True):
+                continue
+            nearest = min(
+                (_manhattan(e.position, nxt) for e in visible), default=99
+            )
+            # Prefer more distance; break ties toward explored depth
+            # (more explored neighbours = less likely a dead end).
+            openness = sum(
+                (nxt[0] + ox, nxt[1] + oy) in game.explored
+                for ox, oy in _DIRECTIONS
+            )
+            score = (nearest, openness)
+            if nearest > current and (
+                best_score is None or score > best_score
+            ):
+                best, best_score = nxt, score
+        return best
+
+
+def simulate_run(
+    seed: int,
+    *,
+    difficulty: str = "normal",
+    hero_class: str = "wanderer",
+    policy: str = "cautious",
+    mode: str = "expedition",
+    target_depth: int | None = None,
+    max_turns: int = 8000,
+) -> RunResult:
+    """Play one full bot run and report how it ended.
+
+    Deterministic: same seed/cell always produces the same result.
+    ``damage_taken`` sums per-action HP drops, so a turn that both
+    heals and takes damage slightly undercounts gross damage.
+    """
+    if policy not in POLICIES:
+        raise ValueError(f"unknown policy {policy!r}")
+    if mode not in MODES:
+        raise ValueError(f"unknown mode {mode!r}")
+    target = target_depth or DEFAULT_TARGET_DEPTH[mode]
+    game = game_main.Game(
+        seed=seed, difficulty=difficulty, hero_class=hero_class
+    )
+    bot = _Bot(game, POLICIES[policy])
+    damage_taken = 0
+    potions_used = 0
+    depth_reached = game.level
+    stuck = False
+    no_progress = 0
+    progress_marker = (game.level, game.enemies_defeated, len(game.explored))
+    turns_since_progress = 0
+    while game.player.is_alive and game.turn_count < max_turns:
+        if game.level >= target:
+            break
+        hp_before = game.player.hp
+        potions_before = bot.potion_count()
+        state_before = (
+            game.turn_count,
+            game.player.position,
+            game.level,
+            sum(e.hp for e in game.enemies if e.is_alive),
+        )
+        bot.act()
+        damage_taken += max(0, hp_before - game.player.hp)
+        potions_used += max(0, potions_before - bot.potion_count())
+        depth_reached = max(depth_reached, game.level)
+        state_after = (
+            game.turn_count,
+            game.player.position,
+            game.level,
+            sum(e.hp for e in game.enemies if e.is_alive),
+        )
+        marker = (game.level, game.enemies_defeated, len(game.explored))
+        if marker != progress_marker:
+            progress_marker = marker
+            turns_since_progress = 0
+        else:
+            turns_since_progress += 1
+            if turns_since_progress > 400:
+                stuck = True
+                break
+        if state_after == state_before:
+            no_progress += 1
+            if no_progress > 25:
+                stuck = True
+                break
+            game.wait()  # never spin on a free/no-op action
+        else:
+            no_progress = 0
+    won = game.player.is_alive and depth_reached >= target
+    return RunResult(
+        seed=seed,
+        difficulty=difficulty,
+        hero_class=hero_class,
+        policy=policy,
+        mode=mode,
+        depth_reached=depth_reached,
+        died=not game.player.is_alive,
+        won=won,
+        stuck=stuck,
+        turns=game.turn_count,
+        kills=game.enemies_defeated,
+        damage_taken=damage_taken,
+        potions_used=potions_used,
+        hp_remaining=max(0, game.player.hp),
+    )
+
+
+@dataclass(frozen=True)
+class RunAggregate:
+    runs: int
+    mean_depth: float
+    median_depth: float
+    win_rate: float
+    death_rate: float
+    stuck_rate: float
+    mean_damage: float
+    mean_kills: float
+    mean_turns: float
+    mean_potions: float
+
+
+def aggregate_runs(results: list[RunResult]) -> RunAggregate:
+    if not results:
+        raise ValueError("no runs to aggregate")
+    return RunAggregate(
+        runs=len(results),
+        mean_depth=statistics.fmean(r.depth_reached for r in results),
+        median_depth=statistics.median(r.depth_reached for r in results),
+        win_rate=statistics.fmean(1.0 if r.won else 0.0 for r in results),
+        death_rate=statistics.fmean(
+            1.0 if r.died else 0.0 for r in results
+        ),
+        stuck_rate=statistics.fmean(
+            1.0 if r.stuck else 0.0 for r in results
+        ),
+        mean_damage=statistics.fmean(r.damage_taken for r in results),
+        mean_kills=statistics.fmean(r.kills for r in results),
+        mean_turns=statistics.fmean(r.turns for r in results),
+        mean_potions=statistics.fmean(r.potions_used for r in results),
+    )
+
+
+def simulate_matrix(
+    *,
+    seeds: range,
+    difficulties: tuple[str, ...] = ("story", "normal", "hard"),
+    hero_classes: tuple[str, ...] = HERO_CLASS_ORDER,
+    policies: tuple[str, ...] = ("cautious", "aggressive"),
+    mode: str = "expedition",
+    target_depth: int | None = None,
+    max_turns: int = 8000,
+) -> dict[tuple[str, str, str], RunAggregate]:
+    """Bot aggregates keyed by (difficulty, hero_class, policy)."""
+    matrix: dict[tuple[str, str, str], RunAggregate] = {}
+    for difficulty in difficulties:
+        for hero_class in hero_classes:
+            for policy in policies:
+                results = [
+                    simulate_run(
+                        seed,
+                        difficulty=difficulty,
+                        hero_class=hero_class,
+                        policy=policy,
+                        mode=mode,
+                        target_depth=target_depth,
+                        max_turns=max_turns,
+                    )
+                    for seed in seeds
+                ]
+                matrix[(difficulty, hero_class, policy)] = aggregate_runs(
+                    results
+                )
+    return matrix
+
+
+def _print_bot_matrix(args) -> None:
+    difficulties = (
+        (args.difficulty,) if args.difficulty else ("story", "normal", "hard")
+    )
+    hero_classes = (
+        (args.hero_class,) if args.hero_class else HERO_CLASS_ORDER
+    )
+    policies = (args.policy,) if args.policy else ("cautious", "aggressive")
+    target = args.target_depth or DEFAULT_TARGET_DEPTH[args.mode]
+    matrix = simulate_matrix(
+        seeds=range(args.seeds),
+        difficulties=difficulties,
+        hero_classes=hero_classes,
+        policies=policies,
+        mode=args.mode,
+        target_depth=target,
+        max_turns=args.max_turns,
+    )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "/".join(key): vars(value)
+                    for key, value in matrix.items()
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return
+    print(
+        f"Auto-play bots, {args.seeds} seeds per cell, mode={args.mode} "
+        f"(target depth {target}); fair-information policies, "
+        "see module docstring:"
+    )
+    header = (
+        "difficulty".ljust(12)
+        + "class".ljust(12)
+        + "policy".ljust(12)
+        + "depth mean/med".rjust(16)
+        + "win".rjust(7)
+        + "death".rjust(7)
+        + "dmg".rjust(8)
+        + "kills".rjust(8)
+        + "turns".rjust(8)
+        + "potions".rjust(9)
+    )
+    print(header)
+    for (difficulty, hero_class, policy), agg in matrix.items():
+        print(
+            difficulty.ljust(12)
+            + hero_class.ljust(12)
+            + policy.ljust(12)
+            + f"{agg.mean_depth:.1f}/{agg.median_depth:.0f}".rjust(16)
+            + f"{agg.win_rate:.0%}".rjust(7)
+            + f"{agg.death_rate:.0%}".rjust(7)
+            + f"{agg.mean_damage:.0f}".rjust(8)
+            + f"{agg.mean_kills:.0f}".rjust(8)
+            + f"{agg.mean_turns:.0f}".rjust(8)
+            + f"{agg.mean_potions:.1f}".rjust(9)
+            + (f"  STUCK {agg.stuck_rate:.0%}" if agg.stuck_rate else "")
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seeds", type=int, default=40)
+    parser.add_argument(
+        "--bots",
+        action="store_true",
+        help="play full bot runs instead of the greedy-duel model",
+    )
+    parser.add_argument(
+        "--difficulty", choices=tuple(DIFFICULTIES), default=None
+    )
+    parser.add_argument(
+        "--class", dest="hero_class", choices=HERO_CLASS_ORDER, default=None
+    )
+    parser.add_argument(
+        "--policy", choices=tuple(POLICIES), default=None
+    )
+    parser.add_argument("--mode", choices=MODES, default="expedition")
+    parser.add_argument("--target-depth", type=int, default=None)
+    parser.add_argument("--max-turns", type=int, default=8000)
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.bots:
+        _print_bot_matrix(args)
+        return
     seeds = range(args.seeds)
     levels = (1, 2, 3, 5)
     tables = [
