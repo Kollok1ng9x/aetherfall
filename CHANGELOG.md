@@ -6,6 +6,35 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-20
+
+### Changed
+
+- Clean 3-line HUD: the in-game HUD now shows only the
+  floor/hero/HP line, an essentials line (arrows, potions,
+  keys, ability readiness), and a short controls reminder,
+  plus a contextual fourth line while aiming. Settings
+  states (fullscreen, sound, palette, text size, and the
+  other toggles) moved to the start menu's MORE OPTIONS
+  group, equipped weapon/armor details moved to the
+  inventory/items overlay, and the full controls list
+  lives in F1 help — the same information, one home each,
+  instead of seven lines of permanent HUD text.
+- XP bar always visible: the minimap column now keeps the
+  HP bar and the XP bar (with the level + rank label)
+  fully on screen at both text sizes; in large-text mode
+  the bars no longer clip off the bottom of the window.
+
+### Added
+
+- Leveling feedback: kills pop a "+N XP" floater over
+  the hero (suppressed at effects intensity 0), and a
+  level-up raises a LEVEL UP banner — RANK UP when the
+  level also raises the hunter rank — naming the new
+  level, rank, and exact stat gains, readable at a
+  glance mid-fight. Presentation only; XP amounts,
+  rules, seeds, and saves are unchanged.
+
 ## [0.33.0] - 2026-12-20
 
 ### Added

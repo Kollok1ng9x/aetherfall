@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.33.0). Descend floor by floor, fight what
+> Status: early development (v0.34.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -343,6 +343,19 @@ actively looked after:
   chest on its tile holding a guaranteed weapon or armor piece
   (tier scales with depth) plus consumables and arrows. XP, level, rank, and chest state are additive
   save fields; older saves load at level 1 with 0 XP.
+  Clean HUD, visible leveling (0.34.0): the in-game HUD is
+  now three lines — floor/hero/HP, the essentials (arrows,
+  potions, keys, abilities), and a short controls reminder —
+  with a fourth line appearing only while you are aiming.
+  Settings states, gear details, and the full controls list
+  moved to the places they belong: the start menu, the
+  inventory/items overlay, and F1 help. The minimap column
+  always shows the HP bar and the XP bar (level + rank)
+  underneath it, at both text sizes, and leveling now
+  announces itself in the moment: kills pop a "+N XP"
+  floater over the hero, and a level-up (or rank-up) raises
+  a banner naming the new level, rank, and stat gains.
+  Presentation only — rules, seeds, and saves unchanged.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -706,6 +719,7 @@ ruff check src tests tools
 - [x] Torch smoke wisps, elite/boss aura rings, loot rarity beams, death-dissolve motes, iris floor-descent transition (0.31.0)
 - [x] Parallax silhouettes in unexplored darkness, soft bloom halos + vignette feather, per-class hero sprites/cloaks/weapons, balance pass 3 (Pyromancer +2 HP) (0.32.0)
 - [x] Step-by-step start menu (arrow-key cursor, per-option descriptions, HOW TO PLAY block, MORE OPTIONS group), XP/hero levels with stat growth, hunter ranks E–S, boss chests with guaranteed gear + consumables (0.33.0)
+- [x] Clean 3-line HUD (settings/gear/full controls relocated to menu, inventory, and F1 help), XP bar always visible at both text sizes, +XP kill floaters, LEVEL UP / RANK UP banner (0.34.0)
 
 ## Contributing
 
