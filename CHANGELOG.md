@@ -6,6 +6,49 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-20
+
+### Added
+
+- Hero leveling (pure `core/leveling.py`): kills grant XP by
+  enemy tier (10/25/60), elites pay double, and bosses pay
+  150 XP — a pure function of the kill, so no new RNG stream
+  is consumed. Level-ups grow the hero on a fixed schedule
+  (+max HP, healed by the gain, with +attack/+defense on
+  milestone levels), announced in the log with a level-up
+  effect. The HUD shows the hero level and an XP progress
+  bar with an "XP x/y" label beside the HP bar.
+- Hunter ranks: the hero's level maps to a letter rank
+  (E, D, C, B, A, S), shown next to the level in the HUD
+  and on the death/run summary; rank-ups get their own
+  log line.
+- Boss chests: a slain boss leaves a chest on its tile
+  (replacing the plain boss item drop) holding a guaranteed
+  weapon or armor piece — tier scaled to depth — plus
+  consumables and 6 arrows, derived deterministically
+  from `Random(level_seed + 27)`. The chest has its own
+  sprite in both renderers and all palettes, shows on the
+  minimap once explored, and opening it uses the normal
+  pickup interaction. XP, level, rank, and chest position/
+  contents are additive save fields; older saves load at
+  level 1 with 0 XP.
+
+### Changed
+
+- Start menu redesigned for clarity: it now reads
+  top-to-bottom as STEP 1 — CHOOSE YOUR HERO, STEP 2 —
+  CHOOSE DIFFICULTY, STEP 3 — PRESS ENTER TO START, with
+  arrow-key navigation (Up/Down between rows, Left/Right to
+  change, Enter to confirm) and a visible selection cursor.
+  Each class and difficulty shows a one-line plain-English
+  description where it is selected, a short HOW TO PLAY
+  block (goal, movement, combat) sits on the menu itself,
+  and secondary options (seed, daily, records, language,
+  settings) are grouped under a visually secondary MORE
+  OPTIONS area. All previous shortcut keys keep working;
+  they are now shown as hints. Menu fit is verified at both
+  text sizes.
+
 ## [0.32.0] - 2026-12-19
 
 ### Added

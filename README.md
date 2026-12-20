@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.32.0). Descend floor by floor, fight what
+> Status: early development (v0.33.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -328,6 +328,21 @@ actively looked after:
   in `docs/BALANCE.md`. Presentation-only visuals — rules,
   seeds, and saves unchanged; reduced motion stills the motion
   and effects intensity 0 removes parallax and bloom.
+  Clearer start, real progression (0.33.0): the start menu now
+  reads top-to-bottom as STEP 1 choose your hero, STEP 2 choose
+  difficulty, STEP 3 press Enter to start — with arrow-key
+  navigation and a visible cursor, a plain-English description
+  under each class and difficulty, a short HOW TO PLAY block
+  (goal, movement, combat) on the menu itself, and secondary
+  options grouped under MORE OPTIONS; every old shortcut key
+  still works. Kills now grant XP by enemy tier (elites double,
+  bosses a large chunk), and leveling up grows the hero (+max
+  HP, with attack/defense gains on a fixed schedule) and raises
+  their hunter rank — E, D, C, B, A, S — shown in the HUD next
+  to the level with an XP progress bar. A slain boss leaves a
+  chest on its tile holding a guaranteed weapon or armor piece
+  (tier scales with depth) plus consumables and arrows. XP, level, rank, and chest state are additive
+  save fields; older saves load at level 1 with 0 XP.
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -690,6 +705,7 @@ ruff check src tests tools
 - [x] Dynamic entity shadows from visible light, footprint/scuff trails, wet-floor puddles with specular reflection streaks (0.30.0)
 - [x] Torch smoke wisps, elite/boss aura rings, loot rarity beams, death-dissolve motes, iris floor-descent transition (0.31.0)
 - [x] Parallax silhouettes in unexplored darkness, soft bloom halos + vignette feather, per-class hero sprites/cloaks/weapons, balance pass 3 (Pyromancer +2 HP) (0.32.0)
+- [x] Step-by-step start menu (arrow-key cursor, per-option descriptions, HOW TO PLAY block, MORE OPTIONS group), XP/hero levels with stat growth, hunter ranks E–S, boss chests with guaranteed gear + consumables (0.33.0)
 
 ## Contributing
 
