@@ -100,10 +100,20 @@ def test_boss_seals_stairs_without_spending_a_turn_then_unblocks():
     boss.hp = 0
     game.descend()
     assert game.level == 6
+    assert any("stair ward breaks" in message for message in game.log)
+    # The reward itself waits in the boss chest on the boss's tile
+    # (see test_leveling.py); opening it pays arrows and potions.
+    game.level = 5
+    game._generate_level()
+    boss = game.living_boss()
+    boss.hp = 0
+    game._check_boss_defeat()
+    assert game.boss_chest is not None
+    game.player.position = game.boss_chest["position"]
+    game._pick_up_items()
     assert game.arrow_count() == arrows_before + 6
     assert game.inventory["greater_health_potion"] >= 1
     assert game.inventory["regeneration_potion"] >= 1
-    assert any("stair ward breaks" in message for message in game.log)
 
 
 def test_boss_reward_is_granted_once_when_killed_in_melee():
@@ -112,11 +122,19 @@ def test_boss_reward_is_granted_once_when_killed_in_melee():
     boss.hp = 1
     boss.position = (game.player.position[0] + 1, game.player.position[1])
     game.enemies = [boss]
-    arrows_before = game.arrow_count()
     game.player_move(1, 0)
     assert not boss.is_alive
-    assert game.arrow_count() == arrows_before + 6
+    # One chest, created exactly once, however often defeat is
+    # re-checked; opening it (stepping on) also pays exactly once.
+    assert game.boss_chest is not None
+    chest = game.boss_chest
     game._check_boss_defeat()
+    assert game.boss_chest is chest
+    arrows_before = game.arrow_count()
+    game.player.position = chest["position"]
+    game._pick_up_items()
+    assert game.arrow_count() == arrows_before + 6
+    game._pick_up_items()
     assert game.arrow_count() == arrows_before + 6
 
 
@@ -143,9 +161,14 @@ def test_boss_save_load_preserves_identity_state_and_blocking():
 
     loaded_boss.hp = 0
     arrows_before = loaded.arrow_count()
+    loaded._check_boss_defeat()
+    assert loaded.boss_chest is not None
+    loaded.player.position = loaded.boss_chest["position"]
+    loaded._pick_up_items()
+    assert loaded.arrow_count() == arrows_before + 6
+    loaded.player.position = loaded.stairs
     loaded.descend()
     assert loaded.level == 6
-    assert loaded.arrow_count() == arrows_before + 6
 
 
 def test_tyrant_seals_stairs_rewards_and_save_loads_like_the_warden():
@@ -177,10 +200,15 @@ def test_tyrant_seals_stairs_rewards_and_save_loads_like_the_warden():
 
     arrows_before = loaded.arrow_count()
     loaded_boss.hp = 0
-    loaded.descend()
-    assert loaded.level == 11
+    loaded._check_boss_defeat()
+    assert loaded.boss_chest is not None
+    loaded.player.position = loaded.boss_chest["position"]
+    loaded._pick_up_items()
     assert loaded.arrow_count() == arrows_before + 6
     assert any("stair ward breaks" in message for message in loaded.log)
+    loaded.player.position = loaded.stairs
+    loaded.descend()
+    assert loaded.level == 11
 
 
 def test_bosses_never_spawn_in_the_normal_pool():

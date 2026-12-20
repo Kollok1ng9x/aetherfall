@@ -247,8 +247,15 @@ def test_boss_reward_includes_smoke_bomb():
     boss.hp = 0
     game.enemies = [boss]
     game._check_boss_defeat()
+    # The bomb bundle now drops as floor items on the boss tile;
+    # stepping onto the tile picks the smoke bomb up as usual.
+    assert any(
+        item.key == "smoke_bomb" and item.position == boss.position
+        for item in game.items
+    )
+    game.player.position = boss.position
+    game._pick_up_items()
     assert game.smoke_bomb_count() == 1
-    assert any("a Smoke Bomb" in m for m in game.log)
 
 
 # -- keybinding, rendering, palette, save/load -----------------------------------

@@ -70,6 +70,10 @@ def test_boss_kill_counted_once_and_reward_once():
     arrows_before = game.arrow_count()
     game.player_move(1, 0)
     assert game.enemies_defeated == 1
+    # The reward waits in the boss chest on the boss's tile;
+    # stepping onto it pays the arrows exactly once.
+    assert game.boss_chest is not None
+    game.player_move(1, 0)
     assert game.arrow_count() == arrows_before + 6
     game.wait()
     assert game.enemies_defeated == 1
