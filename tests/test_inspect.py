@@ -159,9 +159,11 @@ def test_inspect_lines_ranged_status_and_active_statuses():
     assert "Tier 3. HP 11/18. Attack 6. Defense 1. Speed 9." in text
     assert "Ranged: range 5, attack 5; aims a turn first" in text
     assert "Hits inflict Frozen (skips 2 actions; damage shatters it)." in text
-    assert "Aiming at you: it fires next turn" in text
-    assert "Active statuses: Poison (3 turns left)" in text
-    assert "Frozen (2 turns left)" in text
+    # Frozen eats the action, so intent reports the lost turn
+    # rather than the shot it cannot take.
+    assert "Intent: loses its next action (frozen, 2 turns [##])." in text
+    assert "Active statuses: Poison (3 turns left) [###]" in text
+    assert "Frozen (2 turns left) [##]" in text
     assert "L cycles visible enemies; Esc closes" in text
 
 

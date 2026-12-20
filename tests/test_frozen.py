@@ -121,7 +121,7 @@ def test_frost_bomb_spawns_from_level_3():
 def test_frozen_hero_loses_actions_and_hud_names_it():
     game = open_game()
     apply_status(game.player, status_template("frozen"))
-    assert any("FROZEN (2 turns)" in line for line in game.hud_lines())
+    assert any("FROZEN (2 turns [##])" in line for line in game.hud_lines())
     start = game.player.position
     game.player_move(1, 0)
     assert game.player.position == start

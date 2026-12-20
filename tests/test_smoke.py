@@ -229,14 +229,14 @@ def test_pickup_hud_inventory_help_and_inspect_name_smoke():
     game.enemies = [enemy]
     game._update_fov()
     game.smoke_turns = 2
-    assert any("SMOKE (2 turns)" in line for line in game.hud_lines())
-    assert "Smoke (2 turns; ranged aim suppressed)" in "\n".join(
+    assert any("SMOKE (2 turns [##])" in line for line in game.hud_lines())
+    assert "Smoke (2 turns [##]; ranged aim suppressed)" in "\n".join(
         game.inventory_lines()
     )
     game.inspected = enemy
     game.overlay = "inspect"
     assert any(
-        "aiming suppressed (2 turns left)" in line
+        "smoke suppresses aiming (2 turns left [##])" in line
         for line in game.inspect_lines()
     )
 

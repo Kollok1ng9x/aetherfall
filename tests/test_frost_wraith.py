@@ -162,7 +162,7 @@ def test_ranged_wraith_telegraphs_then_freezes_hero_without_locking():
     assert game.player.hp == hp_before - 3  # ranged 5 - defense 2
     frozen = get_status(game.player, "frozen")
     assert frozen is not None and frozen.turns_remaining == 2
-    assert any("FROZEN (2 turns)" in line for line in game.hud_lines())
+    assert any("FROZEN (2 turns [##])" in line for line in game.hud_lines())
     # Two lost actions; the wraith aims, then fires into the
     # anti-lock immunity instead of refreezing.
     game.wait()

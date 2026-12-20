@@ -355,11 +355,13 @@ def test_visual_effects_hit_flash_lunge_recoil_and_floater():
     assert [(text, heal) for _pos, text, heal, _r, _a in floaters] == [
         ("-4", False)
     ]
-    # Reduced motion: no offsets, floater stays put, flash remains.
+    # Reduced motion: no offsets, floater stays put, and the
+    # effects intensity is overridden to 0, so no flash either
+    # (the floating number above still marks the hit).
     still_offset, still_flash = effects.fighter_offset(
         victim, 160, reduced_motion=True
     )
-    assert still_offset == (0, 0) and still_flash > 0
+    assert still_offset == (0, 0) and still_flash == 0
     assert effects.floaters(160, reduced_motion=True)[0][3] == 0
     # Effects expire; nothing blocks or lingers.
     effects.observe(entries, 5000)

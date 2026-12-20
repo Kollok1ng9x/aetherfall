@@ -94,6 +94,53 @@ def test_every_enemy_and_hero_has_a_distinct_sprite(screen, font):
         assert any(pixel != BACKGROUND for pixel in sig), name
 
 
+def test_richer_sprites_have_shading_and_glints(screen, font):
+    # Detail pass: every fighter sprite uses several shades (rim
+    # light, folds, features), not one flat fill, in both palettes;
+    # signatures stay mutually distinct under the colorblind remap.
+    for palette in ("default", "colorblind"):
+        signatures = {}
+        hero = Fighter(
+            name="Hero", hp=40, max_hp=40, attack=8, defense=2, speed=10,
+            position=(1, 1), color=(240, 220, 120),
+        )
+        screen.fill(BACKGROUND)
+        sprites.draw_fighter(
+            screen, hero, font, tile=TILE, mode="sprites",
+            is_hero=True, palette=palette,
+        )
+        signatures["hero"] = signature(screen)
+        for key in load_enemy_templates():
+            screen.fill(BACKGROUND)
+            sprites.draw_fighter(
+                screen, fighter_for(key), font, tile=TILE,
+                mode="sprites", palette=palette,
+            )
+            signatures[key] = signature(screen)
+        assert len(set(signatures.values())) == len(signatures), palette
+        for name, sig in signatures.items():
+            colors = {pixel for pixel in sig if pixel != BACKGROUND}
+            assert len(colors) >= 6, (palette, name, len(colors))
+    # Items glint in sprites mode; shapes mode has no glint/shading.
+    for key in ("health_potion", "sword", "brass_key", "plate_armor"):
+        if key not in load_item_templates():
+            continue
+        item = item_from_template(key, load_item_templates()[key], (1, 1))
+        screen.fill(BACKGROUND)
+        sprites.draw_item(screen, item, font, tile=TILE, mode="sprites")
+        assert sprites.COLOR_GLINT in signature(screen), key
+        screen.fill(BACKGROUND)
+        sprites.draw_item(screen, item, font, tile=TILE, mode="shapes")
+        assert sprites.COLOR_GLINT not in signature(screen), key
+
+
+def test_sprite_detail_is_deterministic(screen, font):
+    for key in load_enemy_templates():
+        first = render_fighter(screen, font, fighter_for(key))
+        second = render_fighter(screen, font, fighter_for(key))
+        assert first == second, key
+
+
 def test_hero_armor_changes_sprite(screen, font):
     hero = Fighter(
         name="Hero", hp=40, max_hp=40, attack=8, defense=2, speed=10,
