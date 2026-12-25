@@ -7,7 +7,7 @@ and which rules to preserve. For setup and pull-request basics, start with
 ## The one big rule: headless core, pygame front end
 
 ```text
-data/*.json                 content: enemies, items, statuses, traps, elites, shrines
+data/*.json                 content: enemies, items, statuses, traps, elites, shrines, relics, merchant
 src/aetherfall/core/        simulation rules — never imports pygame
 src/aetherfall/main.py      Game state, turn flow, input, HUD
 src/aetherfall/keybindings.py  remappable controls + JSON config
@@ -21,6 +21,131 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
 `main.py` decides *when* it happens (turn order) and *how it looks*
 (drawing, HUD, log wording, sounds).
 
+## Diagrams
+
+GitHub renders these Mermaid diagrams inline. They are maps, not specs:
+the prose sections below (and the tests) are the contract.
+
+### System map
+
+```mermaid
+flowchart TD
+    data["data/*.json<br/>enemies · items · statuses<br/>traps · elites · shrines"]
+    core["src/aetherfall/core/<br/>headless simulation rules<br/>(never imports pygame)"]
+    game["main.py · Game<br/>turn flow · input · HUD · log"]
+    keys["keybindings.py<br/>remappable controls"]
+    render["sprites.py + *_render.py<br/>pseudo-3D tiles · telegraphs<br/>minimap · shapes fallback"]
+    sound["sound.py<br/>procedural cues, optional"]
+    files["~/.aetherfall/<br/>save · settings · keybindings<br/>records · history"]
+    tests["tests/ (pytest, headless)<br/>tools/ screenshot · balance · frame time"]
+
+    data -->|"templates, validated/clamped"| game
+    core -->|"damage, FOV, pathfinding,<br/>status ticks, save validation"| game
+    keys --> game
+    game -->|"state + now_ms"| render
+    game -->|"cue names"| sound
+    game <-->|"atomic JSON, additive fields"| files
+    tests -.->|"exercise"| core
+    tests -.->|"render dummy-SDL frames"| render
+```
+
+### Turn flow
+
+Free actions (overlays, targeting cancel, palette/mute/lighting toggles,
+save/load) never spend a turn and never waste a stunned/frozen recovery;
+only a legal turn-spending action advances the sequence.
+
+```mermaid
+sequenceDiagram
+    participant P as Player
+    participant G as Game (main.py)
+    participant C as core rules
+    participant E as Enemies
+
+    P->>G: action (move, shoot, item, wait, descend…)
+    alt illegal or free action
+        G-->>P: log explanation, no turn spent
+    else hero stunned/frozen
+        G->>C: tick hero statuses, consume the skip
+        G->>E: enemy phase
+    else legal action
+        G->>C: resolve (combat, trap, shrine, pickup…)
+        G->>C: tick hero statuses (heal before damage)
+        alt hero died to poison/trap
+            G-->>P: death summary + share line
+        else
+            G->>E: each enemy ticks statuses, then aims / moves / attacks
+            E-->>G: telegraphed aims, hits, deaths (exactly-once kill funnel)
+            G-->>P: redraw board, HUD, log
+        end
+    end
+```
+
+### Floor generation: one seed, separate RNG streams
+
+Every floor derives from the run seed, and each system rolls on its own
+offset stream, placed after the systems before it. That is why adding
+traps, elites, doors, or shrines never moved a seed's layout or spawns —
+and why new systems must claim a fresh offset instead of sharing one.
+
+```mermaid
+flowchart LR
+    seed["run seed + level"] --> layout["map_gen<br/>rooms + corridors"]
+    layout --> enemies["enemies (+1)"]
+    enemies --> items["items (+2)"]
+    items --> traps["traps (+3)"]
+    traps --> elites["elite rolls (+4)"]
+    elites --> doors["locked door (+5)"]
+    doors --> shrine["healing shrine (+6)"]
+    shrine --> ward["ward shrine (+7)"]
+    ward --> floor["playable floor<br/>stairs reachable,<br/>boss seals stairs"]
+```
+
+Presentation dressing (torches, decor, decals, ambient particles) is
+hash-placed from tile coordinates instead of rolling on any stream, so
+it can never shift gameplay either.
+
+### Render pipeline (sprites mode)
+
+Layers draw back-to-front; information the player must act on
+(telegraphs, markers, HUD) always sits above atmosphere, and nothing
+unseen is ever drawn or hinted.
+
+```mermaid
+flowchart TD
+    tiles["tiles: pseudo-3D walls/floors,<br/>biome tint, texture, ambient occlusion"]
+    dress["dressing: decor, decals, wet floor,<br/>footprints, ambient particles"]
+    light["torch falloff + vignette + color grade<br/>(memory never brightened)"]
+    ents["entities depth-sorted: items, shrines,<br/>fighters, shadows, cloak, glow trails"]
+    tele["telegraphs: dashed aim line, brackets,<br/>hatched danger zone, countdown pips"]
+    hud["HUD · log · minimap · overlays<br/>(never shaken, never dimmed)"]
+    tiles --> dress --> light --> ents --> tele --> hud
+```
+
+The shapes fallback (`AETHERFALL_RENDERER=shapes`) draws flat tiles with
+letter glyphs but the same markers, telegraphs, and HUD, so combat reads
+identically; reduced motion (F3) and effects intensity (F4) calm or
+remove the animated layers without touching rules.
+
+### Game states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Tutorial: first launch
+    [*] --> Menu: later launches
+    Tutorial --> Menu: finish or Esc-skip
+    Menu --> Playing: pick difficulty/class/seed
+    Playing --> Targeting: Tab
+    Targeting --> Playing: F confirm / Esc cancel (free)
+    Playing --> Overlay: I / L / P / F1 (free)
+    Overlay --> Playing: Esc or same key (free)
+    Menu --> Overlay: I / L / P / F1 (free)
+    Overlay --> Menu: Esc
+    Playing --> Dead: HP reaches 0
+    Dead --> Menu: R restart
+    Playing --> Menu: R restart
+```
+
 ## How a turn flows
 
 1. The player acts: move/bump-attack (stepping on a trap springs it
@@ -28,7 +153,17 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
    stepping onto a healing shrine while hurt uses it, at full HP it
    stays ready, stepping onto a ward shrine clears poison/stun/
    frozen and steadies (with nothing to clear while steadied it
-   stays ready), and a spent shrine is ordinary floor),
+   stays ready), and a spent shrine is ordinary floor; stepping
+   onto a rare forge anvil opens its tempering choice after the
+   turn resolves — weapon or armor +1 tier to tier 3, paid in
+   burned consumable offerings or gold, choosing costs a turn,
+   Esc declines free),
+
+   onto a rare campfire opens a free rest/fletch/sharpen choice
+   overlay — choosing costs a turn, Esc leaves it ready — and its
+   3x3 firelight is a safe zone enemies cannot enter or attack
+   into and the hero cannot attack out of),
+
    shoot (`F`), throw a stun bomb
    (`G`) or frost bomb (`X`), use a smoke bomb (`V`), drink a
    healing potion (`Q`), drink a
@@ -56,7 +191,13 @@ save validation) belongs in `core/` so it can be unit-tested headlessly.
      so the player can break line of sight, close to melee, or kill the
      archer. It fires next turn only if the shot is still legal.
    - Otherwise it pathfinds toward the hero (within aggro range) or
-     melee-attacks when adjacent.
+     melee-attacks when adjacent. Data-driven behaviors
+     (`core/enemy_ai.py`, the `behavior` field in `data/enemies.json`)
+     bend that movement without touching the telegraph: pack enemies
+     (Cave Bat) flank while a packmate is near, cowards (Goblin
+     Skirmisher) flee at low HP and fight only when cornered, and
+     keepers (Cultist) hold 2 tiles away, striking only when cornered
+     or the hero is stunned/frozen. Elites and bosses never flee.
 4. Descending ticks the hero's statuses, heals a little, and generates
    the next floor; enemies there do not get a free turn. A living boss
    blocks descending entirely.
@@ -65,6 +206,22 @@ Combat is deterministic: damage is attack minus effective defense
 (base defense plus equipped armor bonus, minimum 1), with no dice
 rolls. Uncertainty comes from the dungeon layout and spawns, not
 from hidden randomness in a fight.
+
+## Talents (`core/talents.py`)
+
+Felling a boss offers a free 1-of-3 choice from a pool of twelve
+run-long talents (stat, bow, potion, descend, cooldown, thorn,
+kill-heal, and sight effects); owned talents leave the pool, so the
+set completes after twelve boss kills. The offer is deterministic
+from the run seed, boss floor, and owned count, and both the owned
+list and a pending unmade choice are saved additively — loading
+resumes the same three options instead of rerolling. Baked-in
+effects (attack/defense/max HP/thorns/immediate arrows) apply once
+at claim time and ride in the saved fighter/inventory; the rest are
+derived from the owned list at their point of use, so no effect can
+double-apply across save/load. The choice overlay cannot be
+dismissed or replaced — 1/2/3 claims, other keys wait (F11 still
+works) — and dying with a choice pending clears it.
 
 ## Ranged combat (`core/ranged.py`)
 
@@ -114,6 +271,16 @@ from hidden randomness in a fight.
   recovering, so freeze cannot lock a fighter out either.
 - The HUD names statuses and remaining turns in text; rings/markers on
   fighters are second signals, never the only ones.
+- HUD polish (`core/hud_polish.py`, painted by
+  `hud_polish_render.py`) adds a buff/debuff chip bar with graphical
+  ability cooldown pips in the board corner opposite the hero,
+  HP mini-bars over damaged visible enemies, and an exact bow
+  damage forecast while targeting (plate over the target, hatched
+  forecast chunk on its mini-bar, full sentence in the HUD target
+  line and targeting log). Presentation only: chips/pips read the
+  same facts as the text HUD, mini-bars are visible-only, and the
+  forecast mirrors `resolve_attack` (deterministic damage, on-hit
+  status only if the target survives).
 
 ## Adding content
 
@@ -148,6 +315,11 @@ from hidden randomness in a fight.
   `Fighter.effective_attack` (base + weapon) is melee-only — ranged
   `damage_value` never includes it. The kind is `melee_weapon`, not
   `weapon`, so bow lookup can never mistake a sword for a bow.
+- **Enchanted gear:** edit `data/enchantments.json` (definitions plus
+  `drops` tuning); see the enchanted-gear section below. Armor and
+  melee weapons may carry one enchantment (+1, lifesteal, thorns);
+  auto-equip compares gear score (bonus + enchant score), so
+  sidegrades tie and are never auto-swapped away.
 - **Run summary:** `Game.enemies_defeated` counts each enemy exactly
   once via `_record_kills` (counted-id set reset per floor, seeded
   from dead enemies on load), whatever killed it — melee, bow,
@@ -175,6 +347,23 @@ from hidden randomness in a fight.
   both: `min_level`, `chance`, `glyph`, `color`); see the shrines
   section below. Invalid fields fall back/clamp field by field,
   like elites.
+- **Merchant tuning:** edit `data/merchant.json` (`chance`,
+  `min_level`, per-item `prices`); stock, gold drops, and placement
+  rules live in `core/merchant.py`. Gold is earned only from
+  defeated enemies (deterministic per kill, paid exactly once with
+  the kill count) and spent only at the merchant — there is no
+  selling. Buying is a free action; the shop opens by bumping the
+  merchant or pressing `F8` beside one, then a number key.
+
+- **God shrines / patrons:** `core/gods.py` holds the patron table
+  (boon+bane pairs), placement (level seed +25, level 2+, 30%, offer
+  excludes the carried patron), and baked-delta apply/revert.
+  Derived effects (bow/potion/descend/kill-heal) read the patron at
+  point of use; the save carries only `patron` + `god_shrine`
+  (additive). Stepping on the altar opens the free `god` overlay
+  after that turn resolves; 1/2/3 chooses, Esc declines (stays
+  ready, wait/step back on to reconsider), a later shrine switches.
+
 - **Sprite:** add a `_draw_<key>_sprite` function in
   `src/aetherfall/sprites.py` and register it in `_FIGHTER_SPRITES`
   (enemies) — items dispatch by `kind`. Sprites are original pygame
@@ -304,10 +493,24 @@ failed loads never write), sync-tested `docs/ENEMIES.md` bestiary,
 and `tools/frame_time.py` headless benchmark with pixel-identical
 render caches. Save format stays version 1, additive.
 
+Secret rooms (unreleased): pure `core/secret_rooms.py` places at
+most one hidden 2x3 chamber per floor from level 2, last of all
+on its own RNG stream (level seed + 16) in unclaimed wall mass,
+so layouts/spawns never move. The fake-wall door stays `WALL`
+until bumped open (inspecting beside it reveals the cracks for
+free; a one-time draft clue hints nearby), making it a dead end
+FOV/pathfinding/blink/teleport can never leak or enter early.
+Its chest is a treasure cache or a mimic (35%) that wakes as a
+normal melee enemy and drops the cache's main loot on death.
+Saved additively as `secrets`; revealed door marks the minimap
+with a hollow diamond, never before discovery.
+
 Classes & omens (0.25.0): hero classes (pure
 `core/hero_classes.py`; Wanderer identical to the pre-class hero,
 per-class records in `core/records.py`, class saved additively
-as `hero_class`), depth events (pure `core/depth_events.py`;
+as `hero_class`; Shadow added later — frail, blink-scroll start,
++3 first-strike melee once per floor, and a first-strike-kill
+class quest, both saved additively), depth events (pure `core/depth_events.py`;
 own floor-seeded RNG stream, never on boss floors, saved
 additively as `floor_event`), dart/alarm/teleport traps
 (data-driven in `data/traps.json`, level-gated), animated title
@@ -331,18 +534,92 @@ contract pinned in tests), enemy spawn-in reveal (pure
 text (pure `core/lore.py`, en/pt-BR table, settings-file
 preference, never in the run save), accessibility (pure
 `core/accessibility.py`: animation-speed clock scaling only
-the renderer's animation time, plain-text log export), and
+the renderer's animation time, plain-text log export with
+symbols/abbreviations spelled out and repeats collapsed,
+dyslexia-friendly text-spacing metrics rendered by
+`text_render.py` in HUD/overlays/menu with wrap-not-truncate
+reflow, F8/`--text-spacing`, settings-file preference), and
 `tools/balance_sim.py` auto-play bot policies. All new
 presentation math is headless, consumes no gameplay RNG, and
 reduced motion stills or simplifies every new effect. Save
 format stays version 1, additive.
+
+Boss intro cinematic: on a boss's first sighting on a floor, a
+~1.2s letterbox + centered name banner plays over the board
+(pure `core/boss_intro.py`, rendering `boss_intro_render.py`),
+under the boss bar so the bar stays readable. Seen-gated like
+the boss bar (an unseen boss reveals nothing), once per
+encounter, reset per floor, never saved, no gameplay RNG. Any
+keypress skips it and is consumed by the skip (never spends a
+turn); reduced motion is a static full-alpha banner with no
+bars/slide/fade; effects intensity 0 shows no intro at all and
+does not replay if raised mid-fight (50 halves the bar height,
+banner stays full). Meaning is shape/text first -- `BOSS —
+name`, sealed-stairs line, skip hint, eight-point stars, diamond
+row, hatched letterbox edges -- identical flat shapes in both
+renderers and palettes, large-text aware.
+Biome mechanics (unreleased, pure `core/biome_mechanics.py`):
+one terrain mechanic per non-Stone biome — Mossy regen moss
+(3 patches, 3 charges of +1 HP at turn end, then withered),
+Ember lava vents (3, shared 4-turn cycle, `!` plate + HUD
+warning turn, 3 flat damage to hero or enemy caught standing),
+Frost slick ice (6 tiles in clusters; stepping on slides the
+hero exactly one extra tile, never chains or bump-attacks),
+Aether rifts (1–2 pairs, twins 10+ tiles apart, landing never
+re-triggers). Placed last on own stream (level seed +17),
+outside spawn/stairs rooms on unclaimed tiles, so layout,
+spawns, loot, and boss arenas never move. Blink/teleport never
+land on a vent/rift by accident. Save format stays version 1,
+additive (`biome_features`, `vent_timer`).
+Hotseat co-op (experiment, pure `core/hotseat.py`): `--coop` /
+`--players 2` / menu H. Two heroes share the floor and alternate
+actions (P1 WASD + letters, P2 arrows/numpad), then foes act once;
+each foe hunts the nearest living hero and a held telegraph
+restarts if its target changes. Generation only ever sees P1, so
+seed layout/spawns match solo; P2 spawns beside P1 afterwards.
+Inventories/classes are per hero, either hero may descend
+(bringing the partner; a fallen partner revives at 25% HP), and
+the run ends only when both heroes fall. Co-op saves add
+`coop`/`heroes`/`inventories`/`hero_classes`/`active_player`
+additively (solo saves keep their classic shape) and never touch
+solo records/history.
+Seasonal events (unreleased branch): date-based festival
+dressing (pure `core/seasonal.py`, rendering
+`seasonal_render.py`) — Frostfall (Dec 15–Jan 5), Bloomtide
+(Apr 1–14), Ember Solstice (Jun 18–Jul 2), Hollow Moon
+(Oct 24–Nov 2), all original. Cosmetics are hash-placed
+floor motifs (~1/19 floor tiles) and hero-following motes,
+explored/visible-only, shape/glyph-first in both renderers,
+and consume no gameplay RNG; reduced motion stills the
+motes and high contrast suppresses them. The one mechanic
+is a seasonal offering: one tile per floor placed last on
+its own RNG stream (level seed + 19) beyond the spawn room
+on a tile nothing else claimed, so layout/spawns/loot never
+move; stepping onto it while hurt restores 3 HP once per
+floor (never spent at full HP, blink/teleport never land on
+it by accident). Toggleable free with F8 (remappable
+`seasonal` action, preference in the settings file, default
+on), `--seasonal-events/--no-seasonal-events`, and
+`--seasonal-event {auto,off,<festival>}` to force one;
+direct `Game` construction defaults off/date-independent so
+tests never depend on today. The resolved festival and
+offering save additively (`seasonal_event`,
+`seasonal_offering`, `seasonal_offering_claimed`); a loaded
+run keeps its festival across a date boundary, and an old
+save adopts today's on load. Save format stays version 1,
+additive.
 
 Telegraph clarity (0.22.0, math in pure `core/telegraph.py`,
 rendering in `telegraph.py`): the telegraphed-shot overlay draws
 after lighting/glow/grade so markers never wash out — dashed
 marching trajectory with dark underlay, corner brackets on archer
 and hero, hatched hero danger zone, backed `!`, countdown pips.
-Shape/pattern first, palette aim color second; identical in both
+Shape/pattern first, palette aim color second; the
+high-contrast palette floors the pulse at full strength with
+near-opaque hatching and heavier strokes (`telegraph_style`,
+audited against WCAG contrast on black floor/white wall), and
+the `!` plate flips below a top-row enemy instead of clipping.
+Identical in both
 renderers and palettes; 1Hz pulse, steady under reduced motion.
 
 Biome atmosphere (0.22.0, math in pure `core/ambient.py`,
@@ -409,6 +686,21 @@ beams (classic item glow returns), reduced motion stills the
 pulse and drops motes, and shapes/high-contrast keep only the
 minimal ring outline. Deterministic from position/key/clock; no
 gameplay RNG, no save fields.
+Pickup fly-to-HUD (pure `core/pickup_fly.py`, rendering
+`pickup_fly_render.py`): picking an item up arcs a kind-shaped
+mote (circle potion, triangle ammo, square bomb, hexagon smoke,
+bar scroll, ring key, shield armor, blade melee weapon, chevron
+bow, diamond otherwise — shape encodes kind, never color alone)
+from the pickup tile to the HUD line that counts it (inventory
+counts, or the armor/weapon line for equipment; both text sizes),
+with eased travel, a soft trail, and an arrival ring. Motes are
+queued during the pickup turn and materialise on the next drawn
+frame, staggered when several items are grabbed in one step; the
+inventory count itself still lands instantly. Drawn over the HUD
+under menus/overlays; reduced motion is instant (no arc),
+effects intensity 0 removes it (50 dims and thins the trail),
+and the shapes fallback is a simple diamond mote. Deterministic
+from key/kind/tile/clock; no gameplay RNG, no save fields.
 Elite/boss auras (pure `core/elite_aura.py`, rendering
 `elite_aura_render.py`): a subtle pulsing ground ring under each
 visible living elite (diamond, 4 vertex pips) and boss (double
@@ -458,6 +750,31 @@ in the same module (starts just inside the torch radius, capped
 so corners never crush memory to black), and its cached overlay
 is keyed by strength so brightness cycling re-bakes. All
 presentation-only: no gameplay RNG, no save fields.
+Wall-face variety (pure `core/wall_variety.py`, rendering
+`wall_variety_render.py`): sparse hash-placed cracks, vines,
+narrow pennants, and unlit iron sconces dress explored wall
+front faces (wall + floor below both explored, so unseen layout
+never shows), mixed by biome — vines own the Mossy Depths,
+cracks the Ember Halls — with density and wear rising slowly
+with depth under hard caps. Kept off torches/grates/doors/
+pillars/room-decor banners and spaced a tile apart, drawn over
+tiles/dressing under vignette/entities/telegraphs; alpha
+follows effects intensity (0 removes it), memory faces dim,
+shapes/high-contrast/tutorial skip it. Shape-led kinds, no
+gameplay RNG, no save fields.
+Floor variety 2 (pure `core/floor_variety.py`, rendering
+`floor_variety_render.py`): a second floor-dressing layer beside
+room decor — one-tile runner rugs along a room's long axis, 3x3
+mosaic medallions with the biome motif, wall-side drain grates
+(root-choked/slag/ice/rune detail by biome), and corner bone
+piles (skull, ribs, crossed long bones). Hash-placed per
+seed/room/biome/depth with per-biome mix weights and floor caps,
+kept off claimed tiles and the room-decor rugs/patches, kinds
+never overlapping, spawn room free of drains/bones; wear chips
+mosaics, frays runners, and gathers bones with depth. Explored
+only, memory dimmed, alpha scaled by effects intensity (0
+removes it), shapes/high-contrast/tutorial skip it. No gameplay
+RNG, no save fields.
 Per-class hero sprites (table in pure `core/class_sprites.py`,
 rendering in `sprites.py`): Wanderer/Warden/Pyromancer/Shadow each
 have a distinct cloak tint and hem pattern, body silhouette,
@@ -471,6 +788,66 @@ class merge, so the renderer needs no change when that class
 lands; unknown class keys fall back to Wanderer. Presentation
 only: no gameplay RNG, no save fields beyond the existing
 additive `hero_class`.
+
+Crit pop (pure `core/crit_pop.py`, rendering `crit_pop_render.py`):
+a heavy hit's floating damage number pops larger (1.45x settled,
+brief 1.8x overshoot) over an eight-point starburst + expanding
+ring with a radial spark burst and a `!` suffix — shape/text
+first, never color alone, in both renderers and palettes (shapes
+drops only the sparks). There is no crit mechanic in the rules
+yet, so classification is presentation-only: observed damage of
+7+ (`CRIT_DAMAGE`, above the hit-stop impact tier) or an explicit
+`VisualEffects.note_crit` from a future crit site. Normal numbers
+are unchanged; effects intensity 0 is the classic number exactly,
+50 gentles the pop, and reduced motion is static larger text with
+a steady starburst (no overshoot/ring/sparks). Same floater
+anchor/rise/fade/cap and large-text font as normal numbers; no
+gameplay RNG, no save fields.
+Screen effects (pure `core/screen_effects.py`, rendering
+`screen_effects_render.py`): three board-edge combat cues over
+the blitted board, under HUD/menus/overlays. The damage arc is a
+wide ellipse segment hugging the attacker's board edge (same
+explicitly noted hits as the direction chevron, thickness by
+damage) for peripheral-vision reads; the heal glow pairs soft
+edge bands with an expanding ring around the hero on any observed
+hero HP gain. Both are information: raw effects intensity scales
+them with a floor, reduced motion makes them steady/short. The
+chromatic hit flash — a ~220ms red/cyan channel-split ghost of
+the board on observed hero damage — is pure juice and the most
+gated effect in the game: its own persisted F8 option (default
+on, `--chromatic-flash`/`--no-chromatic-flash`), effective
+intensity, and reduced motion each remove it, and shapes/
+high-contrast never draw it. No gameplay RNG, no save fields.
+Biome weather (math in pure `core/weather.py`, rendering in
+`weather_render.py`): each biome below the Stone Crypt has its
+own weather, shape-distinct from the ambient particles — mossy
+rain drips landing as splash rings, ember ash fall (pale grey
+flakes, a few still warm), frost breath puffs over low mist
+wisps, and aether aurora ribbons clipped per segment to visible
+tiles. Hash-placed around the hero, no RNG stream, nothing
+saved; drawn over tiles/dressing/shafts/wet floor but below
+torches/entities/telegraphs/markers, visible tiles and lighting
+only, skipped by shapes/high-contrast and the tutorial. Alpha
+is capped per kind and scaled by effects intensity (0 removes
+it); reduced motion freezes every cycle at its hash phase and
+dims it, so the dressing stays still and faint.
+Floor layouts (pure `core/map_gen.py`): four seeded generators —
+classic rooms/corridors, a cellular cavern (chambers stamped across
+a sector grid, winding tunnels, cellular smoothing, largest
+component kept), a ring arena (central arena inside a wall band,
+outer ring corridor, seeded spokes and cover blocks), and a
+braided corridor maze (spanning tree plus loops, chambers at the
+spawn zones). `layout_for_level` rolls on its own stream (level
+seed + 21): level 1 is always classic, boss floors favor the ring,
+other floors mix all four. Every layout returns rectangular spawn
+zones under the classic contract — hero in `rooms[0]`, stairs in
+`rooms[-1]`, zones non-overlapping, wall border, and every floor
+tile reachable from the spawn (variants are repaired before
+return: pockets carved at zone centers, corridors to any stranded
+zone, stray floor walled off) — so spawns, doors, pillars, vaults,
+and decor need no layout special cases. The layout key is saved
+additively as `floor_layout` (older saves load as classic, unknown
+keys are rejected) and announced in the descend log and help.
 
 Depth biomes (0.18.0, table in pure `core/biomes.py`): two-floor
 bands (Stone Crypt 1–2, Mossy Depths 3–4, Ember Halls 5–6, Frost
@@ -487,6 +864,24 @@ untinted. The biome name/tagline appear in the opening/descend
 log and the help overlay, so the theme is never color alone. To
 add a biome, extend `BIOMES` (name, tagline, mild tints, accent)
 and the band tests; keep tint factors within 0.7–1.35.
+
+Endgame (pure `core/endgame.py`): past the victory depth, depth
+16+ turns the biome cycle into its endgame variant (same keys,
+deeper names/tints in `core/biomes.py` `ENDGAME_BIOMES`, derived
+from depth alone) and adds crown-marked **champions** — 8% of
+non-elite, non-boss spawns, capped at two per floor, HP x2.5 /
++3 attack / +1 defense, guaranteed Greater Health Potion drop
+exactly once (`champion_drop_claimed`, saved additively; a fighter
+is never boss/elite/champion at once). Champion rolls use their
+own floor-seeded stream (level seed + 20) in spawn order, so
+layout/types/positions/elites never move. At depth 20 (and every
+20 after) the **Null Sovereign** (`final_boss: true` in
+`data/enemies.json`, excluded from the `boss_cycle` rotation)
+holds the boss floor instead of the cycle boss; `--no-final-boss`
+opts out, and the choice is saved additively (`final_boss`, older
+saves load with it on). Descending to depth 16 announces the
+endgame in the log; help/inspect name champions and the final
+boss in text, never by marker color alone.
 
 The README screenshot (`docs/images/aetherfall.png`, 0.17.0) is a real
 frame from this same `main.draw`, rendered headlessly by
@@ -525,6 +920,21 @@ inventory, L for inspect, P for past runs, F1 for help) are fixed
 and take precedence while the menu is open.
 Defaults avoid stealing classic keys: help is F1 because H is
 heal's alternate.
+
+Touch/mouse (`core/touch.py`, `Game.handle_pointer` /
+`advance_touch_path`): pointer play mirrors the keyboard rules —
+same turns spent, free inspect/overlay-close. Left tap/click on
+explored floor queues a click-to-move walk (one tile per enemy
+phase, route dots + destination ring drawn); the path only crosses
+explored floor, routes around spotted traps and visible enemies,
+and interrupts on new danger, damage, any key, or a tap elsewhere,
+so it can never reveal unseen layout. Tapping an adjacent enemy
+bump-attacks, a visible enemy in bow range is shot, a farther one
+is walked up to and attacked; right-tap inspects. On-screen
+buttons (Potion/Bow/Wait/Inspect/Descend, counts in the labels)
+overlay the board's bottom-right edge; menu class/difficulty rows
+are tappable using the same layout math that draws them. The walk
+queue is transient UI, never saved.
 
 ## Difficulty (`core/difficulty.py`)
 
@@ -609,6 +1019,83 @@ list. History never changes best-run records. The records overlay
 ten newest runs; history is front-end state, not saved, and is
 kept across load/restart like records.
 
+## Achievement platform layer (`core/achievement_platform.py`)
+
+Distribution prep for achievements, with no platform SDK: a catalog
+mirroring the in-game achievements (same ids/names/stats/thresholds,
+same order) plus frozen store API names (`ACH_*` per achievement,
+`STAT_*` per lifetime counter — append, never rename, or recorded
+unlocks orphan). State loads from the records file's additive
+`"achievements"` section (`unlocked` ids, `stats` counters, and this
+module's `unlocked_at` UTC timestamps; older files export unknown
+times as `null`, never fabricated) and never raises. An achievement
+whose counter reached its goal counts as unlocked with
+`unlock_source: "stats"` even before the game records it.
+`record_unlocks`/`save_achievement_timestamps` are the in-game
+integration point when unlocks land; `merge_states` unions two
+machines' states (earliest stamp, max counters) for a future sync.
+`--export-achievements [PATH]` writes the versioned export JSON
+(summary, counters, per-achievement progress/timestamps, and a
+Steamworks-configuration manifest) to a file or stdout and exits
+without starting pygame or touching the records file. Full format
+and the remaining store-integration checklist: `docs/ACHIEVEMENTS.md`.
+## Meta-progression (`core/meta.py`)
+
+Lifetime totals (runs, kills, turns, deepest depth, per-difficulty
+and per-class run counts) live in `~/.aetherfall/profile.json` (or
+`$AETHERFALL_PROFILE`), beside records/history and under the same
+rules: atomic writes, loading never raises, bad fields degrade.
+With no profile file (pre-meta installs) the first load derives a
+starting profile from history + best records; death folds the run
+in exactly once inside the `_death_announced` guard, and stored
+unlocks are unioned with earned ones so a threshold change can
+never re-lock a perk. Crossing a lifetime threshold unlocks one
+of six small starting perks (extra potion/arrows/smoke, +2 max HP,
++1 attack, steadied). Exactly one perk may be selected — perks
+never stack — on the profile overlay (`F8`, digits 1-6 pick,
+0 off, `F8` again toggles the master switch; `--perk`,
+`--meta-perks`/`--no-meta-perks` at launch). The perk only
+changes the starting hero/pack (`Game._starting_hero` /
+`_starting_inventory`), never generation, spawns, or scaling, and
+never applies in the guided tutorial; the run's perk is saved
+additively as `meta_perk`. Profile and selection are front-end
+state kept across load/restart like records.
+Beside both, `~/.aetherfall/leaderboard.json` (or
+`$AETHERFALL_LEADERBOARD`; beside a custom records file when only
+that is set) keeps the top 25 finished runs by derived score
+(`core/leaderboard.py`: `(depth - 1) * 1000 + kills * 25`, +5000
+for a victory; stored scores are recomputed on load, never
+trusted). Entries carry name, depth, kills, turns, seed,
+difficulty, hero class, mode (`standard`/`daily` today;
+`expedition`/`endless` accepted for future run modes), outcome,
+and date, ranked score/depth/kills/fewer-turns/date/name. Death
+offers a qualifying run an optional name prompt in the death
+banner (Enter signs, blank is Anonymous, Esc skips; a future
+victory flow calls the same `Game.offer_leaderboard("victory")`);
+the last name is remembered and `--name` prefills it. The `F8`
+overlay shows the top 10 with Tab cycling all/mode/class
+filters. `--export-leaderboard [PATH]` writes the same JSON
+(stdout by default) and `--import-leaderboard PATH` merges an
+export back, duplicates ignored. Same persistence rules as
+records/history: atomic writes, loading never raises, invalid
+entries skipped, disabled under direct construction, kept
+across load/restart, never saved in the run.
+## Speedrun timer (`core/speedrun.py`)
+
+Optional (`--speedrun`, or backquote on the run-start menu; persisted
+preference, off by default) and presentation/records only: the
+timer, splits, and PBs are never read by generation or rules.
+Backquote in game opens the splits overlay (free; the timer pauses in
+menus, overlays, and the tutorial, and finishes on death).
+Descending records a split for the floor reached; when the mode
+was on at run start, a split that beats the stored personal best
+for that difficulty + class + depth updates
+`~/.aetherfall/speedrun.json` (or `$AETHERFALL_SPEEDRUN`; beside
+`records_path` when the front end passes one) atomically, and
+the HUD shows a `TIME` tag. Timer/splits/eligibility save
+additively; older saves load zeroed and PB-ineligible.
+
+
 ## Seeded runs (`core/seeds.py`)
 
 A seed is a whole number from 0 to 2**31 - 1. Players enter one with
@@ -627,16 +1114,27 @@ The daily run derives its seed from the calendar instead:
 (2026-12-19 → `20261219`), with the date injectable for tests.
 **D** on the difficulty menu (`Game.start_daily`) or `--daily` at
 launch (which overrides `--seed`; see `main.launch_seed`) sets that
-seed and a `daily` flag on the run. Generation is unchanged — the
-flag only makes the menu, opening log, and HUD name it
-`Daily seed: YYYYMMDD`. Entering a seed manually clears the flag
-(even if the digits match today's), a random restart clears it, and
-the flag is an additive save field (`"daily"`, older saves load as
-non-daily) so a loaded daily run still names itself. The death
-share line and past-runs history record the seed field-for-field
-like any run, so yesterday's daily is reproducible by entering its
-seed. D is `move_right` in game; on the menu the fixed menu keys
-take precedence over bindings, so there is no conflict.
+seed and a `daily` flag on the run, plus that date's challenge
+modifier from `core/daily_challenges.py`: a pure rotation by
+`date.toordinal()` over Fragile (half max HP), Dry Run (healing
+potions cannot be drunk), Elite Surge (double elite chance,
+capped), and Swarm (one extra enemy per spawn room), so
+consecutive days always differ and everyone gets the same twist.
+The menu previews today's challenge and the best result for the
+date before **D** is pressed; the HUD carries the modifier tag.
+Modifiers never touch the seed streams — layout/traps are
+unchanged (Swarm item tiles may shift around extra spawns), and Fragile/Dry Run floors are identical to the plain
+entered-seed floor (Swarm/Elite Surge change spawns/elites by
+design). Entering a seed manually clears the flag and modifier
+(even if the digits match today's), a random restart clears both,
+and `"daily"`/`"daily_modifier"`/`"daily_date"` are additive save
+fields (older saves load with no modifier, exactly as played).
+Death offers the run to the additive `daily_records` mapping in
+`records.json` (best per date by depth, then kills, pruned to the
+newest 60 dates) beside the overall/class bests, and the share
+line/history name the modifier. D is `move_right` in game; on the
+menu the fixed menu keys take precedence over bindings, so there
+is no conflict.
 
 ## Guided tutorial (`core/tutorial.py`)
 
@@ -658,6 +1156,25 @@ file, so it auto-starts once only and never hijacks an explicit
 `--no-tutorial` suppresses the first-launch lesson. Mid-lesson
 saves carry additive `tutorial_active`/`tutorial_step` fields;
 older saves load as a real run.
+
+## Arena mode (`core/arena.py`)
+
+A score-attack side mode, separate from dungeon runs: **A** on the
+menu (or `--arena`) starts one open room with four cover pillars
+and escalating waves — more enemies, higher tiers, elites from
+wave 3, a boss (usual `boss_cycle` rotation) every fifth wave.
+Composition is seeded (`seed` + wave), enemies enter at edge gates
+and always hunt, and `level` mirrors the wave so biome dressing
+and difficulty scaling advance with it (stat scaling every two
+waves). Kills score by tier (elite/boss bonuses), cleared waves
+pay a bonus, and the breather choice overlay then offers mend
+(40% max HP), supplies, or press-on bonus score; choosing is free
+and lingering statuses expire in the breather. Arena attempts
+never write dungeon best-run records or past-runs history — the
+best score/wave/kills lives in its own `arena.json`
+(`$AETHERFALL_ARENA_RECORDS`), banked on death or restart. Saves
+carry additive `arena_*` fields (older saves load as dungeon
+runs); a between-wave save resumes at the choice overlay.
 
 ## Palettes (`core/palette.py`)
 
@@ -736,6 +1253,27 @@ blinks reproduce exactly, including across save/load. The descend
 sound is reused; the scroll has its own sprite and `%` shapes glyph;
 the HUD shows the count.
 
+## Wild magic (`core/wild_magic.py`)
+
+From depth 6, reading a scroll can tear extra magic loose: a
+15% surge chance at depth 6, +5 points per depth, capped at
+40%. The risk is telegraphed before it can bite — the descend
+log warns on entering a wild floor, the HUD carries a
+`WILD MAGIC n% scroll surge` tag all floor, and help/inventory
+name the rule — so a deep scroll read is an informed gamble.
+The weighted table (pure `core/wild_magic.py`) is 55% beneficial
+(Aether Bloom heal/regen, Nova, Echo Scroll, Overcharge,
+Wardwind) and 45% chaotic (Backlash, Swap, Scatter, Alarm,
+Gravity Well); `Game._maybe_wild_surge` rolls deterministically
+from seed/level/turn/surge-count after the scroll lands and
+before enemies act, and `Game._apply_wild_surge` applies it
+visible-only with two fairness floors: backlash never kills
+(leaves 1 HP) and swap/scatter only use blink-safe tiles. Surge
+count + last surge key are additive save fields (older saves
+load clean; count/last disagreement is corrupt). The tutorial
+never surges, shallow reads consume no randomness, and future
+scroll types can call the same `_maybe_wild_surge` hook.
+
 ## Smoke bombs (`core/smoke.py`, `data/items.json`)
 
 `smoke_bomb` is a `smoke` item (`smoke_turns: 3` in
@@ -765,6 +1303,64 @@ grey puffs ring the hero while it lasts, and the item draws as a
 canister under a cloud (`~` shapes glyph, mid-grey colorblind
 color). The stun sound is reused.
 
+## Tradeoff consumables (`core/consumables.py`, `data/items.json`)
+
+Item wave 2 adds six consumables, each pairing a benefit with a
+stated cost: Haste Draught (foes act every other hero turn for 6
+turns, -2 defense), Stone Skin Elixir (+3 defense for 8 turns,
+-2 melee attack), Scroll of Reveal (whole floor mapped, every foe
+alerted 8 turns; hidden traps stay hidden), Poison Arrows (bundle
+of 6 coated arrows spent before plain ones, venom 2/turn for 4 on
+hit at -1 direct damage), Ward Charm (clears and blocks every
+status for 10 turns, regeneration included), and Hearty Feast
+(heal 18 and cure poison, then -1 attack/defense drowsiness for 6
+turns; refused at full health unpoisoned). The catalog, numbers,
+modifier math, and spawn rotation live in `core/consumables.py`;
+definitions mirror `data/items.json` (a test pins them together,
+fallback templates included). One rotating pick is guaranteed from
+level 2 and a second from level 4, appended last in
+`Game._spawn_items` (pure seed+level arithmetic, no RNG stream
+claimed), so earlier guaranteed items keep their tiles. Five are
+used from the **U** use-item overlay (remappable `use_item`;
+digits pick, opening is free, using costs the item and a turn);
+poison arrows are ammunition. Buff counters on `Game`
+(`haste_turns`/`stone_skin_turns`/`ward_turns`/`feast_turns`, plus
+`haste_parity`) tick after the enemy phase they covered, refresh
+never stack, persist across floors, and are additive save fields;
+attack/defense modifiers and the ward flag are derived onto the
+hero fighter, never saved. Haste skips alternate enemy phases
+(the drink turn included, so 6 turns buy 3 extra actions) and
+enemy status ticks skip with the phase. HUD tags, inventory
+entries, sprites, shapes glyphs, palette colors, and en/pt-BR
+flavor cover all six; sounds are reused.
+
+## Crafting (`core/crafting.py`, `data/items.json`)
+
+**K** (remappable `craft`) opens the crafting overlay from the
+menu, seed entry, or in game; reading recipes is free. Digits
+1–6 craft the numbered recipe in game: exactly two carried
+consumables become one stronger variant (2 health potions →
+greater, 2 greater → elixir, health + regeneration → sunblood
+tonic, stun + frost → tempest bomb, blink + smoke → vanishing
+scroll, 2 smoke → dense smoke bomb). Crafting anywhere costs
+the hero's turn; standing on a *ready* shrine it is free and the
+shrine stays ready (a spent shrine is ordinary floor). Missing
+ingredients spend nothing and the log/overlay name what is
+missing; while stunned/frozen the attempt is the lost action and
+ingredients are kept. Rules are pure and deterministic
+(`core/crafting.py`: `RECIPES`, `can_craft`,
+`missing_ingredients`, `apply_craft` — never mutating, never
+partial), read no seed/spawn state, and crafted variants never
+spawn on floors. Use is weakest-first like potions: plain bombs
+before a tempest bomb (throwable with either the stun or frost
+key; it applies stun, then frozen — damage still shatters the
+ice), plain smoke before dense (6 turns), plain blink before
+vanishing (blink plus 3 turns of smoke at the landing), plain
+regeneration before sunblood on the regen key. `crafts_made`
+and the tempest bomb's `secondary_status_on_hit` are additive
+save fields; older saves load with zero/plain items.
+
+
 ## Elite enemies (`core/elites.py`, `data/elites.json`)
 
 From level 3, each normally spawned enemy rolls 12% to spawn elite.
@@ -785,6 +1381,56 @@ by the saved `elite_drop_claimed` flag, even if an item already sits
 there. Invalid `data/elites.json` fields fall back/clamp field by
 field (`elite_settings_from_template`), so tuning can never crash
 spawning or make an elite weaker than its base.
+
+## Relics (`core/relics.py`, `data/relics.json`)
+
+Eight rare passives in a single slot, each pairing a benefit with a
+tradeoff (Ember Heart +2 melee/-4 max HP, Stone Aegis +2 defense/
+-1 bow damage, Glass String +2 bow damage/-1 defense, Blood Chalice
+heal-on-kill/weaker potions, Pilgrim's Bell descend heal/halved
+shrines, Thorn Crown melee reflect/-2 max HP, Aether Lens +2 sight/
+-1 melee, Deep Quiver descend arrows/-1 bow range). Sources only:
+bosses always drop one on their tile, elites roll 20% on top of
+their potion, and vaults from level 3 roll 35% instead of the usual
+consumable — own RNG streams (level seed +21 vault, +22 elite, +23
+boss), excluding the carried relic and any relic already on the
+floor, so ordinary spawns never move. Walking over a relic with an
+empty slot equips it; with the slot occupied it opens a free choice
+overlay (1 take and drop the old relic on the tile, 2/Esc keep and
+leave the new one; the prompt re-arms after stepping off and back).
+Stat deltas fold into the hero and revert on swap; hook deltas
+(bow, potion, descend, shrine, kill-heal, thorns, sight) read the
+carried relic at the existing hook sites. `relic_key` and floor
+relic items (`kind: "relic"`) are additive save fields; older saves
+load with an empty slot, unknown keys are rejected, and loading
+never reapplies stat deltas. The gem-in-ring sprite and `R` shapes
+glyph read by shape in every palette; inventory and help name the
+carried relic and the sources.
+
+## Enchanted gear (`core/enchantments.py`, `data/enchantments.json`)
+
+Rare enchanted armor/melee-weapon variants: `plus_one` (+1 bonus,
+"Sword +1"), `lifesteal` (weapons; heals 1 HP on a melee kill,
+"Vampiric Sword"), and `thorns` (armor; reflects 1 flat damage to a
+melee attacker while the wearer survives, "Thorned Chainmail").
+Ranged attacks, poison ticks, and traps trigger neither trait.
+Enchanted gear never spawns as ordinary floor loot, so a seed's
+layout and guaranteed items are unchanged; it drops from elites
+(25% on top of the guaranteed potion, level 3+, seeded by floor +
+tile inside the exactly-once `_record_kills` funnel), from the boss
+(guaranteed on its tile with the usual reward, level seed + 15), and
+sometimes replaces a vault's consumable loot (30%, level 5+, level
+seed + 16, same loot tile). The base item matches the floor's gear
+tier (dagger/leather, sword/chainmail, axe/plate). Auto-equip
+compares gear score (bonus + `score_bonus`; lifesteal/thorns score
+1, +1 needs none), so a Vampiric Sword replaces a plain Sword but
+ties an Axe. The affix is in the item name everywhere, inventory
+spells out the trait, and a four-point sparkle marks the tile in
+both renderers/palettes (shape, not color). Item/fighter enchant
+fields are additive in saves; older saves load unenchanted, and
+replaced gear drops with its enchantment re-applied. Invalid data
+fields fall back/clamp like elites, with trait numbers capped at 2.
+
 
 ## Locked doors (`core/doors.py`)
 
@@ -873,6 +1519,31 @@ names its state in the HUD once explored (`WARD § READY`/
 unexplored ward shrines hint nothing. The help overlay explains
 both kinds (glyphs/turns read from `data/shrines.json`).
 
+## Wandering NPCs and quests (`core/npcs.py`)
+
+From level 2, each non-boss floor has a 45% chance to hold one
+friendly wanderer — a ghost (`g`) or a pack-peddler (`@`, trader-
+adjacent: no gold economy exists, so errands pay in supplies).
+Placement runs last of all on its own RNG stream (level seed + 18)
+over sorted unclaimed floor tiles beyond the spawn room, so a
+seed's layout/spawns/loot never move; boss floors never hold one.
+Bumping a wanderer opens a free dialogue overlay (1/2/3 choose,
+Esc leaves, no turn spent); it can never be attacked or targeted,
+enemies path around it, and blink/teleport never land on it. It
+drifts one tile every third hero turn (deterministic from seed/
+level/turn/persona, no stored RNG state), staying put beside the
+hero and never stepping onto hero/enemy/stairs/trap/shrine/door/
+loot. Talking offers one deterministic errand — fetch N of a
+consumable (consumed on turn-in) or slay N of an enemy kind (only
+post-accept kills count, via the exactly-once `_record_kills`
+funnel). One quest at a time; it persists across floors and turns
+in to any wanderer for a supply reward; abandoning is free.
+Badge plates (`!` offer/turn-in, `?` in progress), the HUD quest
+line, the inventory quest line, and a visible-only minimap circle
+carry the state beyond color; unexplored wanderers hint nothing.
+Save fields `npcs`/`npc_offer`/`npc_quest`/`npc_announced` are
+additive; load rejects unknown personas and impossible tiles.
+
 ## Large text (`core/palette.py` settings, `main.draw`)
 
 The `large_text` preference shares `~/.aetherfall/settings.json`
@@ -958,6 +1629,25 @@ state (elite drop named from `data/items.json`), aiming, and
 active statuses including steadied immunity. `main.draw` rings
 the shown enemy with an `INSPECT` label, only while visible.
 
+## Codex (`core/codex.py`) and player guide
+
+The codex overlay (F8, remappable `codex`; Tab or F8 flips between
+the enemies and items pages, Esc closes) summarizes lifetime
+discoveries: enemy types seen in the field of view (with kill
+counts from the exactly-once `_record_kills` funnel) and item types
+seen on the floor or carried/equipped. `Game._note_discoveries`
+runs from `_update_fov`, so unseen things are never noted and the
+codex cannot reveal the current floor; undiscovered entries stay
+`???`. The tutorial discovers nothing (its dummies wear real enemy
+sprites). The record persists beside the best-run records as
+`~/.aetherfall/codex.json` (`$AETHERFALL_CODEX` overrides), loading
+never raises, writes are atomic and only on change, and it is meta
+state only — never in the run save, never read by rules/generation.
+Direct construction without a records path keeps it in memory.
+`docs/PLAYER_GUIDE.md` is the long-form companion (how to play,
+classes, bosses, items, tips); a test keeps it naming every enemy,
+item, class, and boss in the data files.
+
 ## Minimap (`sprites.draw_minimap`, `Game.minimap_markers`)
 
 `Game.minimap_markers` decides eligibility; `draw_minimap` only
@@ -978,14 +1668,59 @@ never marked. The panel anchors to the HUD top-right
 
 Every fifth level spawns exactly one data-defined boss near the stairs,
 deterministically for the seed/level and never sharing a tile with the
-hero, stairs, enemies, or items. Bosses alternate by their data
+hero, stairs, enemies, or items. Bosses rotate by their data
 `boss_cycle` order — the Aether Warden (telegraphed ranged attacks and
-poison) on levels 5, 15, 25, …, the Pyre Tyrant (heavier melee,
-shorter-range telegraphed shots, stun) on levels 10, 20, 30, … — and
-never appear in the normal spawn pool or as elites. While it lives, its
+poison) on levels 5, 20, 35, …, the Pyre Tyrant (heavier melee,
+shorter-range telegraphed shots, stun) on levels 10, 25, 40, …, and
+the Rime Revenant (longest-range telegraphed frost lance, frozen) on
+levels 15, 30, 45, … — and never appear in the normal spawn pool or
+as elites. The Revenant's gravefrost shell (`core/bosses.py`) shatters
+exactly once when it is first left alive at half HP or less: poison
+is shed, it is steadied against stun/freeze for two turns, held aim
+is cancelled, and attack/ranged attack rise by 2; the triggered flag
+is saved with the fighter so save/load can neither repeat nor lose
+the phase, and the inspect overlay states the rule in advance. While it lives, its
 ward seals the stairs and descending spends no turn. Defeating it grants a one-time reward and
 unblocks descending. Boss identity/state and reward-claimed state are
 saved; targeting mode is transient and is not saved.
+
+Boss mechanics (`core/boss_mechanics.py`, pure/deterministic): three
+fight phases (phase 2 at ≤2/3 HP, phase 3 at ≤1/3) — a transition
+consumes the boss's action, adds +1 attack (phase 3 also +1 ranged),
+and summons a fixed pair of ordinary adds beside the boss (they never
+act on the arrival phase; skipped on a crowded floor). Between normal
+attacks the boss winds up a telegraphed special while visible: a slam
+(hero within Chebyshev 2; hatched 3×3 around the hero's marked tile)
+or a charge (hero aligned cardinally 3–6 away with a clear lane;
+hatched lane), landing next enemy phase — stepping out avoids it,
+dash i-frames dodge it, and stunning the boss cancels the wind-up.
+Cooldowns shorten per phase (5/4/3). A soft enrage warns at 20 engaged
+turns, then adds +1 attack/ranged at 25 turns and every 10 after,
+capped at +3 — stalling is punished, never hard-timed. Phase,
+pending special, cooldown, engaged turns, and applied enrage stacks
+are additive save fields on the boss fighter.
+
+## Main quest (`core/main_quest.py`)
+
+Five deterministic story beats ride milestones every run already
+passes — reach depth 3, defeat the depth-5 boss, reach depth 8,
+defeat the depth-10 boss, defeat the depth-15 boss — then a
+finale choice (seal / claim / leave the aether), each with a
+small named reward and an ending line. No RNG stream is claimed,
+so generation/spawns are identical with the quest on or off; it
+never gates the stairs beyond the bosses' own ward and never
+forces an ending (every finale choice keeps descending). The
+HUD tracks the current objective; `J` (remappable `quest`) opens
+the quest page listing beats, the finale choice (1/2/3, Esc
+defers), and abandon (9, no penalty). `--no-quest` disables it
+for the run. Story lines respect the lore switch and language
+(en/pt-BR table in the core module); objective/reward lines are
+gameplay and always show. State (`enabled`, `stage`,
+`boss_kills`, `finale_choice`, `abandoned`) saves additively
+under `main_quest`; a pre-quest save infers its stage silently
+from depth (bosses seal every fifth floor) with no rewards or
+log lines replayed, and corrupt quest state is a `SaveError`.
+
 
 ## Save/load (`core/savegame.py`)
 
@@ -1007,6 +1742,27 @@ game. Writes are atomic (temp file, then replace). Additive optional
 fields default safely so 0.3.0/0.4.0 version-1 saves still load;
 incompatible
 changes must bump `SAVE_VERSION` and keep rejection/migration tests.
+
+## Profile bundle sync (`core/profile_bundle.py`)
+
+The cloud-save-ready sync unit: one checksummed JSON bundle
+(`~/.aetherfall/profile-bundle.json`, or
+`$AETHERFALL_PROFILE_BUNDLE` — point it at a synced folder) holding
+whichever known profile files exist (run save + slots, records,
+history, settings, keybindings, and the profile/leaderboard/
+speedrun/arena files as those systems land). Pure core, no network:
+`--export-profile [PATH]` / `--import-profile PATH` /
+`--verify-profile PATH` on the CLI (handled before any preference
+load/save or window), and the **F8** sync overlay in game (1
+exports, 2 imports after a confirming second press; free action,
+menu and in game). Import is allowlist-only, verifies every
+SHA-256 plus the manifest checksum and size caps before writing,
+replaces only bundled files (never deletes), backs each overwritten
+file up to `<name>.pre-import.bak`, writes atomically, and rolls
+back on a part-way failure. Export refuses a present-but-corrupt
+profile file by name rather than silently dropping it. Imported
+records/history reload in memory at once; settings/keybindings
+apply next launch. See [PROFILE_SYNC.md](PROFILE_SYNC.md).
 
 ## Invariants worth preserving
 
@@ -1082,6 +1838,20 @@ line) in words, not just
 - Generation is deterministic per seed, so bug reports can include a seed
   and reproduce the exact dungeon (layout, spawns, traps, and shrine).
 
+Save migration framework (unreleased): the run save is version 2.
+Version 1 saves are upgraded by the one-step chain in pure
+`core/save_migration.py` (`MIGRATIONS`: v1 -> v2 writes out every
+additive field's default) on a deep copy before the loader validates
+anything, so corrupt values still fail with the usual readable
+`SaveError` and future versions ask for a game update. Saving
+rotates the previous file through `.bak1`-`.bak3` backups (a corrupt
+previous file is quarantined to `.corrupt` instead of evicting good
+backups; rotation failure never blocks the save). A failed load
+carries recovery prompt data -- current/backup candidates validated
+with the full loader, plus explicit load-backup/start-new/cancel
+options -- and `--check-save [PATH]` prints it read-only. Backups
+are never loaded implicitly.
+
 ## Testing
 
 ```bash
@@ -1092,3 +1862,15 @@ ruff check src tests tools
 Headless smoke tests can drive `Game` directly and render with dummy SDL
 drivers (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`). Actual window
 rendering and audible sound still need a human check on a real display.
+
+## Developer tools (`core/dev_tools.py`, `tools/dev_tools.py`)
+
+Opt-in only, off by default, never saved, never read by rules:
+`--dev-tools` enables the F8 debug overlay (`Game.debug_lines`);
+`--inspect-seed` / `--test-spawns` print a seed/spawn report and
+exit before the window opens; `tools/dev_tools.py` is the same
+reporting as a standalone CLI (`seed` / `spawns` / `templates`).
+Derivation helpers are pure core code shared by all three, and
+the spawn tester builds real floors and checks spawn invariants
+(walkable tiles, no shared tiles, boss placement, stairs
+reachable). See [DEV_TOOLS.md](DEV_TOOLS.md).

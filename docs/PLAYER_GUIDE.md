@@ -1,0 +1,259 @@
+# Aetherfall player guide
+
+Aetherfall is a turn-based tactical roguelite: descend floor by floor,
+fight what lives in the dark, and see how deep you get before you fall.
+This guide covers how to play, the hero classes, bosses, items, and
+the habits that keep a run alive. Enemy stats live in the
+[bestiary](ENEMIES.md); the in-game **codex** (PrintScreen) tracks which
+enemies and items you have personally discovered.
+
+## The goal
+
+Find the stairs (`>`) on each floor and descend. Every fifth floor a
+boss guards the stairs and seals them until defeated. There is no
+final floor — the run ends when you fall, and your depth, kills, and
+seed are recorded so the run can be shared or retried.
+
+The dungeon is seeded: the same seed and difficulty always produce
+the same floors. Press **S** on the menu to enter a seed, or **D**
+for the daily seed (today's date as `YYYYMMDD`, the same dungeon for
+everyone that day).
+
+## How a turn works
+
+- You act, then every enemy acts. Moving into an enemy bump-attacks
+  it; moving into a wall costs nothing.
+- Enemies act at their own speed relative to yours — fast enemies
+  (cave bats, venom vipers) move more often than slow ones (slimes,
+  obsidian golems).
+- Ranged enemies **aim for a turn first**: you see the aim line, a
+  `!` marker, and a log warning before they fire. Break line of
+  sight, close in, shoot first, dash, or use a smoke bomb to clear
+  the aim.
+- Reading is free: inventory (**I**), help (**F1**), inspect (**L**),
+  past runs (**P**), lore (**F7**), and the codex (**PrintScreen**) never
+  spend a turn. Inspect cycles through visible enemies and tells you
+  exactly what each will do next.
+- First launch starts a short guided tutorial (move, attack, bow,
+  potion, descend). **Esc** skips it; **0** on the menu replays it.
+
+## Controls
+
+Defaults below; every action is remappable in
+`~/.aetherfall/keybindings.json`, and the help overlay (F1) always
+shows your active bindings.
+
+| Key | Action |
+| --- | --- |
+| Arrows / WASD | Move (bump to attack) |
+| Space | Wait a turn |
+| Tab | Target (cycle legal targets) |
+| F | Shoot the bow |
+| G / X / V | Throw stun bomb / frost bomb / smoke bomb |
+| Q (or H) | Drink a health potion |
+| E | Drink a regeneration potion |
+| B | Read a blink scroll |
+| O | Dash (then a direction; Esc cancels) |
+| ; | Whirlwind (hits all adjacent foes) |
+| > / . / Enter | Descend (standing on the stairs) |
+| I / F1 / L / P | Inventory / help / inspect / past runs |
+| F7 / PrintScreen | Lore page / codex (Tab flips codex pages) |
+| C / T / M | Palette / large text / mute |
+| F2 / F3 / F4 / F6 | Lighting / reduced motion / effects / brightness |
+| F10 / F11 / F12 | Animation speed / fullscreen / export log |
+| F5 / F9 | Save / load |
+| R | Restart (back to the menu) |
+| Esc | Cancel targeting/dash, close overlays |
+
+Menu keys are fixed: **4/5/6** pick a class, **1/2/3** start on
+Story/Normal/Hard, **S** seed entry, **D** daily, **0** tutorial.
+
+## Hero classes
+
+Classes change only the hero, never the dungeon: the same seed gives
+every class the same floors.
+
+| Class | HP | Atk | Def | Speed | Pack | Trait |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Wanderer | 40 | 8 | 2 | 10 | Potion, bow, 12 arrows | Balanced, no bonus |
+| Warden | 46 | 7 | 2 (+1 leather) | 9 | Potion, bow, 8 arrows | +2 HP when descending |
+| Pyromancer | 34 | 7 | 1 | 11 | Potion, bow, 18 arrows, smoke bomb | Ember arrows: +1 bow damage |
+
+Both abilities are shared by every class (only the names change):
+
+- **Dash** (O, then a direction): leap exactly two tiles, over
+  whatever is between. Telegraphed shots and armed dart traps miss
+  you during the enemy phase right after a dash; melee still lands.
+  Cooldown 5 actions.
+- **Whirlwind** (;): hit every living enemy on the eight adjacent
+  tiles for normal melee damage. Cooldown 8 actions. A failed
+  attempt (nobody adjacent, still cooling down) spends no turn.
+
+## Difficulties
+
+- **Story** — gentler enemies, more healing potions per floor,
+  deeper descend healing (8 HP). The accessible on-ramp.
+- **Normal** — the intended challenge; early floors bite. Descending
+  heals 3 HP.
+- **Hard** — tougher, more numerous enemies from floor 1, fewer
+  potions, descend healing 2 HP.
+
+Difficulty scales numbers only; the rules are identical.
+
+## Bosses
+
+Every fifth floor (5, 10, 15, …) a boss seals the stairs. The
+bosses rotate:
+
+- **Aether Warden** — telegraphed ranged
+  attacks (range 6) that inflict poison, plus a heavy melee hit.
+  Base HP 48, attack 8, defense 1.
+- **Pyre Tyrant** — slower and
+  harder-hitting, better armored, shorter range (5), and its attacks
+  stun instead of poison. Base HP 44, attack 9, defense 2.
+- **Rime Revenant** — a frost boss whose telegraphed shots freeze;
+  any damage shatters the ice, so it locks you down only if you let
+  the shot land. Base HP 46, attack 7, defense 1.
+- **Null Sovereign** — the final boss waiting at depth 20 (and
+  every 20 floors after): the toughest crown in the deep, ranged
+  and freezing. Base HP 56, attack 10, defense 2.
+
+Boss stats grow on deeper boss floors and with difficulty. Beating a
+boss unseals the stairs and drops a reward bundle. Prepare before
+you descend onto a boss floor: full-ish HP, arrows stocked, a smoke
+or stun bomb in hand, and dash ready for the aim turns. The boss
+health bar and the inspect overlay (L) show exactly where you stand.
+
+## Enemies
+
+Seventeen types, tiered by depth (full stats and field notes in the
+[bestiary](ENEMIES.md)):
+
+- **Tier 1** — Cave Bat (fast, frail), Goblin Skirmisher (baseline
+  melee), Slime (slow, tanky, poisons).
+- **Tier 2** — Skeleton Archer (longest range), Cultist (melee
+  stuns), Ember Imp (ranged poison), Venom Viper (fast melee
+  poison), Murk Splitter (divides when felled), Thornback Beetle
+  (armored; its spines answer melee hits).
+- **Tier 3** — Frost Wraith (ranged freeze), Obsidian Golem (slow,
+  heavily armored), Bulwark Knight (a shield wall that guards its
+  neighbours), Rift Caller (summons imps from the deep), plus the
+  four bosses.
+
+From level 3, any non-boss enemy can spawn **elite** (star marker,
+`Elite` name prefix): much tougher, always drops a health potion,
+and rolls one affix — Vampiric (heals for half the damage it deals),
+Thorned (melee attackers take 1 thorn damage), Swift (an extra
+movement tile, never an extra attack), Armored (+2 defense), or
+Explosive (its corpse bursts on the marked tiles 2 turns after
+death — move clear). Inspect (L) explains the affix in game.
+
+## Items
+
+Walk over an item to pick it up; better armor/weapons equip
+automatically and drop what they replaced.
+
+| Item | What it does |
+| --- | --- |
+| Health Potion | Heal 15 HP, cure poison (Q) |
+| Greater Health Potion | Heal 30 HP, cure poison |
+| Elixir of Vigor | Heal to full, cure poison |
+| Regeneration Potion | +2 HP/turn for 5 turns (E) |
+| Short Bow + Arrows | 5 damage, range 6, poison-tipped; 1 arrow per shot (Tab/F) |
+| Dagger / Sword / Axe | +1 / +2 / +3 melee attack when equipped |
+| Leather Armor / Chainmail / Plate Armor | +1 / +2 / +3 defense when equipped |
+| Stun Bomb | Range 6; victim loses its next action (G) |
+| Frost Bomb | Range 6; freezes for 2 actions, shatters on damage (X) |
+| Smoke Bomb | Clears enemy aim; ranged foes cannot aim for 3 turns (V) |
+| Blink Scroll | Teleport to a random visible safe tile (B) |
+| Brass Key | Walk into a locked door to unlock it; key is spent |
+| Antidote | Drink: cures poison ([) |
+| Poison Arrows | Coated ammunition, spent first: shots inflict venom, -1 damage |
+| Haste Draught | Foes act every other turn for 6 turns; -2 defense while hasted (U) |
+| Stone Skin Elixir | +3 defense for 8 turns; -2 melee attack (U) |
+| Ward Charm | Clear and block all statuses for 10 turns (U) |
+| Hearty Feast | Heal 18 HP and cure poison; drowsy (-1 attack/defense) for 6 turns (U) |
+| Sunblood Tonic | Heal 20 HP, cure poison, and regenerate (E) |
+| Scroll of Reveal | Map the whole floor; every foe is alerted for 8 turns (U) |
+| Vanishing Scroll | Blink plus smoke: no enemy aim for 3 turns (B) |
+| Dense Smoke Bomb | Clears enemy aim; foes cannot aim for 6 turns (V) |
+| Tempest Bomb | Range 6; stuns and freezes at once (G/X) |
+
+## Statuses
+
+- **Poison** — 1 damage per turn for 3 turns. Health potions cure it.
+- **Regeneration** — heals 2 HP per turn for 5 turns, and ticks
+  before poison, so it can save you from a poison tick.
+- **Stun** — lose your next action; held aim is dropped.
+- **Frozen** — skip two actions, but any damage shatters the ice
+  early.
+- Recovering from stun/freeze steadies you against the next one, so
+  neither can lock you out of the game. The HUD names every active
+  effect and its remaining turns.
+
+## The dungeon
+
+- **Biomes** shift every two floors: Stone Crypt (1–2), Mossy Depths
+  (3–4), Ember Halls (5–6), Frost Vault (7–8), Aether Deep (9–10),
+  then deeper still. The log names each biome as you descend.
+- **Depth events**: from level 2, some non-boss floors roll a
+  modifier — Darkness (shorter sight), Rich Veins (extra loot),
+  Haunted (elites likelier, from level 2), or Quiet (about a third
+  fewer enemies). The descend log and HUD announce it.
+- **Locked doors** (level 2+) guard a loot alcove; a brass key is
+  guaranteed somewhere reachable on the floor. The stairs never
+  need the key.
+- **Traps** hide until you step beside one: spikes (6 damage),
+  snares (stun), dart traps (click, then fire down their row next
+  turn — step up or down), alarm bells (alert nearby enemies), and
+  teleport runes.
+- **Shrines** (level 2+): a healing shrine (`&`) restores 40% of max
+  HP once, only when you step on it hurt — at full HP it stays
+  ready. A ward shrine (`§`) clears poison/stun/frozen and steadies
+  you for 3 turns, once.
+- **Rooms** may hold cover pillars, treasure vaults, and harmless
+  biome decor. Explored tiles are remembered dimmed; the minimap
+  only ever shows what you have explored.
+
+## The codex
+
+Press **PrintScreen** any time (menu or in game) for the codex: enemies on
+one page, items on the other, **Tab** (or PrintScreen again) flips pages,
+**Esc** closes. An enemy counts as discovered once you have seen it;
+an item once you have seen it on the floor or carried it. Discovered
+entries show base stats/effects and your lifetime kill count;
+undiscovered entries stay `???`. Discoveries persist across runs in
+`~/.aetherfall/codex.json`.
+
+## Saves and records
+
+- **F5** saves the run, **F9** loads it. Saving is free; loading
+  replaces the current run.
+- Best runs per difficulty (and per class), past-runs history (P),
+  and the codex persist in `~/.aetherfall/`.
+- Settings (palette, large text, mute, lighting, motion, effects,
+  brightness, animation speed, lore, language, fullscreen) persist
+  too, and every control is remappable.
+
+## Tips
+
+- **Respect the aim turn.** A telegraphed shot you walk out of is
+  damage you never take. Corners and pillars are cover; dash and
+  smoke are your emergency answers.
+- **Heal early, not late.** Potions cure poison as well as heal;
+  regeneration before a poison tick can be the difference. Shrines
+  wait for you — leave a ready shrine for the walk back.
+- **Spend arrows on what bites hardest.** Archers, imps, and
+  wraiths first; bats and goblins die fine in melee.
+- **Fight in doorways.** One enemy at a time beats three in the
+  open — and whirlwind turns a surrounding crowd into a mistake
+  they made.
+- **Inspect before you commit.** L is free and tells you intent,
+  statuses, and elite affixes. The codex (PrintScreen) is free too.
+- **Save the elixir.** Greater potions and the elixir are boss-floor
+  insurance; ordinary floors rarely need them.
+- **Watch the floor event.** Haunted floors want caution around
+  stars; darkness wants slower exploration; quiet floors are for
+  looting.
+- **Death is information.** The death summary names the seed —
+  retry it with S and play the same dungeon smarter.
