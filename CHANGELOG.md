@@ -6,6 +6,18 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-25
+
+### Fixed
+
+- Ruff cleanup across the tree: duplicate definitions and fields
+  removed (including a shadowed chest renderer and a duplicated
+  combat `behavior` field), unused imports dropped, import order
+  normalized - no behavior changes.
+- Minimap legend added to the help overlay, covering every marker
+  shape the current renderer draws, with tests pinning the legend
+  to the renderer's marker table.
+
 ## [0.36.0] - 2026-12-25
 
 The backlog release: all eight integration batches
