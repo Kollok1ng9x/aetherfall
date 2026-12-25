@@ -1,0 +1,16 @@
+{
+  "moss_sprite": {
+    "attack": 4,
+    "color": [
+      110,
+      230,
+      140
+    ],
+    "defense": 0,
+    "hp": 8,
+    "name": "Moss Sprite",
+    "speed": 13,
+    "status_on_hit": "poison",
+    "tier": 1
+  }
+}

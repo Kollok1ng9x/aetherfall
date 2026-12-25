@@ -1,0 +1,13 @@
+{
+  "health_potion": {
+    "color": [
+      220,
+      80,
+      80
+    ],
+    "cures_status": "poison",
+    "heal": 20,
+    "kind": "potion",
+    "name": "Health Potion"
+  }
+}
