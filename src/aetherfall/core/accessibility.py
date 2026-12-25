@@ -89,11 +89,14 @@ class AnimationSpeedClock:
     """
 
     def __init__(self) -> None:
+        self._reset_state()
+
+    def _reset_state(self) -> None:
         self._last_real_ms: int | None = None
         self._animation_ms = 0.0
 
     def reset(self) -> None:
-        self.__init__()
+        self._reset_state()
 
     def animation_ms(self, real_ms: int, speed: object) -> int:
         if self._last_real_ms is None or real_ms < self._last_real_ms:

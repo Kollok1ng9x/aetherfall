@@ -36,16 +36,22 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
-from aetherfall.core.savegame import SAVE_FORMAT, SAVE_VERSION, SaveError
+from aetherfall.core.savegame import (
+    SAVE_FORMAT,
+    SAVE_VERSION,
+    JsonObject,
+    SaveError,
+)
 
 MIN_SUPPORTED_SAVE_VERSION = 1
 BACKUP_COUNT = 3
 # Mirrors the loader's refusal limit: real saves are ~15 KB.
 MAX_SAVE_BYTES = 4 * 1024 * 1024
 
-MigrationFunction = Callable[[dict], dict]
-SaveValidator = Callable[[dict], object]
+MigrationFunction = Callable[[JsonObject], JsonObject]
+SaveValidator = Callable[[JsonObject], object]
 
 
 # -- versioned upgrades ----------------------------------------------------
@@ -65,7 +71,7 @@ class MigrationStep:
 class MigrationResult:
     """Migrated save data plus where it came from."""
 
-    data: dict
+    data: JsonObject
     from_version: int
     to_version: int
     steps: tuple[MigrationStep, ...] = ()
@@ -84,7 +90,7 @@ class MigrationResult:
         return f"Save migrated {chain}."
 
 
-def _set_defaults(target: object, defaults: dict) -> None:
+def _set_defaults(target: object, defaults: JsonObject) -> None:
     """Fill missing keys only; wrong types stay for the loader to reject."""
     if isinstance(target, dict):
         for key, value in defaults.items():
@@ -145,7 +151,7 @@ def _fighter_defaults(fighter: object) -> None:
                 _status_defaults(status)
 
 
-def _migrate_1_to_2(data: dict) -> dict:
+def _migrate_1_to_2(data: JsonObject) -> JsonObject:
     """Normalize a v1 save: every additive field becomes explicit.
 
     Version 1 grew by accretion -- daily runs, tutorial state, hero
@@ -317,7 +323,7 @@ def migrate_save_data(
             f"Save version {from_version} cannot be downgraded "
             f"to {target_version}."
         )
-    migrated = copy.deepcopy(data)
+    migrated = cast(JsonObject, copy.deepcopy(data))
     steps: list[MigrationStep] = []
     version = from_version
     while version < target_version:
@@ -540,14 +546,14 @@ class SaveRecoveryPrompt:
         return tuple(lines)
 
 
-def _metadata_int(data: dict, field: str) -> int | None:
+def _metadata_int(data: JsonObject, field: str) -> int | None:
     value = data.get(field)
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     return None
 
 
-def _metadata_str(data: dict, field: str) -> str | None:
+def _metadata_str(data: JsonObject, field: str) -> str | None:
     value = data.get(field)
     return value if isinstance(value, str) and value else None
 
@@ -565,7 +571,7 @@ def inspect_save_candidate(
     means the save really loads.  Without one, only the envelope is
     checked and the candidate is marked ``validated=False``.
     """
-    base = {
+    base: dict[str, Any] = {
         "path": path,
         "kind": kind,
         "backup_index": backup_index,
@@ -592,7 +598,7 @@ def inspect_save_candidate(
             validated=False,
             error=f"Could not read save file: {error.strerror or error}.",
         )
-    facts = {
+    facts: dict[str, Any] = {
         "exists": True,
         "size_bytes": stat.st_size,
         "modified_at": stat.st_mtime,
@@ -641,7 +647,7 @@ def inspect_save_candidate(
             validated=False,
             error="Save file is nested too deeply to be a save.",
         )
-    metadata = {}
+    metadata: dict[str, Any] = {}
     if isinstance(data, dict):
         metadata = {
             "version": _metadata_int(data, "version"),

@@ -101,11 +101,11 @@ class RunStats:
             before = self._enemy_hp.get(key)
             if before is not None and hp < before:
                 stats.damage_dealt += before - hp
-        for key, count in self._inventory.items():
-            used = count - inventory.get(key, 0)
+        for item_key, count in self._inventory.items():
+            used = count - inventory.get(item_key, 0)
             if used > 0:
                 stats.items_used += used
-                self.items[key] = self.items.get(key, 0) + used
+                self.items[item_key] = self.items.get(item_key, 0) + used
         if kills > self._kills_seen:
             stats.kills += kills - self._kills_seen
         if turns > self._turns_seen:

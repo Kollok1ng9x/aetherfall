@@ -155,6 +155,9 @@ class HitStopClock:
     """
 
     def __init__(self) -> None:
+        self._reset_state()
+
+    def _reset_state(self) -> None:
         self._offset_ms = 0  # total real time spent frozen
         self._stop_start_real: int | None = None
         self._stop_until_real: int | None = None
@@ -163,7 +166,7 @@ class HitStopClock:
 
     def reset(self) -> None:
         """Forget all stopped time (new session / clock restart)."""
-        self.__init__()
+        self._reset_state()
 
     @property
     def frozen(self) -> bool:

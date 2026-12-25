@@ -55,6 +55,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeGuard
 
 from aetherfall.core.daily_challenges import (
     DAILY_MODIFIER_KEYS,
@@ -175,7 +176,7 @@ def default_records_path() -> Path:
     return Path.home() / ".aetherfall" / "records.json"
 
 
-def _is_int(value: object) -> bool:
+def _is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -192,9 +193,9 @@ def _record_from_data(data: object) -> BestRecord | None:
         return None
     if not isinstance(victory, bool):
         return None
-    if not (_is_int(depth) and depth >= 1):  # type: ignore[operator]
+    if not (_is_int(depth) and depth >= 1):
         return None
-    if not (_is_int(kills) and kills >= 0):  # type: ignore[operator]
+    if not (_is_int(kills) and kills >= 0):
         return None
     if not (_is_int(turns) and turns >= 0):  # type: ignore[operator]
         return None
@@ -1002,9 +1003,9 @@ def _past_run_from_data(data: object) -> PastRun | None:
 
     if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
         return None
-    if not (_is_int(depth) and depth >= 1):  # type: ignore[operator]
+    if not (_is_int(depth) and depth >= 1):
         return None
-    if not (_is_int(kills) and kills >= 0):  # type: ignore[operator]
+    if not (_is_int(kills) and kills >= 0):
         return None
     if not (_is_int(turns) and turns >= 0):  # type: ignore[operator]
         return None
@@ -1021,8 +1022,8 @@ def _past_run_from_data(data: object) -> PastRun | None:
         return None
     return PastRun(
         difficulty=difficulty,  # type: ignore[arg-type]
-        depth=depth,  # type: ignore[arg-type]
-        kills=kills,  # type: ignore[arg-type]
+        depth=depth,
+        kills=kills,
         turns=turns,  # type: ignore[arg-type]
         seed=seed,
         date=date,

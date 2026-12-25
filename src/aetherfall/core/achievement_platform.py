@@ -51,6 +51,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypeGuard
 
 EXPORT_FORMAT = "aetherfall-achievements-export"
 EXPORT_VERSION = 1
@@ -228,7 +229,7 @@ def _timestamp_unix(normalized: str) -> int:
     return int(moment.replace(tzinfo=UTC).timestamp())
 
 
-def _is_counter(value: object) -> bool:
+def _is_counter(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 

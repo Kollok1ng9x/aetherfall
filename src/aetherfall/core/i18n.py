@@ -15,6 +15,8 @@ yet and stay in English in every language.
 
 from __future__ import annotations
 
+from typing import cast
+
 LANGUAGES = ("en", "pt")
 DEFAULT_LANGUAGE = "en"
 
@@ -954,9 +956,13 @@ def translate(language: object, _key: object = None, **values: object) -> str:
     ):
         language, _key = _key, language  # unknown key, wave-2 order
     lang = normalize_language(language)
-    template = STRINGS[lang].get(_key)
+    # The swap logic above resolves the dual call orders; by here
+    # ``_key`` is the string key (non-string keys simply miss and
+    # fall back to themselves, as before).
+    key = cast(str, _key)
+    template = STRINGS[lang].get(key)
     if template is None:
-        template = STRINGS[DEFAULT_LANGUAGE].get(_key, _key)
+        template = STRINGS[DEFAULT_LANGUAGE].get(key, key)
     if not values:
         return template
     try:

@@ -217,6 +217,7 @@ def resolve_aura(
     fill_cap = BOSS_FILL_ALPHA if boss else ELITE_FILL_ALPHA
     ring_alpha = max(1, round(ring_cap * alpha_factor))
     fill_alpha = round(fill_cap * alpha_factor)
+    rings: tuple[tuple[tuple[float, float], ...], ...]
     if boss:
         outer = _ring_points(8, radius)
         rings = (outer, _ring_points(8, radius * BOSS_INNER_FRACTION))

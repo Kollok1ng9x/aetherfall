@@ -19,6 +19,18 @@ which is what store capsule rules allow.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypedDict
+
+
+class CapsuleLayout(TypedDict):
+    """Placement fractions returned by :func:`capsule_layout`."""
+
+    title_center: tuple[float, float]
+    title_max_width: float
+    hero_center: tuple[float, float]
+    boss_center: tuple[float, float]
+    sprite_height: float
+    subtitle: bool
 
 TITLE = "AETHERFALL"
 SUBTITLE = "A TURN-BASED TACTICAL ROGUELITE"
@@ -76,7 +88,7 @@ def hero_height_for_icon(size: int) -> int:
     return max(8, round(size * fraction))
 
 
-def capsule_layout(width: int, height: int) -> dict[str, object]:
+def capsule_layout(width: int, height: int) -> CapsuleLayout:
     """Placement fractions for a capsule/cover of ``width``x``height``.
 
     Returns centers as ``(x_fraction, y_fraction)`` plus sprite

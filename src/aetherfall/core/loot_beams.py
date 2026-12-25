@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import cast
 
 from aetherfall.core.effects import normalize_effects_intensity
 
@@ -291,7 +292,9 @@ def beam_for_item(
     normalized = normalize_effects_intensity(intensity)
     if normalized <= 0:
         return None
-    position = tuple(getattr(item, "position", (0, 0)))  # type: ignore[arg-type]
+    position = cast(
+        tuple[int, int], tuple(getattr(item, "position", (0, 0)))
+    )
     key = str(getattr(item, "key", "") or "")
     tier = rarity_tier(item)
     pulse = pulse_value(

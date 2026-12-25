@@ -53,6 +53,8 @@ on load, which keeps the save honest if view rules ever change.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
 from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
 from aetherfall.core.combat import Fighter
@@ -74,6 +76,12 @@ from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
 from aetherfall.core.traps import Trap
+
+# A parsed JSON object: what every *_to_dict returns and every
+# *_from_dict consumes.  Values are Any on purpose -- the _as_*
+# validators below narrow them at runtime, raising SaveError with
+# a readable message for anything unexpected.
+JsonObject = dict[str, Any]
 
 SAVE_FORMAT = "aetherfall-save"
 SAVE_VERSION = 2
@@ -107,7 +115,7 @@ class SaveError(ValueError):
 # -- serialization ---------------------------------------------------------
 
 
-def status_to_dict(status: StatusEffect) -> dict:
+def status_to_dict(status: StatusEffect) -> JsonObject:
     return {
         "key": status.key,
         "name": status.name,
@@ -119,7 +127,7 @@ def status_to_dict(status: StatusEffect) -> dict:
     }
 
 
-def fighter_to_dict(fighter: Fighter) -> dict:
+def fighter_to_dict(fighter: Fighter) -> JsonObject:
     return {
         "name": fighter.name,
         "key": fighter.key,
@@ -209,7 +217,7 @@ def fighter_to_dict(fighter: Fighter) -> dict:
     }
 
 
-def item_to_dict(item: Item) -> dict:
+def item_to_dict(item: Item) -> JsonObject:
     return {
         "key": item.key,
         "name": item.name,
@@ -242,7 +250,7 @@ def item_to_dict(item: Item) -> dict:
     }
 
 
-def trap_to_dict(trap: Trap) -> dict:
+def trap_to_dict(trap: Trap) -> JsonObject:
     return {
         "key": trap.key,
         "name": trap.name,
@@ -263,7 +271,7 @@ def trap_to_dict(trap: Trap) -> dict:
     }
 
 
-def door_to_dict(door: LockedDoor) -> dict:
+def door_to_dict(door: LockedDoor) -> JsonObject:
     return {
         "position": list(door.position),
         "alcove": list(door.alcove),
@@ -271,7 +279,7 @@ def door_to_dict(door: LockedDoor) -> dict:
     }
 
 
-def secret_to_dict(secret: SecretRoom) -> dict:
+def secret_to_dict(secret: SecretRoom) -> JsonObject:
     return {
         "door": list(secret.door),
         "entry": list(secret.entry),
@@ -285,7 +293,7 @@ def secret_to_dict(secret: SecretRoom) -> dict:
     }
 
 
-def shrine_to_dict(shrine: Shrine) -> dict:
+def shrine_to_dict(shrine: Shrine) -> JsonObject:
     return {
         "key": shrine.key,
         "name": shrine.name,
@@ -301,7 +309,7 @@ def shrine_to_dict(shrine: Shrine) -> dict:
     }
 
 
-def forge_to_dict(forge: Forge | None) -> dict | None:
+def forge_to_dict(forge: Forge | None) -> JsonObject | None:
     if forge is None:
         return None
     return {
@@ -311,7 +319,7 @@ def forge_to_dict(forge: Forge | None) -> dict | None:
     }
 
 
-def merchant_to_dict(merchant: Merchant) -> dict:
+def merchant_to_dict(merchant: Merchant) -> JsonObject:
     return {
         "name": merchant.name,
         "position": list(merchant.position),
@@ -325,7 +333,7 @@ def merchant_to_dict(merchant: Merchant) -> dict:
     }
 
 
-def campfire_to_dict(campfire: Campfire) -> dict:
+def campfire_to_dict(campfire: Campfire) -> JsonObject:
     return {
         "position": list(campfire.position),
         "spent": campfire.spent,
@@ -334,7 +342,7 @@ def campfire_to_dict(campfire: Campfire) -> dict:
     }
 
 
-def god_shrine_to_dict(shrine: GodShrine | None) -> dict | None:
+def god_shrine_to_dict(shrine: GodShrine | None) -> JsonObject | None:
     if shrine is None:
         return None
     return {
@@ -345,13 +353,13 @@ def god_shrine_to_dict(shrine: GodShrine | None) -> dict | None:
     }
 
 
-def npc_to_dict(npc: Npc) -> dict:
+def npc_to_dict(npc: Npc) -> JsonObject:
     # Additive: older saves omit "npcs"/"npc_quest"/"npc_offer"
     # and load with no wanderer and no errand.
     return {"key": npc.key, "position": list(npc.position)}
 
 
-def quest_to_dict(quest: NpcQuest | None) -> dict | None:
+def quest_to_dict(quest: NpcQuest | None) -> JsonObject | None:
     if quest is None:
         return None
     return {
@@ -393,18 +401,21 @@ def _as_int(value: object, field: str, *, minimum: int | None = None) -> int:
         f"Save field '{field}' must be an integer.",
     )
     if minimum is not None:
-        _require(value >= minimum, f"Save field '{field}' must be >= {minimum}.")
-    return value  # type: ignore[return-value]
+        _require(
+            cast(int, value) >= minimum,
+            f"Save field '{field}' must be >= {minimum}.",
+        )
+    return cast(int, value)
 
 
 def _as_str(value: object, field: str) -> str:
     _require(isinstance(value, str) and bool(value), f"Save field '{field}' must be text.")
-    return value  # type: ignore[return-value]
+    return cast(str, value)
 
 
 def _as_bool(value: object, field: str) -> bool:
     _require(isinstance(value, bool), f"Save field '{field}' must be true or false.")
-    return value  # type: ignore[return-value]
+    return cast(bool, value)
 
 
 def _as_position(value: object, field: str) -> tuple[int, int]:
@@ -412,9 +423,10 @@ def _as_position(value: object, field: str) -> tuple[int, int]:
         isinstance(value, list) and len(value) == 2,
         f"Save field '{field}' must be an [x, y] pair.",
     )
+    pair = cast("list[Any]", value)
     return (
-        _as_int(value[0], field, minimum=0),  # type: ignore[index]
-        _as_int(value[1], field, minimum=0),  # type: ignore[index]
+        _as_int(pair[0], field, minimum=0),
+        _as_int(pair[1], field, minimum=0),
     )
 
 
@@ -423,12 +435,15 @@ def _as_color(value: object, field: str) -> tuple[int, int, int]:
         isinstance(value, list) and len(value) == 3,
         f"Save field '{field}' must be an [r, g, b] triple.",
     )
-    channels = tuple(_as_int(channel, field, minimum=0) for channel in value)  # type: ignore[union-attr]
+    channels = tuple(
+        _as_int(channel, field, minimum=0)
+        for channel in cast("list[Any]", value)
+    )
     _require(all(channel <= 255 for channel in channels), f"Save field '{field}' is out of range.")
-    return channels  # type: ignore[return-value]
+    return cast("tuple[int, int, int]", channels)
 
 
-def _status_from_dict(data: object, field: str) -> StatusEffect:
+def _status_from_dict(data: JsonObject, field: str) -> StatusEffect:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     return StatusEffect(
         key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
@@ -449,7 +464,7 @@ def _status_from_dict(data: object, field: str) -> StatusEffect:
     )
 
 
-def fighter_from_dict(data: object, field: str) -> Fighter:
+def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     max_hp = _as_int(data.get("max_hp"), f"{field}.max_hp", minimum=1)  # type: ignore[union-attr]
     hp = _as_int(data.get("hp"), f"{field}.hp", minimum=0)  # type: ignore[union-attr]
@@ -830,7 +845,7 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
     )
 
 
-def item_from_dict(data: object, field: str) -> Item:
+def item_from_dict(data: JsonObject, field: str) -> Item:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     kind = _as_str(data.get("kind"), f"{field}.kind")  # type: ignore[union-attr]
     _require(kind in _ITEM_KINDS, f"Save field '{field}.kind' is not a known item kind.")
@@ -896,7 +911,7 @@ def item_from_dict(data: object, field: str) -> Item:
     )
 
 
-def trap_from_dict(data: object, field: str) -> Trap:
+def trap_from_dict(data: JsonObject, field: str) -> Trap:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     status_key = data.get("status_key")  # type: ignore[union-attr]
     _require(
@@ -936,7 +951,7 @@ def trap_from_dict(data: object, field: str) -> Trap:
     )
 
 
-def door_from_dict(data: object, field: str) -> LockedDoor:
+def door_from_dict(data: JsonObject, field: str) -> LockedDoor:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     return LockedDoor(
         position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
@@ -945,7 +960,7 @@ def door_from_dict(data: object, field: str) -> LockedDoor:
     )
 
 
-def secret_from_dict(data: object, field: str) -> SecretRoom:
+def secret_from_dict(data: JsonObject, field: str) -> SecretRoom:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     tiles_data = data.get("tiles")  # type: ignore[union-attr]
     _require(
@@ -1002,7 +1017,7 @@ def secret_from_dict(data: object, field: str) -> SecretRoom:
     return secret
 
 
-def shrine_from_dict(data: object, field: str) -> Shrine:
+def shrine_from_dict(data: JsonObject, field: str) -> Shrine:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     heal_fraction = data.get("heal_fraction", 0.4)  # type: ignore[union-attr]
     _require(
@@ -1048,10 +1063,10 @@ def _as_forge_tier(value: object, field: str) -> int:
         and 0 <= value <= FORGE_MAX_TIER,
         f"Save field '{field}' must be an integer in [0, {FORGE_MAX_TIER}].",
     )
-    return value  # type: ignore[return-value]
+    return cast(int, value)
 
 
-def forge_from_dict(data: object, field: str = "forge") -> Forge | None:
+def forge_from_dict(data: JsonObject | None, field: str = "forge") -> Forge | None:
     """This floor's forge, or None (additive: older saves omit it)."""
     if data is None:
         return None
@@ -1073,7 +1088,7 @@ def forge_from_dict(data: object, field: str = "forge") -> Forge | None:
     )
 
 
-def campfire_from_dict(data: object, field: str) -> Campfire:
+def campfire_from_dict(data: JsonObject, field: str) -> Campfire:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     spent = _as_bool(data.get("spent", False), f"{field}.spent")  # type: ignore[union-attr]
     choice = data.get("choice", "")  # type: ignore[union-attr]
@@ -1090,7 +1105,7 @@ def campfire_from_dict(data: object, field: str) -> Campfire:
         spent=spent,
         choice=choice,  # type: ignore[arg-type]
     )
-def merchant_from_dict(data: object, field: str) -> Merchant:
+def merchant_from_dict(data: JsonObject, field: str) -> Merchant:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     glyph = data.get("glyph", "$")  # type: ignore[union-attr]
     _require(
@@ -1130,7 +1145,7 @@ def merchant_from_dict(data: object, field: str) -> Merchant:
 
 
 
-def god_shrine_from_dict(data: object, field: str) -> GodShrine | None:
+def god_shrine_from_dict(data: JsonObject | None, field: str) -> GodShrine | None:
     """A saved god shrine, or None; corrupt offers are rejected."""
     if data is None:
         return None
@@ -1149,7 +1164,7 @@ def god_shrine_from_dict(data: object, field: str) -> GodShrine | None:
 
 
 
-def npc_from_dict(data: object, field: str) -> Npc:
+def npc_from_dict(data: JsonObject, field: str) -> Npc:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     key = data.get("key")  # type: ignore[union-attr]
     _require(
@@ -1162,7 +1177,7 @@ def npc_from_dict(data: object, field: str) -> Npc:
     )
 
 
-def quest_from_dict(data: object, field: str) -> NpcQuest | None:
+def quest_from_dict(data: JsonObject | None, field: str) -> NpcQuest | None:
     """An active/offered errand, or None; corrupt data raises."""
     if data is None:
         return None
@@ -1205,7 +1220,7 @@ def quest_from_dict(data: object, field: str) -> NpcQuest | None:
 
 
 
-def grid_from_rows(rows: object) -> Grid:
+def grid_from_rows(rows: list[Any]) -> Grid:
     _require(
         isinstance(rows, list) and bool(rows),
         "Save field 'grid' must be a non-empty list of rows.",
@@ -1234,13 +1249,13 @@ def grid_from_rows(rows: object) -> Grid:
     return [[FLOOR if tile == "." else WALL for tile in row] for row in rows]  # type: ignore[union-attr]
 
 
-def rooms_from_data(data: object, grid: Grid) -> list[Room]:
+def rooms_from_data(data: list[Any], grid: Grid) -> list[Room]:
     _require(
         isinstance(data, list) and bool(data),
         "Save field 'rooms' must be a non-empty list.",
     )
     _require(len(data) <= MAX_ROOMS, "Save field 'rooms' has too many entries.")  # type: ignore[arg-type]
-    rooms = []
+    rooms: list[Room] = []
     height = len(grid)
     width = len(grid[0])
     for index, entry in enumerate(data):  # type: ignore[union-attr]

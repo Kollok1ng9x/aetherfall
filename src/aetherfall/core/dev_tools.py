@@ -103,7 +103,7 @@ def parse_depths(spec: str) -> list[int]:
                 raise ValueError(
                     f"Invalid depth range {part!r}: end before start."
                 )
-            candidates = range(start, end + 1)
+            candidates: Iterable[int] = range(start, end + 1)
         else:
             try:
                 candidates = [int(part)]

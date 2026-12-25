@@ -543,8 +543,6 @@ def floor_variety(
     drains: list[FloorDetail] = []
     bones: list[FloorDetail] = []
     buckets = {
-        KIND_RUNNER: runners,
-        KIND_MOSAIC: mosaics,
         KIND_DRAIN: drains,
         KIND_BONES: bones,
     }
