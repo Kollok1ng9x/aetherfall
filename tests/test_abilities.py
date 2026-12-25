@@ -273,6 +273,7 @@ def test_dash_reduced_motion_is_instant():
 
 def test_whirlwind_hits_all_adjacent_including_diagonals():
     game = open_game()
+    game.companion_enabled = False  # exact damage math: no sprite zaps
     foes = [enemy((5, 4), name="North"), enemy((6, 6), name="Diag"),
             enemy((4, 5), name="West"), enemy((8, 5), name="Far")]
     game.enemies = foes
@@ -323,14 +324,15 @@ def test_ability_keys_default_and_remappable():
     assert DEFAULT_KEYBINDINGS["dash"] == (pygame.K_o,)
     assert DEFAULT_KEYBINDINGS["whirlwind"] == (pygame.K_SEMICOLON,)
     bindings, errors = apply_keybinding_overrides(
-        {"dash": "j", "whirlwind": "u"}
+        {"dash": "y", "whirlwind": "z"}
+
     )
     assert errors == []
     game = open_game(keybindings=bindings)
     game.enemies = [enemy((6, 5))]
-    handle_key(pygame.K_u, game)
+    handle_key(pygame.K_z, game)
     assert game.ability_cooldown("whirlwind") == 8
-    handle_key(pygame.K_j, game)
+    handle_key(pygame.K_y, game)
     assert game.dash_mode
     # Duplicates against the defaults are rejected as usual.
     _bindings, errors = apply_keybinding_overrides({"shoot": "o"})

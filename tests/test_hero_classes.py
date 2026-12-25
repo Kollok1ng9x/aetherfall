@@ -93,7 +93,7 @@ def test_menu_keys_pick_class_then_difficulty_starts_it():
     game = Game(seed=1234, choosing_difficulty=True)
     lines = game.difficulty_menu_lines()
     assert any("Wanderer [selected]" in line for line in lines)
-    assert any("4/5/6 class" in line for line in lines)
+    assert any("4/5/6/7 class" in line for line in lines)
     handle_key(pygame.K_5, game)
     assert game.hero_class == "warden"
     assert game.choosing_difficulty  # menu stays open

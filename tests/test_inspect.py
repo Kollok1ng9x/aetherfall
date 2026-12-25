@@ -289,15 +289,15 @@ def test_inspect_on_menu_and_seed_entry_cannot_soft_lock():
 
 def test_inspect_action_is_remappable_and_menu_key_fixed():
     assert DEFAULT_KEYBINDINGS["inspect"] == (pygame.K_l,)
-    bindings, errors = apply_keybinding_overrides({"inspect": "u"})
+    bindings, errors = apply_keybinding_overrides({"inspect": "z"})
     assert errors == []
     game = game_with_visible("goblin_skirmisher", keybindings=bindings)
     handle_key(pygame.K_l, game)  # old key no longer opens in game
     assert game.overlay is None
-    handle_key(pygame.K_u, game)
+    handle_key(pygame.K_z, game)
     assert game.overlay == "inspect"
-    assert "U cycles visible enemies" in "\n".join(game.inspect_lines())
-    handle_key(pygame.K_u, game)  # remapped key cycles too
+    assert "Z cycles visible enemies" in "\n".join(game.inspect_lines())
+    handle_key(pygame.K_z, game)  # remapped key cycles too
     assert game.overlay == "inspect"
     # Fixed L still opens on the menu; inspect remapped onto 1
     # cannot steal Story there.

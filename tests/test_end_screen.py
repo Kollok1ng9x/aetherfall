@@ -289,8 +289,11 @@ def _game_frame(game, *, renderer="sprites", now_ms=5_000):
 
 def test_death_entrance_via_draw_and_state_invariance():
     game = Game(seed=1234)
-    lines_before = game.death_banner_lines()
     game.player.hp = 0
+    # Settle the run-stats sync once: the banner footer carries the
+    # stats mini summary, and the direct HP cut is recorded as
+    # damage taken on first read. Draws afterwards must not move it.
+    lines_before = game.death_banner_lines()
     before = (game.turn_count, game.seed, game.level,
               game.player.position, game.enemies_defeated)
     first = _game_frame(game, now_ms=10_000)

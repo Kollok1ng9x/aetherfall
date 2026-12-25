@@ -4,6 +4,7 @@ import copy
 
 import aetherfall.main as main_module
 from aetherfall.core.ranged import distance
+from aetherfall.core.savegame import SaveError
 from aetherfall.core.status import apply_status, get_status
 from aetherfall.main import Game, load_enemy_templates, status_template
 
@@ -20,17 +21,22 @@ def test_boss_spawns_only_every_fifth_level():
         game = game_on_level(level)
         assert game.boss_enemy() is None
         assert all(not enemy.is_boss for enemy in game.enemies)
-    for level in (5, 10, 15, 20, 25):
+    rotation = {
+        5: ("aether_warden", "Aether Warden"),
+        10: ("pyre_tyrant", "Pyre Tyrant"),
+        15: ("frost_revenant", "Rime Revenant"),
+        20: ("null_sovereign", "Null Sovereign"),
+        25: ("pyre_tyrant", "Pyre Tyrant"),
+        30: ("frost_revenant", "Rime Revenant"),
+    }
+    for level, (key, name) in rotation.items():
         game = game_on_level(level)
         bosses = [enemy for enemy in game.enemies if enemy.is_boss]
         assert len(bosses) == 1
-        # Bosses alternate by boss_cycle: Warden, Tyrant, Warden, ...
-        if (level // 5) % 2 == 1:
-            assert bosses[0].key == "aether_warden"
-            assert bosses[0].name == "Aether Warden"
-        else:
-            assert bosses[0].key == "pyre_tyrant"
-            assert bosses[0].name == "Pyre Tyrant"
+        # Bosses rotate by boss_cycle: Warden, Tyrant, Revenant, ...
+        assert bosses[0].key == key
+        assert bosses[0].name == name
+
         assert not bosses[0].is_elite
 
 
@@ -75,15 +81,32 @@ def test_boss_generation_is_deterministic_and_scales_gently():
     assert tyrant.inflicts_status is not None
     assert tyrant.inflicts_status.key == "stun"
 
-    # Level 15 cycles back to the Warden with the usual growth.
+    # Level 15 is the Rime Revenant: longest range of any boss and
+    # a freezing lance, paid for with lighter melee/ranged hits than
+    # the Warden at the same growth (46 + 2 * 10 HP, 7 + 3 attack,
+    # 5 + 3 ranged on Normal).
     fifteenth = game_on_level(15, seed=123)
-    assert fifteenth.boss_enemy().key == "aether_warden"
-    assert fifteenth.boss_enemy().max_hp == 68  # 48 + 2 * 10
-    assert fifteenth.boss_enemy().attack == first.boss_enemy().attack + 2
-    assert (
-        fifteenth.boss_enemy().effective_ranged_attack
-        == first.boss_enemy().effective_ranged_attack + 2
+    revenant = fifteenth.boss_enemy()
+    assert revenant.key == "frost_revenant"
+    assert revenant.max_hp == 66
+    assert revenant.attack == first.boss_enemy().attack + 1
+    assert revenant.ranged_range > first.boss_enemy().ranged_range
+    assert revenant.ranged_range > tyrant.ranged_range
+    assert revenant.effective_ranged_attack == (
+        first.boss_enemy().effective_ranged_attack
     )
+    assert revenant.inflicts_status is not None
+    assert revenant.inflicts_status.key == "frozen"
+    assert not revenant.boss_phase_triggered
+
+    # Level 20 cycles back to the Warden with the usual growth
+    # (final boss opted out: it holds depth 20 by default).
+    twentieth = Game(seed=123, final_boss=False)
+    twentieth.level = 20
+    twentieth._generate_level()
+    assert twentieth.boss_enemy().key == "aether_warden"
+    assert twentieth.boss_enemy().max_hp == 78  # 48 + 3 * 10
+    assert twentieth.boss_enemy().attack == first.boss_enemy().attack + 3
 
 
 def test_boss_seals_stairs_without_spending_a_turn_then_unblocks():
@@ -215,7 +238,11 @@ def test_bosses_never_spawn_in_the_normal_pool():
     for level in (1, 2, 3, 4, 6, 7, 8, 9, 11, 14, 16, 19):
         game = game_on_level(level, seed=7)
         assert all(
-            enemy.key not in ("aether_warden", "pyre_tyrant")
+            enemy.key not in (
+                "aether_warden", "pyre_tyrant", "frost_revenant",
+                "null_sovereign",
+            )
+
             for enemy in game.enemies
         ), level
 
@@ -233,3 +260,108 @@ def test_fallback_templates_match_data_bosses(monkeypatch):
         if template.get("boss")
     }
     assert fallback_bosses == data_bosses
+
+
+def test_revenant_gravefrost_shatters_once_at_half_hp():
+    game = game_on_level(15)
+    boss = game.living_boss()
+    assert boss is not None and boss.key == "frost_revenant"
+    game.enemies = [boss]
+    boss.position = (game.player.position[0] + 1, game.player.position[1])
+    apply_status(boss, status_template("poison"))
+    boss.aiming = True
+    attack_before = boss.attack
+    ranged_before = boss.effective_ranged_attack
+    # Just above half: no phase yet.
+    boss.hp = boss.max_hp // 2 + 1
+    game._check_boss_defeat()
+    assert not boss.boss_phase_triggered
+    assert boss.attack == attack_before
+    # A melee blow crossing the threshold shatters the shell:
+    # poison shed, steadied, aim broken, +2 attack/ranged, logged.
+    boss.hp = boss.max_hp // 2 + 1
+    game.player.attack = 5  # 4 damage through defense: crosses, not kills
+    game.player.weapon_bonus = 0
+    game.player_move(1, 0)
+    assert boss.is_alive
+    assert boss.boss_phase_triggered
+    # +2 gravefrost, +1 more from the boss-mechanics phase-2
+    # transition the same blow triggered (core/boss_mechanics.py).
+    assert boss.attack == attack_before + 3
+    assert boss.effective_ranged_attack == ranged_before + 2
+    assert get_status(boss, "poison") is None
+    # Set to 2 at shatter; the enemy phase that followed the blow
+    # already ticked it to 1, covering the hero's next action.
+    assert boss.stun_immunity >= 1
+    assert not boss.aiming
+    assert any("gravefrost shell shatters" in m for m in game.log)
+    # Exactly once: further checks never re-apply the bonus.
+    game._check_boss_defeat()
+    assert boss.attack == attack_before + 3
+    assert sum("gravefrost shell shatters" in m for m in game.log) == 1
+
+
+def test_revenant_killed_outright_never_triggers_gravefrost():
+    game = game_on_level(15)
+    boss = game.living_boss()
+    game.enemies = [boss]
+    boss.position = (game.player.position[0] + 1, game.player.position[1])
+    boss.hp = 1
+    attack_before = boss.attack
+    game.player_move(1, 0)
+    assert not boss.is_alive
+    assert not boss.boss_phase_triggered
+    assert boss.attack == attack_before
+    assert not any("gravefrost" in m for m in game.log)
+
+
+def test_revenant_phase_survives_save_load_and_old_saves_default():
+    game = game_on_level(15)
+    boss = game.living_boss()
+    boss.hp = boss.max_hp // 2
+    game._check_boss_defeat()
+    assert boss.boss_phase_triggered
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    loaded_boss = loaded.living_boss()
+    assert loaded_boss is not None
+    assert loaded_boss.key == "frost_revenant"
+    assert loaded_boss.boss_phase_triggered
+    assert loaded_boss.attack == boss.attack
+    assert loaded_boss.inflicts_status is not None
+    assert loaded_boss.inflicts_status.key == "frozen"
+    # No re-trigger after load.
+    loaded._check_boss_defeat()
+    assert loaded_boss.attack == boss.attack
+    # Older saves omit the field and load untriggered.
+    data = copy.deepcopy(game.to_save_data())
+    for enemy in data["enemies"]:
+        enemy.pop("boss_phase_triggered", None)
+    legacy = Game.from_save_data(data)
+    assert legacy.living_boss().boss_phase_triggered is False
+    # A phase flag on a non-boss is corrupt.
+    data = copy.deepcopy(game.to_save_data())
+    for enemy in data["enemies"]:
+        if not enemy["is_boss"]:
+            enemy["boss_phase_triggered"] = True
+            break
+    try:
+        Game.from_save_data(data)
+    except SaveError as error:
+        assert "boss phase" in str(error)
+    else:  # pragma: no cover - the load above must fail
+        raise AssertionError("non-boss phase flag was accepted")
+
+
+def test_revenant_inspect_states_gravefrost_before_and_after():
+    game = game_on_level(15)
+    boss = game.living_boss()
+    game.enemies = [boss]
+    boss.position = (game.player.position[0] + 1, game.player.position[1])
+    game._update_fov()
+    game.inspected = boss
+    lines = game.inspect_lines()
+    assert any("Gravefrost: at half HP" in line for line in lines)
+    boss.hp = boss.max_hp // 2
+    game._check_boss_defeat()
+    lines = game.inspect_lines()
+    assert any("shell shattered" in line for line in lines)

@@ -183,3 +183,58 @@ def test_cautious_outlives_aggressive_and_story_is_gentlest():
     assert mean_depth("story", "cautious") > mean_depth(
         "hard", "cautious"
     )
+
+
+def _open_game():
+    from aetherfall.core.map_gen import FLOOR, Room
+
+    game = balance_sim.game_main.Game(seed=42)
+    game.grid = [[FLOOR] * 20 for _ in range(12)]
+    game.rooms = [Room(x=1, y=1, width=18, height=10)]
+    game.player.position = (5, 5)
+    game.enemies = []
+    game.items = []
+    game.traps = []
+    game.doors = []
+    game.shrines = []
+    game.stairs = (18, 10)
+    game.explored = set()
+    game._update_fov()
+    return game
+
+
+def _foe(position, **kwargs):
+    from aetherfall.core.combat import Fighter
+
+    return Fighter(
+        name="Goblin", hp=30, max_hp=30, attack=4, defense=0,
+        speed=10, position=position, key="goblin", **kwargs,
+    )
+
+
+def test_bot_whirlwinds_when_surrounded():
+    game = _open_game()
+    game.enemies = [_foe((6, 5)), _foe((5, 6))]
+    game._update_fov()
+    bot = balance_sim._Bot(game, balance_sim.POLICIES["cautious"])
+    bot.act()
+    # Both foes took melee damage in one turn: whirlwind, not a
+    # single bump-attack.
+    assert all(e.hp < 30 for e in game.enemies)
+    assert game.ability_cooldown("whirlwind") > 0
+
+
+def test_bot_dashes_away_from_telegraph():
+    game = _open_game()
+    archer = _foe((9, 5))
+    archer.aiming = True
+    game.enemies = [archer]
+    game._update_fov()
+    bot = balance_sim._Bot(game, balance_sim.POLICIES["cautious"])
+    bot.act()
+    # Dashed two tiles to explored floor farther from the archer.
+    assert game.player.position != (5, 5)
+    assert abs(game.player.position[0] - 5) + abs(
+        game.player.position[1] - 5
+    ) == 2
+    assert game.ability_cooldown("dash") > 0

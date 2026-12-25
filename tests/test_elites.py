@@ -278,7 +278,10 @@ def test_elite_melee_kill_drops_potion_once():
     game._record_kills()  # exactly once, however often recorded
     assert len([i for i in game.items if i.key == "health_potion"]) == 1
     game.player_move(1, 0)  # step onto the drop and pick it up
+    # +1 elite drop potion; the clear-floor quest (sole enemy) pays
+    # its 25 gold reward in the merged gold economy.
     assert game.potion_count() == potions_before + 1
+    assert game.gold >= 25
 
 
 def test_elite_poison_kill_also_drops():

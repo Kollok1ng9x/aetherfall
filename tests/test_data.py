@@ -58,12 +58,16 @@ def test_items_have_required_fields():
         assert item["name"], key
         assert item["kind"] in (
             "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon",
-            "scroll", "key", "smoke",
+            "scroll", "key", "smoke", "consumable",
         ), key
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
         if item["kind"] == "potion":
-            assert item["heal"] > 0 or "grants_status" in item, key
+            assert (
+                item["heal"] > 0
+                or "grants_status" in item
+                or "cures_status" in item
+            ), key
         if item["kind"] == "weapon":
             assert item["damage"] > 0, key
             assert item["range"] >= 2, key
@@ -113,12 +117,18 @@ def test_cultist_stuns_and_stun_bomb_inflicts_stun():
     assert items["stun_bomb"]["status_on_hit"] == "stun"
 
 
-def test_two_alternating_bosses_are_defined_with_existing_systems():
+def test_three_rotating_bosses_are_defined_with_existing_systems():
     enemies = load("enemies.json")
     bosses = {key: enemy for key, enemy in enemies.items() if enemy.get("boss")}
-    assert list(bosses) == ["aether_warden", "pyre_tyrant"]
-    # boss_cycle fixes the alternation order (5 Warden, 10 Tyrant, ...).
-    assert [boss["boss_cycle"] for boss in bosses.values()] == [0, 1]
+    assert list(bosses) == [
+        "aether_warden", "pyre_tyrant", "frost_revenant", "null_sovereign",
+    ]
+    # boss_cycle fixes the rotation (5 Warden, 10 Tyrant, 15 Revenant);
+    # the final boss carries no cycle and holds depth 20 instead.
+    cycle = [boss for boss in bosses.values() if not boss.get("final_boss")]
+    assert [boss["boss_cycle"] for boss in cycle] == [0, 1, 2]
+    assert bosses["null_sovereign"]["final_boss"] is True
+
     warden = bosses["aether_warden"]
     assert warden["ranged_range"] >= 2
     assert warden["status_on_hit"] == "poison"
@@ -131,6 +141,14 @@ def test_two_alternating_bosses_are_defined_with_existing_systems():
     assert tyrant["defense"] > warden["defense"]
     assert tyrant["hp"] < warden["hp"]
     assert tyrant["ranged_range"] < warden["ranged_range"]
+    revenant = bosses["frost_revenant"]
+    assert revenant["status_on_hit"] == "frozen"
+    # Conservative trade: the longest telegraph range of any boss,
+    # paid for with the lightest melee and ranged hits.
+    assert revenant["ranged_range"] > warden["ranged_range"]
+    assert revenant["attack"] < warden["attack"]
+    assert revenant["ranged_attack"] < tyrant["ranged_attack"]
+    assert revenant["hp"] < warden["hp"]
 
 
 def test_ember_imp_is_ranged_poison_from_data_alone():
@@ -200,6 +218,30 @@ def test_blink_scroll_is_a_scroll_with_blink_effect():
     assert scroll["name"] == "Blink Scroll"
     assert scroll["kind"] == "scroll"
     assert scroll["effect"] == "blink"
+
+
+def test_enchantments_have_required_fields():
+    data = load("enchantments.json")
+    enchantments = data["enchantments"]
+    assert {"plus_one", "lifesteal", "thorns"} <= set(enchantments)
+    for key, enchant in enchantments.items():
+        assert enchant["applies_to"], key
+        assert set(enchant["applies_to"]) <= {"armor", "melee_weapon"}, key
+        assert enchant.get("prefix") or enchant.get("suffix"), key
+        assert enchant["weight"] >= 1, key
+        assert enchant["min_level"] >= 1, key
+        assert enchant["description"], key
+        # Conservative traits only: small numbers, never a power curve.
+        assert enchant.get("bonus", 0) <= 1, key
+        assert enchant.get("lifesteal", 0) <= 1, key
+        assert enchant.get("thorns", 0) <= 1, key
+    assert enchantments["lifesteal"]["applies_to"] == ["melee_weapon"]
+    assert enchantments["thorns"]["applies_to"] == ["armor"]
+    drops = data["drops"]
+    assert 0 < drops["elite_chance"] < 0.5
+    assert drops["elite_min_level"] >= 3
+    assert 0 < drops["vault_chance"] < 0.5
+    assert drops["vault_min_level"] >= 5
 
 
 def test_elite_modifiers_have_required_fields():

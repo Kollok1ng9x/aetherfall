@@ -55,7 +55,9 @@ def floor_signature(game):
 def test_start_daily_names_seed_and_reproduces_floor():
     game = Game(seed=7, choosing_difficulty=True)
     message = game.start_daily(date(2026, 12, 19))
-    assert message == "Daily seed: 20261219."
+    assert message == (
+        "Daily seed: 20261219. Challenge: Dry Run — no healing potions."
+    )
     assert game.daily and game.seed == 20261219
     assert game.choosing_difficulty  # difficulty still to pick
     assert "Daily seed: 20261219" in game.difficulty_menu_lines()
@@ -65,7 +67,8 @@ def test_start_daily_names_seed_and_reproduces_floor():
     assert "Daily seed: 20261219" in game.log[0]
     assert any("Daily run" in line for line in game.log)
     assert "Daily seed 20261219" in game.hud_lines()[0]
-    # The daily floor is exactly the entered-seed floor.
+    # 2026-12-19 is a Dry Run day: the floor is exactly the
+    # entered-seed floor (only potion drinking is blocked).
     assert floor_signature(game) == floor_signature(
         Game(seed=20261219, difficulty="normal")
     )

@@ -73,6 +73,8 @@ def test_append_and_load_newest_first(tmp_path):
         "difficulty": "hard", "depth": 4, "kills": 9, "turns": 37,
         "seed": 1234, "date": "2026-12-19", "outcome": "fallen",
         "hero_class": "wanderer",
+        "damage_dealt": 0, "damage_taken": 0, "items_used": 0,
+        "duration_seconds": 0,
     }
     assert not path.with_suffix(".json.tmp").exists()  # atomic write
     assert runs[0].describe("Hard") == (
@@ -206,6 +208,10 @@ def test_death_appends_history_exactly_once(tmp_path):
     game._announce_death()
     game.hud_lines()
     game.overlay_lines()
+    # The leaderboard name prompt is up (this run qualifies);
+    # Esc skips signing, then restart works as before.
+    assert game.entering_name
+    handle_key(pygame.K_ESCAPE, game)
     fresh = handle_key(pygame.K_r, game)
     assert fresh.choosing_difficulty
     assert len(fresh.history) == 1
@@ -224,7 +230,15 @@ def test_history_appends_even_without_new_best(tmp_path):
     game = Game(seed=5, difficulty="hard", records_path=records_path)
     game.level, game.enemies_defeated = 4, 9
     die(game)
-    assert records_path.read_text(encoding="utf-8") == before
+    # Best-run records untouched; achievements note the finished run.
+    data = json.loads(records_path.read_text(encoding="utf-8"))
+    assert data["records"] == json.loads(before)["records"]
+    assert data["achievements"]["stats"]["runs_finished"] == 1
+    # Best records are untouched; only wave-2 achievement
+    # progress (first finished run as this class) is added.
+    after = json.loads(records_path.read_text(encoding="utf-8"))
+    assert after["records"] == json.loads(before)["records"]
+    assert after["achievements_wave2"]["classes_finished_keys"]
     assert len(load_history(tmp_path / "history.json")) == 1
 
 
@@ -319,14 +333,14 @@ def test_records_overlay_is_free_and_menu_safe():
 
 def test_records_action_is_remappable():
     assert DEFAULT_KEYBINDINGS["records"] == (pygame.K_p,)
-    bindings, errors = apply_keybinding_overrides({"records": "u"})
+    bindings, errors = apply_keybinding_overrides({"records": "z"})
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
     handle_key(pygame.K_p, game)
     assert game.overlay is None
-    handle_key(pygame.K_u, game)
+    handle_key(pygame.K_z, game)
     assert game.overlay == "records"
-    assert "U or Esc closes" in "\n".join(game.records_lines())
+    assert "Z or Esc closes" in "\n".join(game.records_lines())
     bindings, errors = apply_keybinding_overrides({"wait": "p"})
     assert len(errors) == 1 and "records" in errors[0]
 

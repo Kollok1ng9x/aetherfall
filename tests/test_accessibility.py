@@ -123,7 +123,7 @@ def test_spoken_log_line_spells_symbols():
         "Ward Shrine (ward shrine symbol), ready..."
     )
     assert spoken_log_line("Find the '>' and descend.") == (
-        "Find the the stairs symbol and descend."
+        "Find the stairs symbol and descend."
     )
     assert spoken_log_line("  spaced   out  ") == "spaced out"
 
@@ -246,11 +246,12 @@ def test_new_actions_are_remappable():
         assert action in ACTIONS
         assert action in DEFAULT_KEYBINDINGS
     bindings, errors = apply_keybinding_overrides(
-        {"animation_speed": "j", "export_log": "u", "fullscreen": "y"}
+        {"animation_speed": "n", "export_log": "z", "fullscreen": "y"}
+
     )
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
-    handle_key(pygame.K_j, game)
+    handle_key(pygame.K_n, game)
     assert game.animation_speed == 50
     handle_key(pygame.K_y, game)
     assert game.fullscreen is True
@@ -261,7 +262,8 @@ def test_new_actions_are_remappable():
 
 def test_remapped_settings_work_on_menu_and_overlay(tmp_path):
     bindings, errors = apply_keybinding_overrides(
-        {"animation_speed": "j", "palette": "n", "export_log": "u"}
+        {"animation_speed": "y", "palette": "n", "export_log": "z"}
+
     )
     assert errors == []
     path = tmp_path / "log.txt"
@@ -271,11 +273,11 @@ def test_remapped_settings_work_on_menu_and_overlay(tmp_path):
         choosing_difficulty=True,
         log_export_path=path,
     )
-    handle_key(pygame.K_j, menu)
+    handle_key(pygame.K_y, menu)
     assert menu.animation_speed == 50
     handle_key(pygame.K_n, menu)
     assert menu.palette == "colorblind"
-    handle_key(pygame.K_u, menu)
+    handle_key(pygame.K_z, menu)
     assert path.exists()
     assert menu.choosing_difficulty  # none of these start the run
     # Under an overlay, other keys wait (existing contract);
@@ -283,7 +285,7 @@ def test_remapped_settings_work_on_menu_and_overlay(tmp_path):
     game = Game(seed=42, keybindings=bindings)
     handle_key(pygame.K_i, game)
     assert game.overlay == "inventory"
-    handle_key(pygame.K_j, game)
+    handle_key(pygame.K_z, game)
     assert game.animation_speed == 100
     assert game.overlay == "inventory"
     handle_key(pygame.K_F11, game)
@@ -293,18 +295,19 @@ def test_remapped_settings_work_on_menu_and_overlay(tmp_path):
 
 def test_seed_entry_remapped_cancel_and_confirm():
     bindings, errors = apply_keybinding_overrides(
-        {"cancel": "j", "descend": "u"}
+        {"cancel": "y", "descend": "z"}
+
     )
     assert errors == []
     menu = Game(seed=42, keybindings=bindings, choosing_difficulty=True)
     handle_key(pygame.K_s, menu)
     assert menu.entering_seed
     handle_key(pygame.K_7, menu)
-    handle_key(pygame.K_j, menu)  # remapped cancel
+    handle_key(pygame.K_z, menu)  # remapped cancel
     assert not menu.entering_seed
     handle_key(pygame.K_s, menu)
     handle_key(pygame.K_7, menu)
-    handle_key(pygame.K_u, menu)  # remapped descend confirms
+    handle_key(pygame.K_z, menu)  # remapped descend confirms
     assert not menu.entering_seed
     assert menu.seed == 7
 
