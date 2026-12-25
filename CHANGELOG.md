@@ -6,6 +6,23 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-25
+
+### Added
+
+- Dynamic music layers (ported from the dynamic-music branch):
+  a danger-reactive pulse and per-biome arp layer play over the
+  ambient bed, driven by a pure intensity model in
+  `core/music.py` - calm in menus, rising with visible danger.
+  Six new layer loops ship in `assets/music/`, regenerable with
+  `tools/generate_music.py`.
+
+### Fixed
+
+- Help overlay no longer overflows the window at 125% and 150%
+  UI scales: long panels now lay out in two columns at a readable
+  font size instead of shrinking to the floor or spilling.
+
 ## [0.36.2] - 2026-12-25
 
 ### Fixed
