@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 Color = tuple[int, int, int]
 Rect = tuple[int, int, int, int]
@@ -100,6 +101,7 @@ class TitleBackdrop:
     fog: tuple[FogBank, ...]
 
 
+@lru_cache(maxsize=8192)
 def _hash01(col: int, row: int, salt: int) -> float:
     """Deterministic 0..1 scatter from grid coords (no RNG)."""
     value = (
@@ -129,6 +131,7 @@ def _tile_kind(col: int, row: int, cols: int, rows: int) -> str:
     return "floor"
 
 
+@lru_cache(maxsize=16)
 def backdrop_tiles(
     board_width: int, board_height: int
 ) -> tuple[BackdropTile, ...]:
@@ -171,20 +174,14 @@ def _inside(rect: Rect, point: tuple[int, int], inflate: int = 0) -> bool:
     )
 
 
-def _torches(
-    tiles: tuple[BackdropTile, ...],
-    panel: Rect,
-    now_ms: int,
-    *,
-    reduced_motion: bool,
-) -> tuple[BackdropTorch, ...]:
-    """Hash-ranked wall torches, kept out of the panel entirely.
+@lru_cache(maxsize=16)
+def _torch_centers(
+    tiles: tuple[BackdropTile, ...], panel: Rect
+) -> tuple[tuple[int, int], ...]:
+    """Hash-ranked torch centers for a panel (clock-independent).
 
-    Candidates are wall tiles whose center clears the panel
-    (inflated, so glow never spills behind text); a greedy pass
-    in hash order enforces spacing and the cap. Flicker is two
-    slow incommensurate sines per torch — a gentle breathing,
-    well under flicker rates — and steady under reduced motion.
+    Selection was re-run over every backdrop tile each frame;
+    only the flicker values in :func:`_torches` depend on time.
     """
     candidates = []
     for tile in tiles:
@@ -206,6 +203,25 @@ def _torches(
         ):
             continue
         chosen.append(center)
+    return tuple(chosen)
+
+
+def _torches(
+    tiles: tuple[BackdropTile, ...],
+    panel: Rect,
+    now_ms: int,
+    *,
+    reduced_motion: bool,
+) -> tuple[BackdropTorch, ...]:
+    """Hash-ranked wall torches, kept out of the panel entirely.
+
+    Candidates are wall tiles whose center clears the panel
+    (inflated, so glow never spills behind text); a greedy pass
+    in hash order enforces spacing and the cap. Flicker is two
+    slow incommensurate sines per torch — a gentle breathing,
+    well under flicker rates — and steady under reduced motion.
+    """
+    chosen = _torch_centers(tiles, panel)
     torches = []
     for index, center in enumerate(chosen):
         if reduced_motion:

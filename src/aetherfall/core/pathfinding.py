@@ -13,15 +13,24 @@ def _heuristic(a: Point, b: Point) -> int:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
-def astar(grid: Grid, start: Point, goal: Point) -> list[Point]:
+def astar(
+    grid: Grid,
+    start: Point,
+    goal: Point,
+    blocked: frozenset[Point] | set[Point] = frozenset(),
+) -> list[Point]:
     """Return the shortest path from ``start`` to ``goal``.
 
     The path includes both endpoints. Returns an empty list when no path
-    exists (for example, the goal is inside a wall or walled off).
+    exists (for example, either endpoint is inside a wall or out of
+    bounds, or the goal is walled off). Every tile of a returned path
+    is walkable, including the start.
     """
+    if not is_walkable(grid, start[0], start[1]):
+        return []
     if start == goal:
         return [start]
-    if not is_walkable(grid, goal[0], goal[1]):
+    if goal in blocked or not is_walkable(grid, goal[0], goal[1]):
         return []
 
     open_heap: list[tuple[int, int, Point]] = []
@@ -42,6 +51,8 @@ def astar(grid: Grid, start: Point, goal: Point) -> list[Point]:
 
         cx, cy = current
         for neighbor in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if neighbor in blocked:
+                continue
             if not is_walkable(grid, neighbor[0], neighbor[1]):
                 continue
             new_cost = cost_so_far[current] + 1

@@ -13,7 +13,8 @@ Design rules the math enforces:
   distinct silhouette: hero = filled diamond, stairs = ``>``
   chevron, door = square outline, healing shrine = up triangle,
   ward shrine = down triangle, boss = hollow eight-point star,
-  live trap = X, spent trap/shrine = dot / thin hollow triangle.
+  live trap = X, spent trap/shrine = dot / thin hollow triangle,
+  revealed secret door = hollow diamond (never before discovery).
   Marker colors still come from ``core/palette.py`` (default and
   colorblind sets), so shape and hue+brightness agree.
 * The panel is a framed plate: a biome-tinted outer border, a
@@ -91,9 +92,15 @@ MARKER_SHAPES: dict[str, str] = {
     "door": "square_outline",
     "shrine": "triangle_up",
     "ward_shrine": "triangle_down",
+    "god_shrine": "pentagon_outline",
     "boss": "star_outline",
+    "forge": "hexagon_outline",
     "trap": "x",
     "trap_spent": "dot",
+    "secret": "hollow_diamond",
+
+    "campfire": "kite_outline",
+    "seasonal": "octagon_outline",
 }
 
 # Short biome tags for the panel label ("MAP·EMBER"): the full
@@ -411,7 +418,9 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
     """
     cx, cy = center
     r = max(1, radius)
-    if kind == "hero":
+    if kind in ("hero", "secret"):
+        # Same diamond outline; the renderer fills the hero's and
+        # leaves a revealed secret door's hollow.
         return ((cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy))
     if kind == "stairs":
         return ((cx - r + 1, cy - r), (cx + r, cy), (cx - r + 1, cy + r))
@@ -435,6 +444,16 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
         return ((cx, cy - r), (cx + r, cy + r - 1), (cx - r, cy + r - 1))
     if kind == "ward_shrine":
         return ((cx, cy + r), (cx + r, cy - r + 1), (cx - r, cy - r + 1))
+    if kind == "god_shrine":
+        # Pentagon: distinct from hero diamond, shrine triangles,
+        # door square, and boss star by silhouette alone.
+        return tuple(
+            (
+                cx + round(r * math.cos(-math.pi / 2 + index * 2 * math.pi / 5)),
+                cy + round(r * math.sin(-math.pi / 2 + index * 2 * math.pi / 5)),
+            )
+            for index in range(5)
+        )
     if kind == "boss":
         # Eight-point star: alternating outer/inner vertices,
         # starting at the top point. Hollow in the renderer, so
@@ -450,6 +469,16 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
                 )
             )
         return tuple(points)
+    if kind == "forge":
+        # Flat-top hexagon outline: an anvil head seen from above,
+        # distinct from the door square and shrine triangles.
+        return tuple(
+            (
+                cx + round(r * math.cos(math.radians(60 * index))),
+                cy + round(r * math.sin(math.radians(60 * index))),
+            )
+            for index in range(6)
+        )
     if kind == "trap":
         return (
             (cx - r, cy - r),
@@ -457,6 +486,27 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx - r, cy + r),
             (cx + r, cy - r),
         )
+    if kind == "campfire":
+        # Kite outline: a campfire's flame teardrop, distinct from
+        # every other marker silhouette (filled center while ready
+        # in the renderer). Tall point up, shoulders, narrow base.
+        return (
+            (cx, cy - r),
+            (cx + max(1, round(r * 0.7)), cy + max(1, round(r * 0.3))),
+            (cx, cy + r),
+            (cx - max(1, round(r * 0.7)), cy + max(1, round(r * 0.3))),
+        )
     if kind == "trap_spent":
         return ((cx, cy),)
+    if kind == "seasonal":
+        # Octagon outline: the seasonal offering, distinct from
+        # the god shrine's pentagon, door square, shrine
+        # triangles, and hero diamond.
+        return tuple(
+            (
+                cx + round(r * math.cos(math.radians(45 * index + 22.5))),
+                cy + round(r * math.sin(math.radians(45 * index + 22.5))),
+            )
+            for index in range(8)
+        )
     raise ValueError(f"unknown minimap marker kind: {kind!r}")

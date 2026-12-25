@@ -49,6 +49,11 @@ GAITS = {
     "venom_viper": "slither",
     "aether_warden": "stomp",
     "pyre_tyrant": "stomp",
+    "murk_splitter": "ooze",
+    "bulwark_knight": "stomp",
+    "rift_caller": "glide",
+    "null_sovereign": "glide",
+
 }
 
 
@@ -172,6 +177,11 @@ ARC_SHAPES = {
     "venom_viper": "fang",
     "aether_warden": "boss_arc",
     "pyre_tyrant": "boss_arc",
+    "murk_splitter": "splat",
+    "bulwark_knight": "slam",
+    "rift_caller": "sigil",
+    "null_sovereign": "boss_arc",
+
 }
 
 
@@ -307,7 +317,7 @@ class BossIntroState:
     name: str
     key: str
     color: tuple[int, int, int]
-    shape: str  # "diamond" (warden) | "flame" (tyrant) | "star"
+    shape: str  # diamond/flame/crown per boss | "star" generic
     progress: float
     plate_alpha: int  # name plate; steady-ish, fades at the end
     ring_radius_fraction: float  # of tile, expanding past the tile
@@ -322,7 +332,11 @@ class BossIntroState:
 
 def boss_intro_shape(key: str) -> str:
     """Intro ray shape per boss (unknown bosses get a star)."""
-    return {"aether_warden": "diamond", "pyre_tyrant": "flame"}.get(
+    return {
+        "aether_warden": "diamond",
+        "pyre_tyrant": "flame",
+        "null_sovereign": "crown",
+    }.get(
         key, "star"
     )
 
@@ -418,6 +432,11 @@ DEATH_PROFILES = {
     "venom_viper": DeathParticleProfile("diamond", "scatter", 0.9),
     "aether_warden": DeathParticleProfile("diamond", "spiral", 1.5, 1),
     "pyre_tyrant": DeathParticleProfile("ember", "rise", 1.5, 1),
+    "murk_splitter": DeathParticleProfile("drop", "scatter", 1.2),
+    "bulwark_knight": DeathParticleProfile("shard", "fall", 1.2, 1),
+    "rift_caller": DeathParticleProfile("diamond", "spiral", 1.1),
+    "null_sovereign": DeathParticleProfile("snow", "spiral", 1.5, 1),
+
 }
 _HERO_DEATH_PROFILE = DeathParticleProfile("diamond", "rise", 1.2)
 _GENERIC_DEATH_PROFILE = DeathParticleProfile("square", "rise")

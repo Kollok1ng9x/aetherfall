@@ -71,6 +71,9 @@ class Trap:
     duration: int = 6
     armed: bool = False
     armed_at_turn: int = -1
+    # Hotseat co-op: which hero armed a dart trap (0 solo/P1); it
+    # fires at the end of that hero's next action, not the partner's.
+    armed_by: int = 0
 
 
 def trap_from_template(

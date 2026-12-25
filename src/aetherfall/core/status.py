@@ -88,6 +88,10 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     """
     if not fighter.is_alive:
         return None
+    if getattr(fighter, "warded", False):
+        # Ward charm (core/consumables.py): every status is turned
+        # aside, healing ones included — the tradeoff is the point.
+        return f"The ward turns aside the {template.name.lower()}!"
     if template.skips_turn and getattr(fighter, "stun_immunity", 0) > 0:
         return f"{fighter.name} shakes off the {template.name.lower()}!"
     existing = get_status(fighter, template.key)

@@ -23,6 +23,22 @@ An additive ``class_records`` mapping beside ``records`` keeps the
 best run per difficulty *and* hero class; older files load with
 none, and a legacy overall best counts as the Wanderer class best
 (the pre-class hero is exactly the Wanderer profile).
+An additive ``"achievements"`` section may share the file (see
+:mod:`aetherfall.core.achievements`); record writes preserve it
+verbatim, and older files without it load exactly as before.
+An additive ``ascension_records`` mapping likewise keeps the best run per
+difficulty *and* ascension tier (see ``core/ascension.py``); a
+legacy overall best counts as the tier-0 best.
+
+Additive ``mode_records`` (best per difficulty *and* run mode,
+ranked by score) and ``victories`` (won Expedition runs per
+difficulty) sit beside those; older files load with none, and a
+file written without them is byte-identical to the old format.
+
+An additive ``daily_records`` mapping beside ``records`` keeps the
+best daily-challenge run per calendar date (depth, then kills, like
+the overall bests, plus the difficulty/class/modifier it was set
+under), capped to the most recent ``DAILY_RECORDS_LIMIT`` dates.
 
 Beside it, ``~/.aetherfall/history.json`` (or ``$AETHERFALL_HISTORY``)
 keeps a short past-runs history: every finished run (difficulty,
@@ -42,6 +58,11 @@ from pathlib import Path
 
 from aetherfall.core.difficulty import DIFFICULTIES
 from aetherfall.core.hero_classes import DEFAULT_HERO_CLASS, HERO_CLASSES
+from aetherfall.core.daily_challenges import (
+    DAILY_MODIFIER_KEYS,
+    modifier_for_key,
+)
+from aetherfall.core.run_modes import DEFAULT_RUN_MODE, RUN_MODES
 
 RECORDS_FORMAT = "aetherfall-records"
 RECORDS_VERSION = 1
@@ -49,6 +70,8 @@ RECORDS_VERSION = 1
 HISTORY_FORMAT = "aetherfall-history"
 HISTORY_VERSION = 1
 HISTORY_LIMIT = 20
+# Daily bests kept, newest dates first when pruning.
+DAILY_RECORDS_LIMIT = 60
 # Outcomes a finished run can have. Only "fallen" happens today;
 # the others are accepted so a future victory/abandon flow (or a
 # hand-edited file) needs no format change.
@@ -63,9 +86,49 @@ class BestRecord:
     kills: int
     turns: int = 0
     seed: int | None = None
+    # Additive run-mode fields: pre-mode records load with 0/False.
+    score: int = 0
+    victory: bool = False
 
     def beats(self, other: BestRecord | None) -> bool:
         """True if this run replaces ``other`` (deeper, then more kills)."""
+        if other is None:
+            return True
+        return (self.depth, self.kills) > (other.depth, other.kills)
+
+    def beats_by_score(self, other: BestRecord | None) -> bool:
+        """Mode-best ranking: score first, then depth, then kills."""
+        if other is None:
+            return True
+        return (self.score, self.depth, self.kills) > (
+            other.score, other.depth, other.kills
+        )
+
+    def describe(self) -> str:
+        enemy_word = "kill" if self.kills == 1 else "kills"
+        text = f"depth {self.depth}, {self.kills} {enemy_word}"
+        if self.score:
+            text += f", {self.score} pts"
+        if self.victory:
+            text += ", won"
+        return text
+
+
+@dataclass(frozen=True)
+class DailyRecord:
+    """The best daily-challenge run for one calendar date."""
+
+    date: str  # ISO YYYY-MM-DD, the daily seed's date
+    modifier: str  # daily_challenges key
+    difficulty: str
+    hero_class: str
+    depth: int
+    kills: int
+    turns: int = 0
+    seed: int | None = None
+
+    def beats(self, other: DailyRecord | None) -> bool:
+        """True if this run replaces ``other`` (deeper, then kills)."""
         if other is None:
             return True
         return (self.depth, self.kills) > (other.depth, other.kills)
@@ -89,6 +152,19 @@ class RecordUpdate:
     # Per-class best for the same run (only when a class was given).
     is_new_class_best: bool = False
     previous_class: BestRecord | None = None
+    # Per-ascension-tier best for the same run (only when a tier
+    # above 0 was given; tier 0 is the overall best itself).
+    is_new_ascension_best: bool = False
+    previous_ascension: BestRecord | None = None
+    # Per-mode best for the same run (only when a mode was given).
+    is_new_mode_best: bool = False
+    previous_mode: BestRecord | None = None
+    victories: int = 0
+    # Daily-challenge best for the run's date (only for daily
+    # runs that named their date + modifier).
+    is_new_daily_best: bool = False
+    previous_daily: DailyRecord | None = None
+
 
 
 def default_records_path() -> Path:
@@ -110,6 +186,12 @@ def _record_from_data(data: object) -> BestRecord | None:
     kills = data.get("kills")
     turns = data.get("turns", 0)
     seed = data.get("seed")
+    score = data.get("score", 0)
+    victory = data.get("victory", False)
+    if not (_is_int(score) and score >= 0):  # type: ignore[operator]
+        return None
+    if not isinstance(victory, bool):
+        return None
     if not (_is_int(depth) and depth >= 1):  # type: ignore[operator]
         return None
     if not (_is_int(kills) and kills >= 0):  # type: ignore[operator]
@@ -118,20 +200,87 @@ def _record_from_data(data: object) -> BestRecord | None:
         return None
     if seed is not None and not _is_int(seed):
         return None
-    return BestRecord(depth=depth, kills=kills, turns=turns, seed=seed)  # type: ignore[arg-type]
+    return BestRecord(  # type: ignore[arg-type]
+        depth=depth, kills=kills, turns=turns, seed=seed,
+        score=score, victory=victory,
+    )
+
+
+def _nested_records(
+    data: dict, field: str, valid_keys: dict
+) -> dict[str, dict[str, BestRecord]]:
+    """Per-difficulty nested bests (class/mode), invalid skipped."""
+    nested: dict[str, dict[str, BestRecord]] = {}
+    entries = data.get(field)
+    if isinstance(entries, dict):
+        for difficulty, per_key in entries.items():
+            if difficulty not in DIFFICULTIES or not isinstance(
+                per_key, dict
+            ):
+                continue
+            valid: dict[str, BestRecord] = {}
+            for key, entry in per_key.items():
+                if key not in valid_keys:
+                    continue
+                record = _record_from_data(entry)
+                if record is not None:
+                    valid[key] = record
+            if valid:
+                nested[difficulty] = valid
+    return nested
+
+
+def _daily_record_from_data(
+    day: object, data: object
+) -> DailyRecord | None:
+    if not isinstance(day, str) or not isinstance(data, dict):
+        return None
+    try:
+        datetime.date.fromisoformat(day)
+    except ValueError:
+        return None
+    modifier = data.get("modifier")
+    difficulty = data.get("difficulty")
+    hero_class = data.get("hero_class", DEFAULT_HERO_CLASS)
+    record = _record_from_data(data)
+    if (
+        modifier not in DAILY_MODIFIER_KEYS
+        or difficulty not in DIFFICULTIES
+        or hero_class not in HERO_CLASSES
+        or record is None
+    ):
+        return None
+    return DailyRecord(
+        date=day,
+        modifier=modifier,  # type: ignore[arg-type]
+        difficulty=difficulty,  # type: ignore[arg-type]
+        hero_class=hero_class,  # type: ignore[arg-type]
+        depth=record.depth,
+        kills=record.kills,
+        turns=record.turns,
+        seed=record.seed,
+    )
 
 
 def _load_records_data(
     path: Path | None = None,
-) -> tuple[dict[str, BestRecord], dict[str, dict[str, BestRecord]]]:
-    """(overall, per-class) bests; missing/corrupt data yields empties."""
+) -> tuple[
+    dict[str, BestRecord],
+    dict[str, dict[str, BestRecord]],
+    dict[str, dict[int, BestRecord]],
+    dict[str, dict[str, BestRecord]],
+    dict[str, int],
+    dict[str, DailyRecord],
+]:
+    """(overall, per-class, per-tier, per-mode, victories, daily)."""
     target = path if path is not None else default_records_path()
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}, {}
+    except (OSError, ValueError, RecursionError):
+        return {}, {}, {}, {}, {}, {}
     if not isinstance(data, dict):
-        return {}, {}
+        return {}, {}, {}, {}, {}, {}
+
     entries = data.get("records", data)
     records: dict[str, BestRecord] = {}
     if isinstance(entries, dict):
@@ -158,7 +307,44 @@ def _load_records_data(
                     valid[hero_class] = record
             if valid:
                 class_records[difficulty] = valid
-    return records, class_records
+    ascension_records: dict[str, dict[int, BestRecord]] = {}
+    ascension_entries = data.get("ascension_records")
+    if isinstance(ascension_entries, dict):
+        for difficulty, per_tier in ascension_entries.items():
+            if difficulty not in DIFFICULTIES or not isinstance(
+                per_tier, dict
+            ):
+                continue
+            valid_tiers: dict[int, BestRecord] = {}
+            for tier_text, entry in per_tier.items():
+                try:
+                    tier = int(tier_text)
+                except (TypeError, ValueError):
+                    continue
+                if not 1 <= tier <= 5:
+                    continue
+                record = _record_from_data(entry)
+                if record is not None:
+                    valid_tiers[tier] = record
+            if valid_tiers:
+                ascension_records[difficulty] = valid_tiers
+    mode_records = _nested_records(data, "mode_records", RUN_MODES)
+    victories: dict[str, int] = {}
+    victory_entries = data.get("victories")
+    if isinstance(victory_entries, dict):
+        for difficulty, count in victory_entries.items():
+            if difficulty in DIFFICULTIES and _is_int(count) and count > 0:
+                victories[difficulty] = count
+    daily_records: dict[str, DailyRecord] = {}
+    daily_entries = data.get("daily_records")
+    if isinstance(daily_entries, dict):
+        for day, entry in daily_entries.items():
+            daily_record = _daily_record_from_data(day, entry)
+            if daily_record is not None:
+                daily_records[day] = daily_record
+    return (records, class_records, ascension_records, mode_records,
+            victories, daily_records)
+
 
 
 def load_records(path: Path | None = None) -> dict[str, BestRecord]:
@@ -183,6 +369,76 @@ def load_class_records(
     return _load_records_data(path)[1]
 
 
+def load_ascension_records(
+    path: Path | None = None,
+) -> dict[str, dict[int, BestRecord]]:
+    """Best record per difficulty and ascension tier (additive).
+
+    Older records files have no ``ascension_records`` and yield
+    ``{}``; invalid difficulty/tier/record entries are skipped
+    like the overall records. Never raises.
+    """
+    return _load_records_data(path)[2]
+
+
+def load_mode_records(
+    path: Path | None = None,
+) -> dict[str, dict[str, BestRecord]]:
+    """Best record per difficulty and run mode (additive field).
+
+    Older records files have no ``mode_records`` and yield ``{}``.
+    Never raises.
+    """
+    return _load_records_data(path)[3]
+
+
+def ascension_best(
+    records: dict[str, BestRecord],
+    ascension_records: dict[str, dict[int, BestRecord]],
+    difficulty: str,
+    tier: int,
+) -> BestRecord | None:
+    """Stored tier best; tier 0 is the overall best itself."""
+    if tier <= 0:
+        return records.get(difficulty)
+    return ascension_records.get(difficulty, {}).get(tier)
+
+def load_victories(path: Path | None = None) -> dict[str, int]:
+    """Won Expedition runs per difficulty (additive field)."""
+    return _load_records_data(path)[4]
+
+
+def mode_best(
+    records: dict[str, BestRecord],
+    mode_records: dict[str, dict[str, BestRecord]],
+    difficulty: str,
+    mode: str,
+) -> BestRecord | None:
+    """Stored mode best, with the legacy Expedition fallback.
+
+    Runs before run modes existed had exactly the Expedition
+    goal, so a legacy overall best with no mode entry is that
+    mode's best too (its score is unknown, hence 0).
+    """
+    record = mode_records.get(difficulty, {}).get(mode)
+    if record is None and mode == DEFAULT_RUN_MODE:
+        return records.get(difficulty)
+    return record
+
+
+
+def load_daily_records(
+    path: Path | None = None,
+) -> dict[str, DailyRecord]:
+    """Best daily-challenge run per ISO date (additive field).
+
+    Older records files have no ``daily_records`` and yield ``{}``;
+    invalid date/modifier/record entries are skipped like the
+    overall records. Never raises.
+    """
+    return _load_records_data(path)[5]
+
+
 def class_best(
     records: dict[str, BestRecord],
     class_records: dict[str, dict[str, BestRecord]],
@@ -202,17 +458,40 @@ def class_best(
 
 
 def _record_to_data(record: BestRecord) -> dict:
-    return {
+    data = {
         "depth": record.depth,
         "kills": record.kills,
         "turns": record.turns,
         "seed": record.seed,
+    }
+    # Additive: omitted when unset, keeping old files byte-identical.
+    if record.score:
+        data["score"] = record.score
+    if record.victory:
+        data["victory"] = True
+    return data
+
+
+def _nested_to_data(
+    nested: dict[str, dict[str, BestRecord]],
+) -> dict:
+    return {
+        difficulty: {
+            key: _record_to_data(record)
+            for key, record in sorted(per_key.items())
+        }
+        for difficulty, per_key in sorted(nested.items())
+        if per_key
     }
 
 
 def records_to_data(
     records: dict[str, BestRecord],
     class_records: dict[str, dict[str, BestRecord]] | None = None,
+    ascension_records: dict[str, dict[int, BestRecord]] | None = None,
+    mode_records: dict[str, dict[str, BestRecord]] | None = None,
+    victories: dict[str, int] | None = None,
+    daily_records: dict[str, DailyRecord] | None = None,
 ) -> dict:
     data: dict = {
         "format": RECORDS_FORMAT,
@@ -225,13 +504,42 @@ def records_to_data(
     # Additive: omitted entirely when empty, so a file written
     # without class records is byte-identical to the old format.
     if class_records:
-        data["class_records"] = {
+        data["class_records"] = _nested_to_data(class_records)
+    if mode_records:
+        data["mode_records"] = _nested_to_data(mode_records)
+    if victories:
+        data["victories"] = {
+            difficulty: count
+            for difficulty, count in sorted(victories.items())
+            if count > 0
+        }
+    # Additive: omitted entirely when empty, like class_records.
+    if ascension_records:
+        data["ascension_records"] = {
             difficulty: {
-                hero_class: _record_to_data(record)
-                for hero_class, record in sorted(per_class.items())
+                str(tier): _record_to_data(record)
+                for tier, record in sorted(per_tier.items())
             }
-            for difficulty, per_class in sorted(class_records.items())
-            if per_class
+            for difficulty, per_tier in sorted(
+                ascension_records.items()
+            )
+            if per_tier
+        }
+    if daily_records:
+        recent = sorted(daily_records.items())[-DAILY_RECORDS_LIMIT:]
+        data["daily_records"] = {
+            day: {
+                "modifier": record.modifier,
+                "difficulty": record.difficulty,
+                "hero_class": record.hero_class,
+                **_record_to_data(
+                    BestRecord(
+                        record.depth, record.kills,
+                        record.turns, record.seed,
+                    )
+                ),
+            }
+            for day, record in recent
         }
     return data
 
@@ -245,20 +553,47 @@ def update_record(
     turns: int = 0,
     seed: int | None = None,
     hero_class: str | None = None,
+    ascension: int = 0,
+    mode: str | None = None,
+    score: int = 0,
+    victory: bool = False,
+    daily_date: str | None = None,
+    daily_modifier: str | None = None,
 ) -> RecordUpdate:
     """Offer a finished run; persist it only if it beats a record.
 
     The overall per-difficulty best always competes; when
-    ``hero_class`` names a valid class, the per-class best for that
-    difficulty competes too, and the file is written when either
-    is beaten (a class best can improve without beating the
-    overall best). Never raises for a corrupt existing file or an
-    unwritable target: the result reports what was beaten and
-    whether it was saved, and the caller decides what to tell
-    the player.
+    ``hero_class``/``mode`` name valid values, the per-class and
+    per-mode (score-ranked) bests compete too, and the file is
+    written when any is beaten. A ``victory`` run also increments
+    the difficulty's victory count and forces a write. Callers
+    must offer each finished run exactly once. Never raises for a
+    corrupt existing file or an unwritable target.
     """
+    # Overall/class records keep their pre-mode shape; only the
+    # mode record carries score/victory.
     current = BestRecord(depth=depth, kills=kills, turns=turns, seed=seed)
-    records, class_records = _load_records_data(path)
+    mode_current = BestRecord(
+        depth=depth, kills=kills, turns=turns, seed=seed,
+        score=max(0, score), victory=bool(victory),
+    )
+    (
+        records, class_records, ascension_records, mode_records,
+        victories, daily_records,
+    ) = _load_records_data(path)
+    valid_tier = (
+        ascension
+        if isinstance(ascension, int)
+        and not isinstance(ascension, bool)
+        and 1 <= ascension <= 5
+        else 0
+    )
+    previous_ascension = (
+        ascension_best(records, ascension_records, difficulty, valid_tier)
+        if valid_tier
+        else None
+
+    )
     previous = records.get(difficulty)
     valid_class = hero_class if hero_class in HERO_CLASSES else None
     previous_class = (
@@ -266,15 +601,71 @@ def update_record(
         if valid_class is not None
         else None
     )
+    valid_mode = mode if mode in RUN_MODES else None
+    previous_mode = (
+        mode_best(records, mode_records, difficulty, valid_mode)
+        if valid_mode is not None
+        else None
+    )
+    # Daily best competes only when the run names a real date and
+    # a known modifier; anything else is simply not a daily best.
+    daily_current: DailyRecord | None = None
+    previous_daily: DailyRecord | None = None
+    if daily_date is not None and daily_modifier in DAILY_MODIFIER_KEYS:
+        try:
+            datetime.date.fromisoformat(daily_date)
+        except ValueError:
+            pass
+        else:
+            daily_current = DailyRecord(
+                date=daily_date,
+                modifier=daily_modifier,
+                difficulty=difficulty,
+                hero_class=valid_class or DEFAULT_HERO_CLASS,
+                depth=depth,
+                kills=kills,
+                turns=turns,
+                seed=seed,
+            )
+            previous_daily = daily_records.get(daily_date)
+    victory_count = victories.get(difficulty, 0)
     if difficulty not in DIFFICULTIES:
         return RecordUpdate(
-            is_new_best=False, previous=previous, current=current, saved=False
+            is_new_best=False, previous=previous, current=current,
+            saved=False, victories=victory_count,
         )
     is_new_best = current.beats(previous)
     is_new_class_best = valid_class is not None and current.beats(
         previous_class
     )
-    if not is_new_best and not is_new_class_best:
+    is_new_ascension_best = bool(valid_tier) and current.beats(
+        previous_ascension
+    )
+    is_new_daily_best = daily_current is not None and daily_current.beats(
+        previous_daily
+    )
+    explicit_mode = (
+        mode_records.get(difficulty, {}).get(valid_mode)
+        if valid_mode is not None
+        else None
+    )
+    if valid_mode is None:
+        is_new_mode_best = False
+    elif explicit_mode is not None:
+        is_new_mode_best = mode_current.beats_by_score(explicit_mode)
+    elif valid_mode == DEFAULT_RUN_MODE and previous is not None:
+        # Legacy overall best has no score; compare depth/kills.
+        is_new_mode_best = current.beats(previous)
+    else:
+        is_new_mode_best = True
+    if victory:
+        victory_count += 1
+        victories[difficulty] = victory_count
+    if not (
+        is_new_best or is_new_class_best or is_new_ascension_best
+        or is_new_mode_best or victory or is_new_daily_best
+
+    ):
         return RecordUpdate(
             is_new_best=False,
             previous=previous,
@@ -282,17 +673,48 @@ def update_record(
             saved=False,
             is_new_class_best=False,
             previous_class=previous_class,
+            is_new_ascension_best=False,
+            previous_ascension=previous_ascension,
+            is_new_mode_best=False,
+            previous_mode=previous_mode,
+            is_new_daily_best=False,
+            previous_daily=previous_daily,
+            victories=victory_count,
+
         )
     if is_new_best:
         records[difficulty] = current
     if is_new_class_best and valid_class is not None:
         class_records.setdefault(difficulty, {})[valid_class] = current
+    if is_new_ascension_best:
+        ascension_records.setdefault(difficulty, {})[valid_tier] = current
+    if is_new_mode_best and valid_mode is not None:
+        mode_records.setdefault(difficulty, {})[valid_mode] = mode_current
+    if is_new_daily_best and daily_current is not None:
+        daily_records[daily_current.date] = daily_current
+    data = records_to_data(
+        records, class_records, ascension_records, mode_records,
+        victories, daily_records=daily_records,
+    )
+    # Preserve the additive achievements sections sharing this
+    # file (core/achievements.py, core/achievements_wave2.py);
+    # a record write must never wipe them.
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        existing = None
+    if isinstance(existing, dict):
+        for section in ("achievements", "achievements_wave2"):
+            if section in existing:
+                data[section] = existing[section]
+    saved = True
+
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(path.suffix + ".tmp")
         temporary.write_text(
-            json.dumps(records_to_data(records, class_records), indent=2)
-            + "\n",
+            json.dumps(data, indent=2) + "\n",
+
             encoding="utf-8",
         )
         temporary.replace(path)
@@ -304,14 +726,29 @@ def update_record(
             saved=False,
             is_new_class_best=is_new_class_best,
             previous_class=previous_class,
+            is_new_ascension_best=is_new_ascension_best,
+            previous_ascension=previous_ascension,
+            is_new_mode_best=is_new_mode_best,
+            previous_mode=previous_mode,
+            is_new_daily_best=is_new_daily_best,
+            previous_daily=previous_daily,
+            victories=victory_count,
         )
+
     return RecordUpdate(
         is_new_best=is_new_best,
         previous=previous,
         current=current,
-        saved=True,
+        saved=saved,
         is_new_class_best=is_new_class_best,
         previous_class=previous_class,
+        is_new_ascension_best=is_new_ascension_best,
+        previous_ascension=previous_ascension,
+        is_new_mode_best=is_new_mode_best,
+        previous_mode=previous_mode,
+        is_new_daily_best=is_new_daily_best,
+        previous_daily=previous_daily,
+        victories=victory_count,
     )
 
 
@@ -325,6 +762,11 @@ def run_summary_line(
     turns: int,
     outcome: str = "fallen",
     hero_class_label: str | None = None,
+    ascension: int = 0,
+    mode_label: str | None = None,
+    score: int | None = None,
+    daily_modifier_label: str | None = None,
+
 ) -> str:
     """Copy-friendly one-line run summary for sharing a finished run.
 
@@ -337,11 +779,21 @@ def run_summary_line(
     kill_word = "kill" if kills == 1 else "kills"
     turn_word = "turn" if turns == 1 else "turns"
     class_text = f" {hero_class_label}" if hero_class_label else ""
+    ascension_text = f" A{ascension}" if ascension else ""
+    mode_text = f" | {mode_label}" if mode_label else ""
+    score_text = f" | {score} pts" if score is not None else ""
+    daily_text = (
+        f" | daily {daily_modifier_label}"
+        if daily_modifier_label else ""
+    )
     return (
-        f"Aetherfall {version} | {difficulty_label}{class_text} | "
+        f"Aetherfall {version} | {difficulty_label}{class_text}"
+        f"{ascension_text}{mode_text} | "
+
         f"seed {seed} | "
-        f"depth {depth} | {kills} {kill_word} | {turns} {turn_word} | "
-        f"{outcome}"
+        f"depth {depth} | {kills} {kill_word} | {turns} {turn_word}"
+        f"{score_text} | "
+        f"{outcome}{daily_text}"
     )
 
 
@@ -349,32 +801,49 @@ def new_best_note(
     update: RecordUpdate,
     difficulty_label: str,
     hero_class_label: str | None = None,
+    ascension: int = 0,
+    mode_label: str | None = None,
+    daily_modifier_label: str | None = None,
 ) -> str:
     """Death-summary note for a new best, or ``""`` when not beaten.
 
     An overall best is named first; a class-only best (the run did
     not beat the overall record for its difficulty) names the
-    class instead, so the achievement is never silent.
+    class instead, so the achievement is never silent. A daily
+    best appends to whichever note the run already earned.
     """
+    note = ""
     if update.is_new_best:
         previous = update.previous
         if previous is not None and update.current.depth == previous.depth:
-            return (
+            note = (
                 f"New best kills at depth {update.current.depth} "
                 f"on {difficulty_label}!"
             )
-        return f"New best depth on {difficulty_label}!"
-    if update.is_new_class_best and hero_class_label:
+        else:
+            note = f"New best depth on {difficulty_label}!"
+    elif update.is_new_class_best and hero_class_label:
         previous = update.previous_class
         if previous is not None and update.current.depth == previous.depth:
-            return (
+            note = (
                 f"New {hero_class_label} best kills at depth "
                 f"{update.current.depth} on {difficulty_label}!"
             )
-        return (
-            f"New {hero_class_label} best depth on {difficulty_label}!"
+        else:
+            note = (
+                f"New {hero_class_label} best depth on {difficulty_label}!"
+            )
+    elif update.is_new_ascension_best and ascension:
+        note = (
+            f"New Ascension {ascension} best depth "
+            f"on {difficulty_label}!"
         )
-    return ""
+    elif update.is_new_mode_best and mode_label:
+        note = f"New {mode_label} best score on {difficulty_label}!"
+    if update.is_new_daily_best and daily_modifier_label:
+        daily_note = f"New daily best ({daily_modifier_label})!"
+        note = f"{note} {daily_note}" if note else daily_note
+    return note
 
 
 def best_text(records: dict[str, BestRecord], difficulty: str) -> str:
@@ -397,6 +866,34 @@ def class_best_text(
         return "no best yet"
     return f"best: {record.describe()}"
 
+
+def ascension_best_text(
+    records: dict[str, BestRecord],
+    ascension_records: dict[str, dict[int, BestRecord]],
+    difficulty: str,
+    tier: int,
+) -> str:
+    """Records text for one tier best (readable when absent)."""
+    record = ascension_best(records, ascension_records, difficulty, tier)
+    if record is None:
+        return "no best yet"
+    return f"best: {record.describe()}"
+
+
+def mode_best_text(
+    mode_records: dict[str, dict[str, BestRecord]],
+    difficulty: str,
+    mode: str,
+    records: dict[str, BestRecord] | None = None,
+) -> str:
+    """Records text for one mode best (readable when absent)."""
+    record = mode_best(records or {}, mode_records, difficulty, mode)
+    if record is None:
+        return "no best yet"
+    return f"best: {record.describe()}"
+
+
+
 # -- past-runs history ------------------------------------------------------
 
 
@@ -414,6 +911,19 @@ class PastRun:
     # Additive: history written before hero classes loads as the
     # Wanderer those runs were played by.
     hero_class: str = DEFAULT_HERO_CLASS
+    # Additive run-stats totals; older history loads with zeroes.
+    damage_dealt: int = 0
+    damage_taken: int = 0
+    items_used: int = 0
+    duration_seconds: int = 0
+    # Additive run-mode fields: pre-mode history loads as an
+    # unscored Expedition run.
+    mode: str = DEFAULT_RUN_MODE
+    score: int = 0
+    victory: bool = False
+    # Additive: "" for non-daily runs and pre-challenge history.
+    daily_modifier: str = ""
+
 
     def describe(
         self, difficulty_label: str, hero_class_label: str | None = None
@@ -423,12 +933,30 @@ class PastRun:
         seed_text = "seed ?" if self.seed is None else f"seed {self.seed}"
         date_text = f"{self.date} " if self.date else ""
         class_text = f" {hero_class_label}" if hero_class_label else ""
-        return (
+        mode_text = ""
+        if self.mode != DEFAULT_RUN_MODE:
+            mode_text = f", {RUN_MODES[self.mode].label}"
+        if self.score:
+            mode_text += f", {self.score} pts"
+        if self.victory and self.outcome != "victory":
+            mode_text += ", won"
+        if self.daily_modifier:
+            modifier = modifier_for_key(self.daily_modifier)
+            if modifier is not None:
+                mode_text += f", daily {modifier.label}"
+        text = (
+
             f"{date_text}{difficulty_label}{class_text}: "
             f"depth {self.depth}, "
             f"{self.kills} {enemy_word}, {self.turns} turns, "
-            f"{seed_text}, {self.outcome}"
+            f"{seed_text}, {self.outcome}{mode_text}"
         )
+        if self.damage_dealt or self.damage_taken or self.items_used:
+            text += (
+                f" · dmg {self.damage_dealt}/{self.damage_taken}"
+                f" · items {self.items_used}"
+            )
+        return text
 
 
 def default_history_path() -> Path:
@@ -450,9 +978,29 @@ def _past_run_from_data(data: object) -> PastRun | None:
     date = data.get("date", "")
     outcome = data.get("outcome", "fallen")
     hero_class = data.get("hero_class", DEFAULT_HERO_CLASS)
-    if hero_class not in HERO_CLASSES:
+    if not isinstance(hero_class, str) or hero_class not in HERO_CLASSES:
         return None
-    if difficulty not in DIFFICULTIES:
+    stat_values = {}
+    for name in ("damage_dealt", "damage_taken", "items_used",
+                 "duration_seconds"):
+        value = data.get(name, 0)
+        if not (_is_int(value) and 0 <= value <= 10**9):
+            return None
+        stat_values[name] = value
+    mode = data.get("mode", DEFAULT_RUN_MODE)
+    if mode not in RUN_MODES:
+        return None
+    score = data.get("score", 0)
+    if not (_is_int(score) and score >= 0):  # type: ignore[operator]
+        return None
+    victory = data.get("victory", False)
+    if not isinstance(victory, bool):
+        return None
+    daily_modifier = data.get("daily_modifier", "")
+    if daily_modifier != "" and daily_modifier not in DAILY_MODIFIER_KEYS:
+        return None
+
+    if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
         return None
     if not (_is_int(depth) and depth >= 1):  # type: ignore[operator]
         return None
@@ -480,6 +1028,11 @@ def _past_run_from_data(data: object) -> PastRun | None:
         date=date,
         outcome=outcome,  # type: ignore[arg-type]
         hero_class=hero_class,  # type: ignore[arg-type]
+        **stat_values,  # type: ignore[arg-type]
+        mode=mode,  # type: ignore[arg-type]
+        score=score,  # type: ignore[arg-type]
+        victory=victory,
+        daily_modifier=daily_modifier,  # type: ignore[arg-type]
     )
 
 
@@ -494,7 +1047,7 @@ def load_history(path: Path | None = None) -> list[PastRun]:
     target = path if path is not None else default_history_path()
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     entries = data.get("runs") if isinstance(data, dict) else data
     if not isinstance(entries, list):
@@ -507,22 +1060,39 @@ def load_history(path: Path | None = None) -> list[PastRun]:
     return runs[:HISTORY_LIMIT]
 
 
+def _past_run_to_data(run: PastRun) -> dict:
+    data = {
+        "difficulty": run.difficulty,
+        "depth": run.depth,
+        "kills": run.kills,
+        "turns": run.turns,
+        "seed": run.seed,
+        "date": run.date,
+        "outcome": run.outcome,
+        "hero_class": run.hero_class,
+    }
+    if run.mode != DEFAULT_RUN_MODE:
+        data["mode"] = run.mode
+    if run.score:
+        data["score"] = run.score
+    if run.victory:
+        data["victory"] = True
+    if run.daily_modifier:
+        data["daily_modifier"] = run.daily_modifier
+    data["damage_dealt"] = run.damage_dealt
+    data["damage_taken"] = run.damage_taken
+    data["items_used"] = run.items_used
+    data["duration_seconds"] = run.duration_seconds
+    return data
+
+
 def history_to_data(runs: list[PastRun]) -> dict:
     return {
         "format": HISTORY_FORMAT,
         "version": HISTORY_VERSION,
         "runs": [
-            {
-                "difficulty": run.difficulty,
-                "depth": run.depth,
-                "kills": run.kills,
-                "turns": run.turns,
-                "seed": run.seed,
-                "date": run.date,
-                "outcome": run.outcome,
-                "hero_class": run.hero_class,
-            }
-            for run in runs[:HISTORY_LIMIT]
+            _past_run_to_data(run) for run in runs[:HISTORY_LIMIT]
+
         ],
     }
 
@@ -538,6 +1108,14 @@ def append_history(
     date: str | None = None,
     outcome: str = "fallen",
     hero_class: str = DEFAULT_HERO_CLASS,
+    damage_dealt: int = 0,
+    damage_taken: int = 0,
+    items_used: int = 0,
+    duration_seconds: int = 0,
+    mode: str = DEFAULT_RUN_MODE,
+    score: int = 0,
+    victory: bool = False,
+    daily_modifier: str = "",
 ) -> tuple[list[PastRun], bool]:
     """Prepend one finished run, capped, written atomically.
 
@@ -549,9 +1127,16 @@ def append_history(
     """
     existing = load_history(path)
     if (
-        difficulty not in DIFFICULTIES
+        not isinstance(difficulty, str)
+        or difficulty not in DIFFICULTIES
         or outcome not in HISTORY_OUTCOMES
+        or not isinstance(hero_class, str)
         or hero_class not in HERO_CLASSES
+        or mode not in RUN_MODES
+        or (
+            daily_modifier != ""
+            and daily_modifier not in DAILY_MODIFIER_KEYS
+        )
     ):
         return existing, False
     run = PastRun(
@@ -563,6 +1148,14 @@ def append_history(
         date=date if date is not None else datetime.date.today().isoformat(),
         outcome=outcome,
         hero_class=hero_class,
+        damage_dealt=max(0, damage_dealt),
+        damage_taken=max(0, damage_taken),
+        items_used=max(0, items_used),
+        duration_seconds=max(0, duration_seconds),
+        mode=mode,
+        score=max(0, score),
+        victory=bool(victory),
+        daily_modifier=daily_modifier,
     )
     runs = [run, *existing][:HISTORY_LIMIT]
     try:

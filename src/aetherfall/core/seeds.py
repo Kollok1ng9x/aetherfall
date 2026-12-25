@@ -66,9 +66,12 @@ def parse_seed(value: object) -> int:
             raise ValueError(
                 f"Invalid seed {value!r}: digits only, 0 to {MAX_SEED}."
             )
-        if len(text) > len(str(MAX_SEED)):
+        # Leading zeros are fine, however many: judge the length of
+        # the significant digits, not the padded text.
+        significant = text.lstrip("0") or "0"
+        if len(significant) > len(str(MAX_SEED)):
             raise ValueError(f"Seed must be between 0 and {MAX_SEED}.")
-        seed = int(text)
+        seed = int(significant)
     else:
         # ValueError for every invalid seed: callers catch one type.
         raise ValueError("Seed must be a whole number.")  # noqa: TRY004

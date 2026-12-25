@@ -38,7 +38,9 @@ with ``--mute`` / ``--no-mute``), and the fullscreen preference
 ``--fullscreen`` / ``--windowed``). All four preferences share the
 load/save helpers below and preserve each other's keys; a corrupt
 file means the default palette, normal text, sound on, and a
-windowed display.
+windowed display. It also carries the UI text scale
+(``ui_scale``: 100/125/150, press **F7** or launch with
+``--ui-scale``; see ``core/ui_scale.py``).
 """
 
 from __future__ import annotations
@@ -52,6 +54,8 @@ from aetherfall.core.accessibility import normalize_animation_speed
 from aetherfall.core.brightness import normalize_brightness
 from aetherfall.core.effects import normalize_effects_intensity
 from aetherfall.core.lore import normalize_language
+from aetherfall.core.ui_scale import normalize_ui_scale
+from aetherfall.core.save_slots import normalize_save_slot
 
 PALETTE_DEFAULT = "default"
 PALETTE_COLORBLIND = "colorblind"
@@ -90,11 +94,34 @@ _COLORBLIND_ENEMIES: dict[str, Color] = {
     # the slime's pale teal; the coil silhouette and V glyph carry
     # the rest, so poison never reads by color alone.
     "venom_viper": (150, 220, 0),
+    # Warm tan: browner/darker than every other enemy color; the
+    # domed shell + thorn spikes and T glyph carry the rest.
+    "thornback_beetle": (190, 150, 90),
     "aether_warden": _REDDISH_PURPLE,
     # Deep vermillion: darker and redder than the cultist's
     # vermillion and the imp's orange; the bulky horned silhouette,
     # P glyph, and BOSS label carry the rest.
     "pyre_tyrant": (205, 55, 25),
+    # Deep teal-green / brass / violet: separated by brightness from
+    # the slime's pale teal, the imp's orange, and the bat's sky
+    # blue; silhouettes + M/B/R glyphs carry the rest.
+    "murk_splitter": (0, 150, 110),
+    "bulwark_knight": (190, 160, 90),
+    "rift_caller": (160, 110, 240),
+    # Deep ice blue: darker and bluer than the wraith's pale frost,
+    # brighter than the golem's blue; the crowned silhouette, R
+    # glyph, and BOSS label carry the rest.
+    "frost_revenant": (110, 190, 255),
+
+    # Amber-brown: the chest it pretends to be; fangs and the M
+    # glyph carry the rest.
+    "mimic": (190, 140, 60),
+
+    # Pale lavender: lighter and greyer than the warden's reddish
+    # purple and the bat's sky blue; the crowned silhouette, N
+    # glyph, and BOSS label carry the rest.
+    "null_sovereign": (190, 180, 230),
+
 }
 _COLORBLIND_ENEMY_FALLBACK: Color = _VERMILLION
 _COLORBLIND_ITEMS: dict[str, Color] = {
@@ -108,17 +135,39 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     # Mid grey: smoke reads by brightness against every saturated
     # item color; the cloud silhouette and ~ glyph carry the rest.
     "smoke_bomb": (165, 165, 175),
+    "haste_draught": (120, 230, 255),
+    "stone_skin_elixir": (170, 165, 150),
+    "reveal_scroll": (255, 240, 170),
+    "poison_arrows": (150, 220, 0),
+    "ward_charm": (200, 200, 255),
+    "hearty_feast": (230, 160, 90),
+
+    # Bluish green: distinct from health vermillion, regen sky
+    # blue, and elixir yellow; the vial + cross glyph carry the rest.
+    "antidote": (0, 190, 140),
+
+
+    # Crafted variants: each keeps a hue no plain consumable uses
+    # (sunblood green-gold, tempest pale storm blue, vanishing
+    # violet-pink, dense smoke darker than plain smoke).
+    "sunblood_tonic": (0, 200, 140),
+    "tempest_bomb": (140, 200, 255),
+    "vanishing_scroll": (255, 140, 220),
+    "dense_smoke_bomb": (110, 115, 130),
+
 }
 _COLORBLIND_ITEM_KINDS: dict[str, Color] = {
     "potion": _VERMILLION,
     "scroll": _REDDISH_PURPLE,
     "smoke": (165, 165, 175),
+    "consumable": _SKY_BLUE,
     "key": (200, 170, 60),
     "bomb": _WHITE,
     "ammo": (190, 150, 100),
     "armor": _BLUE,
     "melee_weapon": (140, 200, 255),
     "weapon": _BLUISH_GREEN,
+    "relic": _ORANGE,
 }
 _COLORBLIND_TRAPS: dict[str, Color] = {
     "spike_trap": _WHITE,
@@ -137,12 +186,16 @@ _COLORBLIND_SHRINES: dict[str, Color] = {
     # the shield silhouette, section glyph, and inverted-triangle
     # minimap marker carry the rest.
     "ward_shrine": _SKY_BLUE,
+    # Yellow: distinct from healing/ward hues; the idol silhouette,
+    # omega glyph, and pentagon minimap marker carry the rest.
+    "god_shrine": _YELLOW,
 }
 _COLORBLIND_STATUSES: dict[str, Color] = {
     "poison": _BLUISH_GREEN,
     "regeneration": _SKY_BLUE,
     "stun": _YELLOW,
     "frozen": _SKY_BLUE,
+    "venom": (150, 220, 0),
 }
 
 # High contrast: maximum-luminance saturated colors on black. Every
@@ -161,7 +214,16 @@ _HIGH_CONTRAST_ENEMIES: dict[str, Color] = {
     "venom_viper": (173, 255, 47),
     "aether_warden": (255, 0, 255),
     "pyre_tyrant": (255, 0, 0),
+    "frost_revenant": (0, 255, 255),
+    "null_sovereign": (255, 255, 128),
+
     "thornback_beetle": (255, 215, 0),
+    "murk_splitter": (0, 220, 160),
+    "bulwark_knight": (255, 190, 90),
+    "rift_caller": (190, 120, 255),
+
+    "mimic": (255, 180, 0),
+
 }
 _HIGH_CONTRAST_ITEMS: dict[str, Color] = {
     "health_potion": (255, 0, 0),
@@ -173,17 +235,31 @@ _HIGH_CONTRAST_ITEMS: dict[str, Color] = {
     "brass_key": (255, 215, 0),
     "smoke_bomb": (220, 220, 220),
     "antidote": (0, 255, 255),
+    "haste_draught": (0, 255, 255),
+    "stone_skin_elixir": (220, 220, 220),
+    "reveal_scroll": (255, 255, 0),
+    "poison_arrows": (173, 255, 47),
+    "ward_charm": (200, 200, 255),
+    "hearty_feast": (255, 165, 0),
+
+    "sunblood_tonic": (0, 255, 170),
+    "tempest_bomb": (140, 220, 255),
+    "vanishing_scroll": (255, 140, 255),
+    "dense_smoke_bomb": (160, 160, 175),
+
 }
 _HIGH_CONTRAST_ITEM_KINDS: dict[str, Color] = {
     "potion": (255, 0, 0),
     "scroll": (255, 0, 255),
     "smoke": (220, 220, 220),
+    "consumable": (0, 255, 255),
     "key": (255, 215, 0),
     "bomb": (255, 255, 255),
     "ammo": (255, 190, 100),
     "armor": (65, 105, 255),
     "melee_weapon": (127, 212, 255),
     "weapon": (0, 255, 128),
+    "relic": (255, 170, 0),
 }
 _HIGH_CONTRAST_TRAPS: dict[str, Color] = {
     "spike_trap": (255, 255, 255),
@@ -195,9 +271,11 @@ _HIGH_CONTRAST_TRAPS: dict[str, Color] = {
 _HIGH_CONTRAST_SHRINES: dict[str, Color] = {
     "healing_shrine": (0, 255, 128),
     "ward_shrine": (0, 191, 255),
+    "god_shrine": (255, 215, 0),
 }
 _HIGH_CONTRAST_STATUSES: dict[str, Color] = {
     "poison": (0, 255, 128),
+    "venom": (173, 255, 47),
     "regeneration": (0, 191, 255),
     "stun": (255, 255, 0),
     "frozen": (173, 216, 255),
@@ -229,6 +307,39 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "chest": (255, 190, 70),
         "minimap_chest": (255, 200, 80),
         "xp": (170, 120, 255),
+        "feature_moss": (90, 220, 120),
+        "feature_vent": (255, 90, 40),
+        "feature_ice": (170, 230, 255),
+        "feature_rift": (200, 140, 255),
+        "minimap_feature": (140, 230, 200),
+
+        "secret_door": (200, 170, 110),
+        "minimap_secret": (255, 205, 110),
+
+
+        "forge": (255, 140, 60),
+        "minimap_forge": (255, 140, 60),
+
+
+        "merchant": (245, 205, 80),
+        "minimap_merchant": (245, 205, 80),
+
+
+        "campfire": (255, 150, 60),
+        "minimap_campfire": (255, 150, 60),
+
+
+        "minimap_god_shrine": (240, 200, 90),
+
+
+        "npc": (170, 240, 220),
+        "minimap_npc": (170, 240, 220),
+
+        "seasonal": (255, 210, 90),
+        "seasonal_secondary": (245, 245, 255),
+        "minimap_seasonal": (255, 210, 90),
+        "minimap_seasonal_spent": (130, 130, 140),
+        "companion": (175, 155, 255),
     },
     PALETTE_COLORBLIND: {
         "hero": _COLORBLIND_HERO,
@@ -252,6 +363,48 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "chest": _ORANGE,
         "minimap_chest": _YELLOW,
         "xp": _REDDISH_PURPLE,
+        # Biome-mechanic terrain: Okabe-Ito hues, but the shapes
+        # (+ clumps, ! vent plate, slide chevrons, rift diamond)
+        # and text warnings carry the meaning without color.
+        "feature_moss": _BLUISH_GREEN,
+        "feature_vent": _VERMILLION,
+        "feature_ice": _SKY_BLUE,
+        "feature_rift": _REDDISH_PURPLE,
+        "minimap_feature": _BLUISH_GREEN,
+
+        "secret_door": _ORANGE,
+        "minimap_secret": _ORANGE,
+
+
+        "forge": _ORANGE,
+        "minimap_forge": _ORANGE,
+        # Orange: distinct from hero yellow, shrine bluish green,
+        # ward sky blue, and boss reddish purple; the stall
+        # silhouette, $ glyph, and minimap coin carry the rest.
+        "merchant": _ORANGE,
+        "minimap_merchant": _ORANGE,
+
+
+        # Orange: warm like fire, distinct from shrine green/blue;
+        # flame silhouette + c glyph + pentagon marker carry it too.
+        "campfire": _ORANGE,
+        "minimap_campfire": _ORANGE,
+
+
+        "minimap_god_shrine": _YELLOW,
+
+
+        "npc": _BLUISH_GREEN,
+        "minimap_npc": _BLUISH_GREEN,
+
+        # Sky blue + orange: bright against the dark panel and
+        # distinct from shrine green / trap orange by the pentagon
+        # silhouette and glyph, never by color alone.
+        "seasonal": _SKY_BLUE,
+        "seasonal_secondary": _ORANGE,
+        "minimap_seasonal": _SKY_BLUE,
+        "minimap_seasonal_spent": (150, 150, 160),
+        "companion": _SKY_BLUE,
     },
     PALETTE_HIGH_CONTRAST: {
         "hero": _HIGH_CONTRAST_HERO,
@@ -275,6 +428,41 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "chest": (255, 165, 0),
         "minimap_chest": (255, 215, 0),
         "xp": (255, 0, 255),
+        "feature_moss": (0, 255, 128),
+        "feature_vent": (255, 0, 0),
+        "feature_ice": (0, 255, 255),
+        "feature_rift": (255, 0, 255),
+        "minimap_feature": (0, 255, 128),
+        "secret_door": (255, 215, 0),
+        "minimap_secret": (255, 215, 0),
+
+
+        "forge": (255, 165, 0),
+        "minimap_forge": (255, 165, 0),
+
+
+        # Orange: distinct from hero yellow, shrine bluish green,
+        # ward sky blue, and boss reddish purple; the stall
+        # silhouette, $ glyph, and minimap coin carry the rest.
+        "merchant": _ORANGE,
+        "minimap_merchant": _ORANGE,
+
+
+        "campfire": (255, 140, 0),
+        "minimap_campfire": (255, 140, 0),
+
+
+        "minimap_god_shrine": (255, 215, 0),
+
+
+        "npc": (0, 255, 255),
+        "minimap_npc": (0, 255, 255),
+
+        "seasonal": (255, 255, 0),
+        "seasonal_secondary": (0, 255, 255),
+        "minimap_seasonal": (255, 255, 0),
+        "minimap_seasonal_spent": (190, 190, 190),
+        "companion": (0, 255, 255),
     },
 }
 
@@ -394,7 +582,7 @@ def _load_settings(path: Path | None) -> dict:
     target = path if path is not None else default_settings_path()
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -403,8 +591,8 @@ def _save_settings(updates: dict, path: Path | None) -> bool:
     """Merge ``updates`` into the settings file atomically.
 
     Other keys already in the file are preserved, so palette,
-    large-text, mute, fullscreen, lighting, and reduced-motion
-    preferences share one file.
+    large-text, mute, fullscreen, lighting, reduced-motion, and
+    UI-scale preferences share one file.
     Never raises.
     """
     target = path if path is not None else default_settings_path()
@@ -535,6 +723,25 @@ def save_effects_intensity_preference(
     )
 
 
+def load_chromatic_flash_preference(path: Path | None = None) -> bool:
+    """Saved chromatic-flash flag; missing/corrupt means on.
+
+    Only an explicit ``false`` turns the F8 hit-flash option
+    off, so older settings files get the effect (intensity and
+    reduced motion still gate it at draw time).
+    """
+    return _load_settings(path).get("chromatic_flash") is not False
+
+
+def save_chromatic_flash_preference(
+    chromatic_flash: bool, path: Path | None = None
+) -> bool:
+    """Persist the chromatic-flash flag atomically; False if failed."""
+    return _save_settings(
+        {"chromatic_flash": bool(chromatic_flash)}, path
+    )
+
+
 def load_lore_preference(path: Path | None = None) -> bool:
     """Saved lore flag; missing/corrupt settings mean lore on.
 
@@ -550,7 +757,7 @@ def save_lore_preference(lore: bool, path: Path | None = None) -> bool:
 
 
 def load_language_preference(path: Path | None = None) -> str:
-    """Saved lore language (``en``/``pt``); corrupt means English."""
+    """Saved lore language (``en``/``pt``/``es``); corrupt: English."""
     return normalize_language(_load_settings(path).get("language"))
 
 
@@ -594,3 +801,150 @@ def save_tutorial_seen_preference(
 ) -> bool:
     """Persist the tutorial-seen flag atomically; False if write failed."""
     return _save_settings({"tutorial_seen": bool(seen)}, path)
+
+
+def load_music_preference(path: Path | None = None) -> bool:
+    """Saved ambient-music flag; missing/corrupt settings mean on.
+
+    Only an explicit ``false`` turns it off, so settings files from
+    before the music existed (no ``music`` key) get the loops.
+    """
+    return _load_settings(path).get("music") is not False
+
+
+def save_music_preference(music: bool, path: Path | None = None) -> bool:
+    """Persist the ambient-music flag atomically; False if write failed."""
+    return _save_settings({"music": bool(music)}, path)
+
+
+def normalize_music_volume(value: object) -> int:
+    """A music volume percent in [0, 100]; junk means the default 35."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 35
+    return max(0, min(100, int(value)))
+
+
+def load_music_volume_preference(path: Path | None = None) -> int:
+    """Saved music volume percent; missing/corrupt means 35."""
+    return normalize_music_volume(_load_settings(path).get("music_volume"))
+
+
+def save_music_volume_preference(
+    volume: int, path: Path | None = None
+) -> bool:
+    """Persist the music volume percent; False if the write failed."""
+    return _save_settings(
+        {"music_volume": normalize_music_volume(volume)}, path
+    )
+
+
+def load_speedrun_preference(path: Path | None = None) -> bool:
+    """Saved speedrun-timer flag; missing/corrupt means off (opt-in)."""
+    return _load_settings(path).get("speedrun") is True
+
+
+def save_speedrun_preference(
+    enabled: bool, path: Path | None = None
+) -> bool:
+    """Persist the speedrun flag atomically; False if write failed."""
+    return _save_settings({"speedrun": bool(enabled)}, path)
+
+def load_seasonal_events_preference(path: Path | None = None) -> bool:
+    """Saved seasonal-events flag; missing/corrupt means on.
+
+    Only an explicit ``false`` turns festival dressing and the
+    seasonal offering off, so older settings files get the
+    festivals when their windows arrive (see core/seasonal.py).
+    """
+    return _load_settings(path).get("seasonal_events") is not False
+
+
+def save_seasonal_events_preference(
+    enabled: bool, path: Path | None = None
+) -> bool:
+    """Persist the seasonal-events flag; False if the write failed."""
+    return _save_settings({"seasonal_events": bool(enabled)}, path)
+def load_companion_preference(path: Path | None = None) -> bool:
+    """Saved companion flag; missing/corrupt settings mean on.
+
+    Only an explicit ``false`` dismisses the aether sprite, so
+    settings files from before the companion existed get it.
+    """
+    return _load_settings(path).get("companion") is not False
+
+
+def save_companion_preference(
+    companion: bool, path: Path | None = None
+) -> bool:
+    """Persist the companion flag atomically; False if write failed."""
+    return _save_settings({"companion": bool(companion)}, path)
+
+
+
+def load_text_spacing_preference(path: Path | None = None) -> bool:
+    """Saved dyslexia-friendly text-spacing flag; corrupt means off."""
+    return _load_settings(path).get("text_spacing") is True
+
+
+def save_text_spacing_preference(
+    text_spacing: bool, path: Path | None = None
+) -> bool:
+    """Persist the text-spacing flag atomically; False if write failed."""
+    return _save_settings({"text_spacing": bool(text_spacing)}, path)
+
+
+def load_ui_scale_preference(path: Path | None = None) -> int:
+    """Saved UI text scale; missing/corrupt settings mean 100%."""
+    return normalize_ui_scale(_load_settings(path).get("ui_scale"))
+
+
+def save_ui_scale_preference(scale: int, path: Path | None = None) -> bool:
+    """Persist the UI text scale atomically; False if write failed."""
+    return _save_settings({"ui_scale": normalize_ui_scale(scale)}, path)
+
+
+def load_hint_preferences(path: Path | None = None) -> tuple[bool, frozenset[str]]:
+    """Saved (hints_enabled, seen_hint_ids); defaults on/none seen.
+
+    Only an explicit ``false`` disables hints, so settings files
+    from before tutorial hints existed get them on first run. The
+    seen ids are normalized by ``core/hints.py``; importing it here
+    (rather than at module top) keeps palette free of a hard
+    dependency cycle if hints ever needs palette data.
+    """
+    from aetherfall.core.hints import normalize_seen_hints
+
+    data = _load_settings(path)
+    return (
+        data.get("hints_enabled") is not False,
+        normalize_seen_hints(data.get("hints_seen")),
+    )
+
+
+def save_hint_preferences(
+    enabled: bool,
+    seen: frozenset[str] | set[str],
+    path: Path | None = None,
+) -> bool:
+    """Persist hint on/off + seen ids atomically; False if failed."""
+    from aetherfall.core.hints import HINT_IDS
+
+    return _save_settings(
+        {
+            "hints_enabled": bool(enabled),
+            "hints_seen": [hint for hint in HINT_IDS if hint in seen],
+        },
+        path,
+    )
+
+
+def load_save_slot_preference(path: Path | None = None) -> int:
+    """Saved save-slot selection (1-3); missing/corrupt means slot 1."""
+    return normalize_save_slot(_load_settings(path).get("save_slot"))
+
+
+def save_save_slot_preference(
+    slot: int, path: Path | None = None
+) -> bool:
+    """Persist the save-slot selection; False if the write failed."""
+    return _save_settings({"save_slot": normalize_save_slot(slot)}, path)

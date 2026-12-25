@@ -92,6 +92,7 @@ def menu_layout(
     visual_rows: int,
     *,
     large_text: bool = False,
+    text_spacing: bool = False,
 ) -> MenuLayout:
     """Panel/title/row geometry, centered on the board area.
 
@@ -101,9 +102,22 @@ def menu_layout(
     """
     width = min(panel_width(large_text), board_width - 16)
     spacing = ROW_SPACING_LARGE if large_text else ROW_SPACING
+    if text_spacing:
+        # Dyslexia-friendly line tracking; the panel grows with
+        # the rows (clamped to the board like any long menu).
+        spacing += 2
     title_block = TITLE_BLOCK_LARGE if large_text else TITLE_BLOCK
+    max_height = board_height - 16
+    if visual_rows > 0:
+        # When the natural height would be clamped by the board,
+        # tighten the row pitch instead so every row still lands
+        # inside the panel (the menu grew: mode/daily/speedrun
+        # lines pushed large text past the clamp).
+        budget = max_height - TOP_PAD - title_block - BOTTOM_PAD
+        if visual_rows * spacing > budget:
+            spacing = max(1, budget // visual_rows)
     height = TOP_PAD + title_block + visual_rows * spacing + BOTTOM_PAD
-    height = min(height, board_height - 16)
+    height = min(height, max_height)
     left = (board_width - width) // 2
     top = max(8, (board_height - height) // 2)
     center_x = left + width // 2

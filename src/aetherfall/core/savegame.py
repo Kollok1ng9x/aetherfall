@@ -6,11 +6,12 @@ save raises :class:`SaveError` with a readable reason instead of crashing
 the game or producing an impossible state (a hero inside a wall, negative
 arrows, HP above max, and so on).
 
-Layout (version 1)::
+Layout (version 2; version 1 saves are upgraded by
+:mod:`aetherfall.core.save_migration` before validation)::
 
     {
       "format": "aetherfall-save",
-      "version": 1,
+      "version": 2,
       "game_version": "0.3.0",
       "seed": 42, "daily": false, "smoke_turns": 0,
       "level": 2, "turn_count": 37,
@@ -23,12 +24,22 @@ Layout (version 1)::
       "traps": [ ...trap... ],   // additive; older saves load with none
       "doors": [ ...door... ],   // additive; older saves load with none
       "shrines": [ ...shrine... ], // additive; older saves load with none
+      "gold": 0, "merchant": null,   // additive; older saves: 0 / none
+
+      "campfires": [ ...campfire... ], // additive; older saves load with none
+
+
+      "god_shrine": {...} | null, "patron": "kaelith" | null, // additive
+
       // "daily" (daily-run flag), "smoke_turns" (active smoke),
       // fighter
       // "is_elite"/"elite_drop"/"elite_drop_claimed" and the elite
-      // affix fields ("elite_affix", "affix_*"), item
-      // "effect" (scrolls), and status "breaks_on_damage" (frozen)
-      // are likewise additive optional fields
+      // affix fields ("elite_affix", "affix_*"), fighter
+      // "behavior"/"ai_state" (enemy AI), item
+      // "effect" (scrolls), status "breaks_on_damage" (frozen), and
+      // the enchanted-gear fields (item "enchant"/"enchant_score"/
+      // "lifesteal"/"thorns", fighter "armor_enchant"/"weapon_enchant"
+      // and friends) are likewise additive optional fields
       "inventory": {"health_potion": 1, "short_bow": 1, "arrows": 9},
       "explored": [[x, y], ...],
       "log": ["..."],
@@ -42,16 +53,40 @@ on load, which keeps the save honest if view rules ever change.
 
 from __future__ import annotations
 
+from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
+
+from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
+
 from aetherfall.core.combat import Fighter
 from aetherfall.core.doors import LockedDoor
+from aetherfall.core.enemy_ai import AI_STATES, BEHAVIORS
+from aetherfall.core.enemy_wave2 import BEHAVIORS as WAVE2_BEHAVIORS
+
+from aetherfall.core.forge import FORGE_CHOICES, FORGE_MAX_TIER, Forge
+
+
+from aetherfall.core.gods import GodShrine, validate_offered
+
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
+from aetherfall.core.secret_rooms import SecretRoom
+
+from aetherfall.core.merchant import Merchant, StockEntry
+
+
+from aetherfall.core.npcs import (
+    PERSONAS_BY_KEY,
+    QUEST_KINDS,
+    Npc,
+    NpcQuest,
+)
+
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
 from aetherfall.core.traps import Trap
 
 SAVE_FORMAT = "aetherfall-save"
-SAVE_VERSION = 1
+SAVE_VERSION = 2
 
 # Generous sanity caps (real saves are ~15 KB on a 44x28 grid): a
 # corrupt or hostile file must fail with SaveError, not exhaust memory
@@ -62,12 +97,21 @@ MAX_STATUSES = 64
 
 _ITEM_KINDS = (
     "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon", "scroll",
-    "key", "smoke",
+    "key", "smoke", "relic", "consumable",
 )
 
 
 class SaveError(ValueError):
-    """Raised when save data is missing, corrupt, or from another version."""
+    """Raised when save data is missing, corrupt, or from another version.
+
+    ``recovery_prompt``/``recovery_candidates`` are attached by the
+    file loader when backup inspection was possible (see
+    :mod:`aetherfall.core.save_migration`); they are prompt *data*
+    for a UI to offer an explicit backup load, never an implicit one.
+    """
+
+    recovery_prompt: object | None = None
+    recovery_candidates: tuple = ()
 
 
 # -- serialization ---------------------------------------------------------
@@ -105,8 +149,16 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         ),
         "statuses": [status_to_dict(status) for status in fighter.statuses],
         "aiming": fighter.aiming,
+        "aiming_at": fighter.aiming_at,
         "alerted_turns": fighter.alerted_turns,
         "is_boss": fighter.is_boss,
+        "boss_phase": fighter.boss_phase,
+        "boss_telegraph_kind": fighter.boss_telegraph_kind,
+        "boss_telegraph_target": list(fighter.boss_telegraph_target),
+        "boss_special_cooldown": fighter.boss_special_cooldown,
+        "boss_fight_turns": fighter.boss_fight_turns,
+        "boss_enrage": fighter.boss_enrage,
+        "boss_phase_triggered": fighter.boss_phase_triggered,
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
         "elite_drop_claimed": fighter.elite_drop_claimed,
@@ -120,6 +172,9 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         "affix_fuse_turns": fighter.affix_fuse_turns,
         "affix_fuse": fighter.affix_fuse,
         "affix_primed_turn": fighter.affix_primed_turn,
+        "is_champion": fighter.is_champion,
+        "champion_drop": fighter.champion_drop,
+        "champion_drop_claimed": fighter.champion_drop_claimed,
         "stun_immunity": fighter.stun_immunity,
         "armor_bonus": fighter.armor_bonus,
         "armor_key": fighter.armor_key,
@@ -127,6 +182,40 @@ def fighter_to_dict(fighter: Fighter) -> dict:
         "weapon_bonus": fighter.weapon_bonus,
         "weapon_key": fighter.weapon_key,
         "weapon_name": fighter.weapon_name,
+        "behavior": fighter.behavior,
+        "ai_state": fighter.ai_state,
+        # Enemy wave 2 behavior state (additive; older saves omit
+        # these and load as plain fighters).
+        "uid": fighter.uid,
+        "shield_hp": fighter.shield_hp,
+        "shield_max": fighter.shield_max,
+        "shield_regen_delay": fighter.shield_regen_delay,
+        "split_generation": fighter.split_generation,
+        "summon_cooldown": fighter.summon_cooldown,
+        "summons_made": fighter.summons_made,
+        "is_summoned": fighter.is_summoned,
+        "summon_owner_uid": fighter.summon_owner_uid,
+        "arrival_delay_turns": fighter.arrival_delay_turns,
+
+        # Additive enchanted-gear fields; older saves omit them and
+        # load as unenchanted.
+        "armor_enchant": fighter.armor_enchant,
+        "armor_enchant_score": fighter.armor_enchant_score,
+        "armor_thorns": fighter.armor_thorns,
+        "weapon_enchant": fighter.weapon_enchant,
+        "weapon_enchant_score": fighter.weapon_enchant_score,
+        "weapon_lifesteal": fighter.weapon_lifesteal,
+
+
+        # Additive (forge rooms); older saves omit both and load 0.
+        "forge_weapon_bonus": fighter.forge_weapon_bonus,
+        "forge_armor_bonus": fighter.forge_armor_bonus,
+
+
+        # Additive campfire bonuses; older saves omit both (0).
+        "sharpen_bonus": fighter.sharpen_bonus,
+        "arrow_bonus": fighter.arrow_bonus,
+
     }
 
 
@@ -140,12 +229,24 @@ def item_to_dict(item: Item) -> dict:
         "range": item.range,
         "amount": item.amount,
         "status_on_hit": item.status_on_hit,
+        "secondary_status_on_hit": item.secondary_status_on_hit,
         "cures_status": item.cures_status,
         "grants_status": item.grants_status,
         "defense_bonus": item.defense_bonus,
         "attack_bonus": item.attack_bonus,
         "effect": item.effect,
         "smoke_turns": item.smoke_turns,
+        # Additive enchanted-gear fields; older saves omit them and
+        # load as unenchanted. The saved name/bonus already include
+        # the enchantment, so loading never re-applies it.
+        "enchant": item.enchant,
+        "enchant_score": item.enchant_score,
+        "lifesteal": item.lifesteal,
+        "thorns": item.thorns,
+
+        "duration": item.duration,
+        "damage_delta": item.damage_delta,
+
         "color": list(item.color),
         "position": list(item.position),
     }
@@ -168,6 +269,7 @@ def trap_to_dict(trap: Trap) -> dict:
         "duration": trap.duration,
         "armed": trap.armed,
         "armed_at_turn": trap.armed_at_turn,
+        "armed_by": trap.armed_by,
     }
 
 
@@ -176,6 +278,20 @@ def door_to_dict(door: LockedDoor) -> dict:
         "position": list(door.position),
         "alcove": list(door.alcove),
         "locked": door.locked,
+    }
+
+
+def secret_to_dict(secret: SecretRoom) -> dict:
+    return {
+        "door": list(secret.door),
+        "entry": list(secret.entry),
+        "tiles": [list(tile) for tile in secret.tiles],
+        "chest": list(secret.chest),
+        "mimic": secret.mimic,
+        "revealed": secret.revealed,
+        "opened": secret.opened,
+        "chest_opened": secret.chest_opened,
+        "hinted": secret.hinted,
     }
 
 
@@ -192,6 +308,74 @@ def shrine_to_dict(shrine: Shrine) -> dict:
         # and load as healing shrines.
         "effect": shrine.effect,
         "ward_turns": shrine.ward_turns,
+    }
+
+
+def forge_to_dict(forge: Forge | None) -> dict | None:
+    if forge is None:
+        return None
+    return {
+        "position": list(forge.position),
+        "spent": forge.spent,
+        "choice": forge.choice,
+    }
+
+
+def merchant_to_dict(merchant: Merchant) -> dict:
+    return {
+        "name": merchant.name,
+        "position": list(merchant.position),
+        "glyph": merchant.glyph,
+        "color": list(merchant.color),
+        "stock": [
+            {"key": entry.key, "price": entry.price, "quantity": entry.quantity}
+            for entry in merchant.stock
+        ],
+
+    }
+
+
+def campfire_to_dict(campfire: Campfire) -> dict:
+    return {
+        "position": list(campfire.position),
+        "spent": campfire.spent,
+        "choice": campfire.choice,
+
+    }
+
+
+def god_shrine_to_dict(shrine: GodShrine | None) -> dict | None:
+    if shrine is None:
+        return None
+    return {
+        "position": list(shrine.position),
+        "offered": list(shrine.offered),
+        "spent": shrine.spent,
+
+    }
+
+
+def npc_to_dict(npc: Npc) -> dict:
+    # Additive: older saves omit "npcs"/"npc_quest"/"npc_offer"
+    # and load with no wanderer and no errand.
+    return {"key": npc.key, "position": list(npc.position)}
+
+
+def quest_to_dict(quest: NpcQuest | None) -> dict | None:
+    if quest is None:
+        return None
+    return {
+        "kind": quest.kind,
+        "target_key": quest.target_key,
+        "target_name": quest.target_name,
+        "needed": quest.needed,
+        "progress": quest.progress,
+        "reward_key": quest.reward_key,
+        "reward_name": quest.reward_name,
+        "reward_amount": quest.reward_amount,
+        "giver_name": quest.giver_name,
+        "accepted_level": quest.accepted_level,
+
     }
 
 
@@ -314,6 +498,31 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         not (is_boss and is_elite),
         f"Save field '{field}' is both boss and elite.",
     )
+    # Additive: older saves load with the boss phase untriggered.
+    boss_phase_triggered = _as_bool(
+        data.get("boss_phase_triggered", False),  # type: ignore[union-attr]
+        f"{field}.boss_phase_triggered",
+    )
+    _require(
+        is_boss or not boss_phase_triggered,
+        f"Save field '{field}' has a boss phase but is not a boss.",
+    )
+    # Champion fields are additive: older saves load with no
+    # champions. A champion is never also boss or elite.
+    is_champion = _as_bool(data.get("is_champion", False), f"{field}.is_champion")  # type: ignore[union-attr]
+    champion_drop = data.get("champion_drop", "")  # type: ignore[union-attr]
+    _require(
+        isinstance(champion_drop, str),
+        f"Save field '{field}.champion_drop' must be text.",
+    )
+    _require(
+        not (is_champion and (is_boss or is_elite)),
+        f"Save field '{field}' is champion and boss/elite.",
+    )
+    _require(
+        is_champion or not champion_drop,
+        f"Save field '{field}' has a champion drop but is not a champion.",
+    )
     weapon_key = data.get("weapon_key", "")  # type: ignore[union-attr]
     weapon_name = data.get("weapon_name", "")  # type: ignore[union-attr]
     _require(isinstance(weapon_key, str), f"Save field '{field}.weapon_key' must be text.")
@@ -359,6 +568,120 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
             and value <= cap,
             f"Save field '{field}.{affix_field}' must be <= {cap}.",
         )
+    # Behavior fields are additive: older saves load as plain chase
+    # and Game.from_save_data backfills from the enemy template.
+    behavior = data.get("behavior", "")  # type: ignore[union-attr]
+    _require(
+        behavior in BEHAVIORS or behavior in WAVE2_BEHAVIORS,
+        f"Save field '{field}.behavior' is not a known behavior.",
+    )
+    ai_state = data.get("ai_state", "")  # type: ignore[union-attr]
+    _require(
+        ai_state in AI_STATES,
+        f"Save field '{field}.ai_state' is not a known AI state.",
+    )
+    # Enemy wave 2 numeric fields are capped (mirrors
+    # core/enemy_wave2.py) so a hand-edited save cannot mint an
+    # unkillable shield/summon hose.
+    for behavior_field, cap in (
+        ("shield_hp", 30),
+        ("shield_max", 30),
+        ("shield_regen_delay", 9),
+        ("split_generation", 1),
+        ("summon_cooldown", 9),
+        ("summons_made", 4),
+        ("arrival_delay_turns", 9),
+    ):
+        value = data.get(behavior_field, 0)  # type: ignore[union-attr]
+        _require(
+            isinstance(value, int) and not isinstance(value, bool)
+            and 0 <= value <= cap,
+            f"Save field '{field}.{behavior_field}' must be 0..{cap}.",
+        )
+    _require(
+        data.get("shield_hp", 0) <= data.get("shield_max", 0),  # type: ignore[union-attr]
+        f"Save field '{field}.shield_hp' exceeds shield max.",
+    )
+    # Boss-mechanics fields are additive: older saves load as a
+    # phase-1 boss with no pending special. Only a boss may carry
+    # non-default values.
+    boss_phase = _as_int(data.get("boss_phase", 1), f"{field}.boss_phase", minimum=1)  # type: ignore[union-attr]
+    _require(boss_phase <= 3, f"Save field '{field}.boss_phase' must be 1..3.")
+    boss_telegraph_kind = data.get("boss_telegraph_kind", "")  # type: ignore[union-attr]
+    _require(
+        boss_telegraph_kind in TELEGRAPH_KINDS,
+        f"Save field '{field}.boss_telegraph_kind' is not a known special.",
+    )
+    raw_target = data.get("boss_telegraph_target", [-1, -1])  # type: ignore[union-attr]
+    _require(
+        isinstance(raw_target, list)
+        and len(raw_target) == 2
+        and all(
+            isinstance(value, int) and not isinstance(value, bool)
+            and -1 <= value <= MAX_GRID_DIMENSION
+            for value in raw_target
+        ),
+        f"Save field '{field}.boss_telegraph_target' must be [x, y].",
+    )
+    boss_telegraph_target = (raw_target[0], raw_target[1])
+    _require(
+        bool(boss_telegraph_kind) == (boss_telegraph_target != (-1, -1)),
+        f"Save field '{field}' has a boss special without a marked tile.",
+    )
+    boss_special_cooldown = _as_int(
+        data.get("boss_special_cooldown", 3),  # type: ignore[union-attr]
+        f"{field}.boss_special_cooldown", minimum=0,
+    )
+    _require(
+        boss_special_cooldown <= 99,
+        f"Save field '{field}.boss_special_cooldown' must be <= 99.",
+    )
+    boss_fight_turns = _as_int(
+        data.get("boss_fight_turns", 0), f"{field}.boss_fight_turns", minimum=0  # type: ignore[union-attr]
+    )
+    boss_enrage = _as_int(
+        data.get("boss_enrage", 0), f"{field}.boss_enrage", minimum=0  # type: ignore[union-attr]
+    )
+    _require(
+        boss_enrage <= ENRAGE_MAX_STACKS,
+        f"Save field '{field}.boss_enrage' must be <= {ENRAGE_MAX_STACKS}.",
+    )
+    _require(
+        is_boss
+        or (
+            boss_phase == 1
+            and not boss_telegraph_kind
+            and boss_fight_turns == 0
+            and boss_enrage == 0
+        ),
+        f"Save field '{field}' has boss mechanics but is not a boss.",
+
+    )
+    # Additive enchanted-gear fields; older saves omit them.
+    armor_enchant = data.get("armor_enchant", "")  # type: ignore[union-attr]
+    weapon_enchant = data.get("weapon_enchant", "")  # type: ignore[union-attr]
+    _require(
+        isinstance(armor_enchant, str),
+        f"Save field '{field}.armor_enchant' must be text.",
+    )
+    _require(
+        isinstance(weapon_enchant, str),
+        f"Save field '{field}.weapon_enchant' must be text.",
+
+    )
+
+    # Campfire bonuses are additive (older saves: 0) and capped:
+    # a hand-edited save cannot sharpen past the campfire cap.
+    for bonus_field in ("sharpen_bonus", "arrow_bonus"):
+        value = data.get(bonus_field, 0)  # type: ignore[union-attr]
+        _require(
+            isinstance(value, int) and not isinstance(value, bool)
+            and 0 <= value <= 3,
+            f"Save field '{field}.{bonus_field}' must be an integer in [0, 3].",
+        )
+
+    aiming_at = _as_int(data.get("aiming_at", 0), f"{field}.aiming_at", minimum=0)  # type: ignore[union-attr]
+    _require(aiming_at <= 1, f"Save field '{field}.aiming_at' must be 0 or 1.")
     return Fighter(
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
         hp=hp,
@@ -380,8 +703,16 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         ),
         statuses=statuses,
         aiming=_as_bool(data.get("aiming", False), f"{field}.aiming"),  # type: ignore[union-attr]
+        aiming_at=aiming_at,
         alerted_turns=_as_int(data.get("alerted_turns", 0), f"{field}.alerted_turns", minimum=0),  # type: ignore[union-attr]
         is_boss=is_boss,
+        boss_phase=boss_phase,
+        boss_telegraph_kind=boss_telegraph_kind,
+        boss_telegraph_target=boss_telegraph_target,
+        boss_special_cooldown=boss_special_cooldown,
+        boss_fight_turns=boss_fight_turns,
+        boss_enrage=boss_enrage,
+        boss_phase_triggered=boss_phase_triggered,
         is_elite=is_elite,
         elite_drop=elite_drop,
         elite_drop_claimed=_as_bool(
@@ -417,6 +748,12 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
             data.get("affix_primed_turn", 0),  # type: ignore[union-attr]
             f"{field}.affix_primed_turn", minimum=0,
         ),
+        is_champion=is_champion,
+        champion_drop=champion_drop,
+        champion_drop_claimed=_as_bool(
+            data.get("champion_drop_claimed", False),  # type: ignore[union-attr]
+            f"{field}.champion_drop_claimed",
+        ),
         stun_immunity=_as_int(
             data.get("stun_immunity", 0), f"{field}.stun_immunity", minimum=0  # type: ignore[union-attr]
         ),
@@ -430,6 +767,76 @@ def fighter_from_dict(data: object, field: str) -> Fighter:
         ),
         weapon_key=weapon_key,
         weapon_name=weapon_name,
+        behavior=behavior,
+        ai_state=ai_state,
+        uid=_as_int(data.get("uid", 0), f"{field}.uid", minimum=0),  # type: ignore[union-attr]
+        shield_hp=_as_int(
+            data.get("shield_hp", 0), f"{field}.shield_hp", minimum=0  # type: ignore[union-attr]
+        ),
+        shield_max=_as_int(
+            data.get("shield_max", 0), f"{field}.shield_max", minimum=0  # type: ignore[union-attr]
+        ),
+        shield_regen_delay=_as_int(
+            data.get("shield_regen_delay", 0),  # type: ignore[union-attr]
+            f"{field}.shield_regen_delay", minimum=0,
+        ),
+        split_generation=_as_int(
+            data.get("split_generation", 0),  # type: ignore[union-attr]
+            f"{field}.split_generation", minimum=0,
+        ),
+        summon_cooldown=_as_int(
+            data.get("summon_cooldown", 0),  # type: ignore[union-attr]
+            f"{field}.summon_cooldown", minimum=0,
+        ),
+        summons_made=_as_int(
+            data.get("summons_made", 0), f"{field}.summons_made", minimum=0  # type: ignore[union-attr]
+        ),
+        is_summoned=_as_bool(
+            data.get("is_summoned", False), f"{field}.is_summoned"  # type: ignore[union-attr]
+        ),
+        summon_owner_uid=_as_int(
+            data.get("summon_owner_uid", 0),  # type: ignore[union-attr]
+            f"{field}.summon_owner_uid", minimum=0,
+        ),
+        arrival_delay_turns=_as_int(
+            data.get("arrival_delay_turns", 0),  # type: ignore[union-attr]
+            f"{field}.arrival_delay_turns", minimum=0,
+
+        ),
+        armor_enchant=armor_enchant,
+        armor_enchant_score=_as_int(
+            data.get("armor_enchant_score", 0),  # type: ignore[union-attr]
+            f"{field}.armor_enchant_score",
+            minimum=0,
+        ),
+        armor_thorns=_as_int(
+            data.get("armor_thorns", 0), f"{field}.armor_thorns", minimum=0  # type: ignore[union-attr]
+        ),
+        weapon_enchant=weapon_enchant,
+        weapon_enchant_score=_as_int(
+            data.get("weapon_enchant_score", 0),  # type: ignore[union-attr]
+            f"{field}.weapon_enchant_score",
+            minimum=0,
+        ),
+        weapon_lifesteal=_as_int(
+            data.get("weapon_lifesteal", 0),  # type: ignore[union-attr]
+            f"{field}.weapon_lifesteal",
+            minimum=0,
+
+        ),
+        forge_weapon_bonus=_as_forge_tier(
+            data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
+            f"{field}.forge_weapon_bonus",
+        ),
+        forge_armor_bonus=_as_forge_tier(
+            data.get("forge_armor_bonus", 0),  # type: ignore[union-attr]
+            f"{field}.forge_armor_bonus",
+
+        ),
+
+        sharpen_bonus=data.get("sharpen_bonus", 0),  # type: ignore[union-attr]
+        arrow_bonus=data.get("arrow_bonus", 0),  # type: ignore[union-attr]
+
     )
 
 
@@ -437,7 +844,10 @@ def item_from_dict(data: object, field: str) -> Item:
     _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
     kind = _as_str(data.get("kind"), f"{field}.kind")  # type: ignore[union-attr]
     _require(kind in _ITEM_KINDS, f"Save field '{field}.kind' is not a known item kind.")
-    for optional in ("status_on_hit", "cures_status", "grants_status"):
+    for optional in (
+        "status_on_hit", "secondary_status_on_hit",
+        "cures_status", "grants_status",
+    ):
         value = data.get(optional)  # type: ignore[union-attr]
         _require(
             value is None or (isinstance(value, str) and bool(value)),
@@ -445,6 +855,9 @@ def item_from_dict(data: object, field: str) -> Item:
         )
     effect = data.get("effect", "")  # type: ignore[union-attr]
     _require(isinstance(effect, str), f"Save field '{field}.effect' must be text.")
+    # Additive enchanted-gear field; older saves omit it.
+    enchant = data.get("enchant", "")  # type: ignore[union-attr]
+    _require(isinstance(enchant, str), f"Save field '{field}.enchant' must be text.")
     return Item(
         key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
         name=_as_str(data.get("name"), f"{field}.name"),  # type: ignore[union-attr]
@@ -456,6 +869,8 @@ def item_from_dict(data: object, field: str) -> Item:
         range=_as_int(data.get("range", 0), f"{field}.range", minimum=0),  # type: ignore[union-attr]
         amount=_as_int(data.get("amount", 1), f"{field}.amount", minimum=1),  # type: ignore[union-attr]
         status_on_hit=data.get("status_on_hit"),  # type: ignore[union-attr]
+        # Additive: older saves omit it and load as a plain item.
+        secondary_status_on_hit=data.get("secondary_status_on_hit"),  # type: ignore[union-attr]
         cures_status=data.get("cures_status"),  # type: ignore[union-attr]
         grants_status=data.get("grants_status"),  # type: ignore[union-attr]
         defense_bonus=_as_int(
@@ -468,6 +883,25 @@ def item_from_dict(data: object, field: str) -> Item:
         # Additive: older saves have no smoke_turns and load as 0.
         smoke_turns=_as_int(
             data.get("smoke_turns", 0), f"{field}.smoke_turns", minimum=0
+        ),
+        enchant=enchant,
+        enchant_score=_as_int(
+            data.get("enchant_score", 0), f"{field}.enchant_score", minimum=0  # type: ignore[union-attr]
+        ),
+        lifesteal=_as_int(
+            data.get("lifesteal", 0), f"{field}.lifesteal", minimum=0  # type: ignore[union-attr]
+        ),
+        thorns=_as_int(
+            data.get("thorns", 0), f"{field}.thorns", minimum=0  # type: ignore[union-attr]
+
+        ),
+        # Additive (item wave 2): older saves load as 0/0.
+        duration=_as_int(
+            data.get("duration", 0), f"{field}.duration", minimum=0
+        ),
+        damage_delta=_as_int(
+            data.get("damage_delta", 0), f"{field}.damage_delta"
+
         ),
     )
 
@@ -485,6 +919,8 @@ def trap_from_dict(data: object, field: str) -> Trap:
         and effect in ("", "dart", "alarm", "teleport"),
         f"Save field '{field}.effect' must be a known trap effect.",
     )
+    armed_by = _as_int(data.get("armed_by", 0), f"{field}.armed_by", minimum=0)  # type: ignore[union-attr]
+    _require(armed_by <= 1, f"Save field '{field}.armed_by' must be 0 or 1.")
     glyph = data.get("glyph", "^")  # type: ignore[union-attr]
     _require(
         isinstance(glyph, str) and len(glyph) == 1,
@@ -506,6 +942,7 @@ def trap_from_dict(data: object, field: str) -> Trap:
         duration=_as_int(data.get("duration", 6), f"{field}.duration", minimum=1),  # type: ignore[union-attr]
         armed=_as_bool(data.get("armed", False), f"{field}.armed"),  # type: ignore[union-attr]
         armed_at_turn=_as_int(data.get("armed_at_turn", -1), f"{field}.armed_at_turn", minimum=-1),  # type: ignore[union-attr]
+        armed_by=armed_by,
     )
 
 
@@ -516,6 +953,63 @@ def door_from_dict(data: object, field: str) -> LockedDoor:
         alcove=_as_position(data.get("alcove"), f"{field}.alcove"),  # type: ignore[union-attr]
         locked=_as_bool(data.get("locked", True), f"{field}.locked"),  # type: ignore[union-attr]
     )
+
+
+def secret_from_dict(data: object, field: str) -> SecretRoom:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    tiles_data = data.get("tiles")  # type: ignore[union-attr]
+    _require(
+        isinstance(tiles_data, list) and len(tiles_data) == 6,
+        f"Save field '{field}.tiles' must list the 6 chamber tiles.",
+    )
+    tiles = tuple(
+        _as_position(entry, f"{field}.tiles[{index}]")
+        for index, entry in enumerate(tiles_data)  # type: ignore[arg-type]
+    )
+    _require(
+        len(set(tiles)) == len(tiles),
+        f"Save field '{field}.tiles' has a duplicate tile.",
+    )
+    secret = SecretRoom(
+        door=_as_position(data.get("door"), f"{field}.door"),  # type: ignore[union-attr]
+        entry=_as_position(data.get("entry"), f"{field}.entry"),  # type: ignore[union-attr]
+        tiles=tiles,
+        chest=_as_position(data.get("chest"), f"{field}.chest"),  # type: ignore[union-attr]
+        mimic=_as_bool(data.get("mimic", False), f"{field}.mimic"),  # type: ignore[union-attr]
+        revealed=_as_bool(data.get("revealed", False), f"{field}.revealed"),  # type: ignore[union-attr]
+        opened=_as_bool(data.get("opened", False), f"{field}.opened"),  # type: ignore[union-attr]
+        chest_opened=_as_bool(  # type: ignore[union-attr]
+            data.get("chest_opened", False), f"{field}.chest_opened"
+        ),
+        hinted=_as_bool(data.get("hinted", False), f"{field}.hinted"),  # type: ignore[union-attr]
+    )
+    # State the game itself can never produce is a corrupt save:
+    # opening reveals, and the chest waits behind the door.
+    _require(
+        not secret.opened or secret.revealed,
+        f"Save field '{field}' is open but never revealed.",
+    )
+    _require(
+        not secret.chest_opened or secret.opened,
+        f"Save field '{field}' has an opened chest behind a shut door.",
+    )
+    _require(
+        secret.chest in secret.tiles,
+        f"Save field '{field}.chest' is outside the chamber.",
+    )
+    _require(
+        secret.door not in secret.tiles
+        and secret.entry not in secret.tiles
+        and secret.door != secret.entry,
+        f"Save field '{field}' has overlapping door/entry/chamber tiles.",
+    )
+    _require(
+        abs(secret.door[0] - secret.entry[0])
+        + abs(secret.door[1] - secret.entry[1])
+        == 1,
+        f"Save field '{field}.door' does not face its entry tile.",
+    )
+    return secret
 
 
 def shrine_from_dict(data: object, field: str) -> Shrine:
@@ -555,6 +1049,170 @@ def shrine_from_dict(data: object, field: str) -> Shrine:
         effect=effect,  # type: ignore[arg-type]
         ward_turns=ward_turns,  # type: ignore[arg-type]
     )
+
+
+def _as_forge_tier(value: object, field: str) -> int:
+    _require(
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= FORGE_MAX_TIER,
+        f"Save field '{field}' must be an integer in [0, {FORGE_MAX_TIER}].",
+    )
+    return value  # type: ignore[return-value]
+
+
+def forge_from_dict(data: object, field: str = "forge") -> Forge | None:
+    """This floor's forge, or None (additive: older saves omit it)."""
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    spent = _as_bool(data.get("spent", False), f"{field}.spent")  # type: ignore[union-attr]
+    choice = data.get("choice", "")  # type: ignore[union-attr]
+    _require(
+        choice == "" or choice in FORGE_CHOICES,
+        f"Save field '{field}.choice' is unknown: {choice!r}.",
+    )
+    _require(
+        spent == bool(choice),
+        f"Save field '{field}' is spent without a choice (or vice versa).",
+    )
+    return Forge(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        spent=spent,
+        choice=choice,  # type: ignore[arg-type]
+    )
+
+
+def campfire_from_dict(data: object, field: str) -> Campfire:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    spent = _as_bool(data.get("spent", False), f"{field}.spent")  # type: ignore[union-attr]
+    choice = data.get("choice", "")  # type: ignore[union-attr]
+    _require(
+        choice == "" or choice in CAMPFIRE_CHOICES,
+        f"Save field '{field}.choice' is unknown: {choice!r}.",
+    )
+    _require(
+        spent == bool(choice),
+        f"Save field '{field}' is spent without a choice (or vice versa).",
+    )
+    return Campfire(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        spent=spent,
+        choice=choice,  # type: ignore[arg-type]
+    )
+def merchant_from_dict(data: object, field: str) -> Merchant:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    glyph = data.get("glyph", "$")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    stock_data = data.get("stock", [])  # type: ignore[union-attr]
+    _require(
+        isinstance(stock_data, list) and len(stock_data) <= 16,
+        f"Save field '{field}.stock' must be a list of at most 16 entries.",
+    )
+    stock = []
+    for index, entry in enumerate(stock_data):  # type: ignore[union-attr]
+        entry_field = f"{field}.stock[{index}]"
+        _require(
+            isinstance(entry, dict),
+            f"Save field '{entry_field}' must be an object.",
+        )
+        stock.append(
+            StockEntry(
+                key=_as_str(entry.get("key"), f"{entry_field}.key"),
+                price=_as_int(entry.get("price"), f"{entry_field}.price", minimum=1),
+                quantity=_as_int(
+                    entry.get("quantity", 1), f"{entry_field}.quantity", minimum=0
+                ),
+            )
+        )
+    return Merchant(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        stock=stock,
+        name=_as_str(data.get("name", "Merchant"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [245, 205, 80]), f"{field}.color"),  # type: ignore[union-attr]
+
+    )
+
+
+
+
+def god_shrine_from_dict(data: object, field: str) -> GodShrine | None:
+    """A saved god shrine, or None; corrupt offers are rejected."""
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    offered = validate_offered(data.get("offered"))  # type: ignore[union-attr]
+    _require(
+        offered is not None,
+        f"Save field '{field}.offered' must name three distinct patrons.",
+    )
+    return GodShrine(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        offered=offered,  # type: ignore[arg-type]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+    )
+
+
+
+
+def npc_from_dict(data: object, field: str) -> Npc:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    key = data.get("key")  # type: ignore[union-attr]
+    _require(
+        isinstance(key, str) and key in PERSONAS_BY_KEY,
+        f"Save field '{field}.key' is not a known wanderer.",
+    )
+    return Npc(
+        key=key,  # type: ignore[arg-type]
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+    )
+
+
+def quest_from_dict(data: object, field: str) -> NpcQuest | None:
+    """An active/offered errand, or None; corrupt data raises."""
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    kind = data.get("kind")  # type: ignore[union-attr]
+    _require(
+        kind in QUEST_KINDS,
+        f"Save field '{field}.kind' must be 'fetch' or 'slay'.",
+    )
+    needed = _as_int(data.get("needed"), f"{field}.needed", minimum=1)  # type: ignore[union-attr]
+    _require(needed <= 99, f"Save field '{field}.needed' is out of range.")
+    progress = _as_int(  # type: ignore[union-attr]
+        data.get("progress", 0), f"{field}.progress", minimum=0
+    )
+    _require(
+        progress <= needed,
+        f"Save field '{field}.progress' exceeds the quest goal.",
+    )
+    reward_amount = _as_int(  # type: ignore[union-attr]
+        data.get("reward_amount"), f"{field}.reward_amount", minimum=1
+    )
+    _require(
+        reward_amount <= 99,
+        f"Save field '{field}.reward_amount' is out of range.",
+    )
+    return NpcQuest(
+        kind=kind,  # type: ignore[arg-type]
+        target_key=_as_str(data.get("target_key"), f"{field}.target_key"),  # type: ignore[union-attr]
+        target_name=_as_str(data.get("target_name"), f"{field}.target_name"),  # type: ignore[union-attr]
+        needed=needed,
+        progress=progress,
+        reward_key=_as_str(data.get("reward_key"), f"{field}.reward_key"),  # type: ignore[union-attr]
+        reward_name=_as_str(data.get("reward_name"), f"{field}.reward_name"),  # type: ignore[union-attr]
+        reward_amount=reward_amount,
+        giver_name=_as_str(data.get("giver_name"), f"{field}.giver_name"),  # type: ignore[union-attr]
+        accepted_level=_as_int(  # type: ignore[union-attr]
+            data.get("accepted_level"), f"{field}.accepted_level", minimum=1
+        ),
+    )
+
 
 
 def grid_from_rows(rows: object) -> Grid:

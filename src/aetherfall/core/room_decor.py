@@ -40,8 +40,15 @@ Presentation only, by construction:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
-from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
+from aetherfall.core.map_gen import (
+    FLOOR,
+    WALL,
+    Grid,
+    Room,
+    grid_fingerprint,
+)
 from aetherfall.core.tile_texture import depth_wear
 
 Color = tuple[int, int, int]
@@ -481,13 +488,27 @@ def room_decor(
     """All room dressing for a floor, deterministically.
 
     A pure function of ``(grid, rooms, seed, biome_key, depth,
-    excluded)`` — cheap enough to resolve every frame, and it
-    consumes no RNG stream and needs no save field. ``excluded``
-    is every tile already claimed by something that must stay
-    readable (stairs, shrines, doors, wall torches, single-tile
-    decor); rugs/patches avoid those floor tiles and banners
-    avoid those wall tiles.
+    excluded)``; it consumes no RNG stream and needs no save
+    field. ``excluded`` is every tile already claimed by
+    something that must stay readable (stairs, shrines, doors,
+    wall torches, single-tile decor); rugs/patches avoid those
+    floor tiles and banners avoid those wall tiles. Resolved
+    once per floor behind a fingerprint cache (perf pass 2):
+    the renderer asks every frame, the answer only changes
+    with the floor.
     """
+    return _room_decor_cached(
+        grid_fingerprint(grid),
+        tuple((room.x, room.y, room.width, room.height) for room in rooms),
+        seed, biome_key, depth, frozenset(excluded),
+    )
+
+
+@lru_cache(maxsize=32)
+def _room_decor_cached(
+    grid, room_rects, seed, biome_key, depth, excluded
+) -> RoomDecor:
+    rooms = [Room(*rect) for rect in room_rects]
     depth = max(1, depth)
     rugs: list[Rug] = []
     banners: list[Banner] = []

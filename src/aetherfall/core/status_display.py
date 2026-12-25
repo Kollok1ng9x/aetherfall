@@ -55,14 +55,19 @@ def intent_label(
     smoke_turns: int = 0,
     skip_turns: int = 0,
     skip_name: str = "",
+    behavior: str = "",
+    fleeing: bool = False,
+    pack_nearby: bool = False,
 ) -> str:
     """One-line enemy intent for the inspect overlay.
 
     Priority mirrors what actually happens next: a turn-skipping
     status eats the action before any shot; an aiming enemy fires;
-    smoke suppresses aiming; otherwise a ranged enemy will aim and a
-    melee enemy will close in. Wording is conditional where the
-    rules are (the shot must stay legal), never a false promise.
+    smoke suppresses aiming; a broken coward runs; otherwise a
+    ranged enemy will aim and a melee enemy will close in — pack
+    enemies flank when a packmate is near and keepers hold their
+    preferred range. Wording is conditional where the rules are
+    (the shot must stay legal), never a false promise.
     """
     if skip_turns > 0:
         name = skip_name.lower() or "stunned"
@@ -85,6 +90,31 @@ def intent_label(
         return (
             "Intent: will aim, then fire, if you stay in range "
             "and line of sight."
+        )
+    if fleeing:
+        return (
+            "Intent: broken and fleeing; it fights only if cornered. "
+            "Back it into a dead end."
+        )
+    if behavior == "coward":
+        return (
+            "Intent: closes in to strike in melee; cowardly — "
+            "it will flee at low HP unless cornered."
+        )
+    if behavior == "keeper":
+        return (
+            "Intent: keeps 2 tiles away, chanting; it strikes only "
+            "if cornered or you are stunned/frozen. Corner or shoot it."
+        )
+    if behavior == "pack" and pack_nearby:
+        return (
+            "Intent: pack hunter — it flanks you while a packmate "
+            "is near. Thin the pack or hold a doorway."
+        )
+    if behavior == "pack":
+        return (
+            "Intent: closes in to strike in melee; pack hunter — "
+            "it flanks when a packmate is near."
         )
     return "Intent: closes in to strike in melee."
 

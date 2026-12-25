@@ -20,6 +20,7 @@ themselves never blink in or out.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 # One full bright-dim cycle per second: noticeable urgency without
 # strobing. Never shorten below 500ms (2Hz) — see module docstring.
@@ -171,3 +172,69 @@ def pip_centers(
         return []
     first = center_x - (count - 1) * spacing / 2.0
     return [(first + i * spacing, float(top_y)) for i in range(count)]
+
+
+@dataclass(frozen=True)
+class TelegraphStyle:
+    """Stroke/alpha weights for one palette's telegraph overlay.
+
+    ``pulse_floor`` is the weakest brightness factor the pulse may
+    reach; ``hatch_alpha`` is the danger-zone hatch opacity at
+    full strength (scaled by pulse strength in normal palettes).
+    """
+
+    pulse_floor: float
+    hatch_alpha: int
+    dash_width: int
+    bracket_width: int
+    backing_width: int
+    marker_border: int
+
+
+def telegraph_style(*, high_contrast: bool = False) -> TelegraphStyle:
+    """Style weights, audited for the high-contrast palette.
+
+    Audit (2026-12-19): the aim red (255, 0, 0) itself is fine --
+    WCAG contrast ~5.3:1 on the black high-contrast floor and
+    ~4.0:1 on white walls, with a near-black backing underlay
+    under every stroke. What failed was the pulse: at its trough
+    the hatch alpha fell to ~52/255, so the danger zone nearly
+    vanished over a white wall exactly when it mattered, and the
+    1-2px strokes were thin against maximum-contrast tiles. High
+    contrast therefore never dims below full aim color, hatches
+    near-opaque, and strokes one pixel heavier throughout. The
+    shapes (dash/bracket/hatch/pips) are unchanged in every
+    palette, so the marker never reads by color alone.
+    """
+    if high_contrast:
+        return TelegraphStyle(
+            pulse_floor=1.0,
+            hatch_alpha=235,
+            dash_width=3,
+            bracket_width=3,
+            backing_width=5,
+            marker_border=2,
+        )
+    return TelegraphStyle(
+        pulse_floor=0.0,
+        hatch_alpha=150,
+        dash_width=2,
+        bracket_width=2,
+        backing_width=4,
+        marker_border=1,
+    )
+
+
+def styled_strength(
+    now_ms: int, style: TelegraphStyle, *, reduced_motion: bool = False
+) -> float:
+    """Pulse strength with the style's floor applied.
+
+    High contrast floors at 1.0: the marker is steady at full
+    strength (urgency still reads from the shape language and
+    countdown pips), like reduced motion but brighter.
+    """
+    return max(
+        style.pulse_floor,
+        pulse_strength(now_ms, reduced_motion=reduced_motion),
+    )

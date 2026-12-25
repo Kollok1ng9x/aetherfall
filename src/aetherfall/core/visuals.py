@@ -121,6 +121,11 @@ from functools import lru_cache
 
 from aetherfall.core.brightness import apply_brightness
 from aetherfall.core.cloak import CloakSegment, CloakSim
+from aetherfall.core.crit_pop import (
+    CritPopState,
+    is_crit_damage,
+    resolve_crit_pop,
+)
 from aetherfall.core.damage_direction import (
     INDICATOR_MS,
     MAX_INDICATORS,
@@ -147,6 +152,7 @@ from aetherfall.core.glow_trails import (
     resolve_trail,
     trail_life_ms,
 )
+from aetherfall.core.map_gen import grid_fingerprint
 from aetherfall.core.motion import (
     MAX_FLOATERS,
     cap_floaters,
@@ -156,6 +162,16 @@ from aetherfall.core.motion import (
     slide_visual_position,
 )
 from aetherfall.core.motion import slide_offset as _slide_offset_px
+from aetherfall.core.screen_effects import (
+    CHROMATIC_MS,
+    HEAL_MS,
+    ChromaticState,
+    DamageArcState,
+    HealGlowState,
+    resolve_chromatic,
+    resolve_damage_arc,
+    resolve_heal_glow,
+)
 from aetherfall.core.spawn_animation import (
     SPAWN_MS,
     SpawnState,
@@ -341,6 +357,12 @@ def lit_color(
 
 
 def wall_torch_positions(grid, level_seed: int) -> tuple[tuple[int, int], ...]:
+    """Cached wrapper; see :func:`_wall_torch_positions`."""
+    return _wall_torch_positions(grid_fingerprint(grid), level_seed)
+
+
+@lru_cache(maxsize=32)
+def _wall_torch_positions(grid, level_seed: int) -> tuple[tuple[int, int], ...]:
     """Decorative wall-torch tiles for one floor, deterministically.
 
     Candidates are wall tiles with a floor tile directly below
@@ -577,6 +599,8 @@ class _Effect:
     is_elite: bool = False
     is_boss: bool = False
     biome_key: str = "stone_crypt"
+    # Crit pop (core/crit_pop.py): heavy/noted damage floater.
+    crit: bool = False
     # Attack arc: explicitly noted attacker identity (kind="attack";
     # ``position`` is the victim tile, ``attacker_position`` the
     # attacker's, ``fighter_key``/``name``/``is_hero``/``color``
@@ -682,6 +706,10 @@ class VisualEffects:
     # Attack arcs noted during a turn, materialised next frame:
     # (attacker pos, victim pos, name, key, is_hero, color).
     _pending_attacks: list[tuple] = field(default_factory=list)
+    # Victim tiles with an explicitly noted crit this turn
+    # (core/crit_pop.py), matched to the damage floater the
+    # observer creates next frame; heavy hits need no note.
+    _pending_crits: set[tuple[int, int]] = field(default_factory=set)
     # Boss intro: active intro start per fighter id, plus ids
     # whose intro already played this floor (first sight only).
     _boss_intros: dict[int, tuple] = field(default_factory=dict)
@@ -710,6 +738,7 @@ class VisualEffects:
         self._pending_attacks.clear()
         # An XP award belongs to the floor it was earned on.
         self._pending_xp.clear()
+        self._pending_crits.clear()
         self._spawns.clear()
         self._revealed.clear()
         self._boss_intros.clear()
@@ -819,6 +848,22 @@ class VisualEffects:
             bool(attacker_is_hero),
             tuple(getattr(attacker, "color", (255, 255, 255))),
         ))
+        return True
+
+    def note_crit(self, victim) -> bool:
+        """Note a critical hit on ``victim`` for the crit pop.
+
+        For a future crit mechanic to call at the real attack
+        site; today heavy hits (core/crit_pop.CRIT_DAMAGE) pop
+        without a note. The note matches the damage floater the
+        observer creates on the next frame at the victim's tile
+        and expires unmatched, so it can never pop a later,
+        unrelated number. Returns False for a missing victim.
+        """
+        position = getattr(victim, "position", None)
+        if position is None:
+            return False
+        self._pending_crits.add(tuple(position))
         return True
 
     def observe(
@@ -1036,6 +1081,18 @@ class VisualEffects:
                     # Board shake on hero damage only (see
                     # screen_shake); enemy hits never shake.
                     self._shake_start_ms = now_ms
+                    # Chromatic flash source (core/screen_effects.py):
+                    # any observed hero damage, trap/poison included
+                    # (it claims no direction, unlike the arc).
+                    self._effects.append(
+                        _Effect(
+                            kind="screen_hit",
+                            position=current.position,
+                            start_ms=now_ms,
+                            duration_ms=CHROMATIC_MS,
+                            amount=-delta,
+                        )
+                    )
                 direction, attacker_id = self._attacker_direction(fighter, by_id)
                 self._effects.append(
                     _Effect(
@@ -1058,9 +1115,26 @@ class VisualEffects:
                         start_ms=now_ms,
                         duration_ms=FLOATER_MS,
                         text=str(delta),
+                        crit=is_crit_damage(
+                            -delta,
+                            noted=current.position in self._pending_crits,
+                        ),
                     )
                 )
             elif delta > 0 and current.alive:
+                if is_hero:
+                    # Heal glow (core/screen_effects.py): potion,
+                    # shrine, regen — any observed
+                    # hero HP gain. Enemy heals never glow.
+                    self._effects.append(
+                        _Effect(
+                            kind="screen_heal",
+                            position=current.position,
+                            start_ms=now_ms,
+                            duration_ms=HEAL_MS,
+                            amount=delta,
+                        )
+                    )
                 self._effects.append(
                     _Effect(
                         kind="floater",
@@ -1109,6 +1183,8 @@ class VisualEffects:
         # landing, unseen, teleported) expires: it must never
         # streak a later, unrelated jump.
         self._pending_dashes.clear()
+        # Unmatched crit notes expire with the frame, like dashes.
+        self._pending_crits.clear()
         self._boss_intros = {
             fighter_id: intro
             for fighter_id, intro in self._boss_intros.items()
@@ -1276,7 +1352,12 @@ class VisualEffects:
                 seed=spawn_seed(key, fighter.name, current.position),
                 name=fighter.name,
                 key=key,
-                is_elite=bool(getattr(fighter, "is_elite", False)),
+                # Champions share the elite spawn ring / glow trail:
+                # both are "special" tells, crown vs star separates them.
+                is_elite=bool(
+                    getattr(fighter, "is_elite", False)
+                    or getattr(fighter, "is_champion", False)
+                ),
                 is_boss=bool(getattr(fighter, "is_boss", False)),
                 color=tuple(getattr(fighter, "color", (255, 255, 255))),
                 position=current.position,
@@ -1413,7 +1494,12 @@ class VisualEffects:
             key=getattr(fighter, "key", ""),
             name=fighter.name,
             color=tuple(getattr(fighter, "color", (255, 255, 255))),
-            is_elite=bool(getattr(fighter, "is_elite", False)),
+            # Champions share the elite spawn ring / glow trail:
+                # both are "special" tells, crown vs star separates them.
+                is_elite=bool(
+                    getattr(fighter, "is_elite", False)
+                    or getattr(fighter, "is_champion", False)
+                ),
             is_boss=bool(getattr(fighter, "is_boss", False)),
             dash=dash,
         )
@@ -1601,11 +1687,22 @@ class VisualEffects:
             flash, intensity, reduced_motion=reduced_motion
         )
 
-    def floaters(self, now_ms: int, *, reduced_motion: bool = False):
-        """Active floating numbers: (position, text, heal, rise_px, alpha)."""
+    def floaters(
+        self, now_ms: int, *, reduced_motion: bool = False,
+        include_crit: bool = True,
+    ):
+        """Active floating numbers: (position, text, heal, rise_px, alpha).
+
+        Crit floaters are included by default (classic tuple, so
+        existing callers/tests are unchanged); the renderer passes
+        ``include_crit=False`` and draws :meth:`crit_floaters`
+        instead, so a crit number is never drawn twice.
+        """
         result = []
         for effect in self._effects:
             if effect.kind != "floater" or effect.xp:
+                continue
+            if effect.crit and not include_crit:
                 continue
             rise, alpha = floater_rise_alpha(
                 effect.start_ms,
@@ -1640,6 +1737,39 @@ class VisualEffects:
             result.append(
                 (effect.position, effect.text, effect.heal, rise, alpha)
             )
+        return cap_floaters(result)
+
+    def crit_floaters(
+        self, now_ms: int, *, intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> list[tuple[tuple[int, int], str, int, int, CritPopState]]:
+        """Active crit pops: (position, text, rise_px, alpha, state).
+
+        Same rise/fade/cap as :meth:`floaters`; ``state`` carries
+        the pop scale/starburst/ring/sparks (core/crit_pop.py).
+        At intensity 0 the state is inactive/classic and the
+        renderer delegates to the plain floater.
+        """
+        result = []
+        for effect in self._effects:
+            if effect.kind != "floater" or not effect.crit:
+                continue
+            rise, alpha = floater_rise_alpha(
+                effect.start_ms,
+                now_ms,
+                effect.duration_ms,
+                reduced_motion=reduced_motion,
+            )
+            if alpha <= 0:
+                continue
+            result.append((
+                effect.position, effect.text, rise, alpha,
+                resolve_crit_pop(
+                    effect.text, effect.start_ms, now_ms,
+                    effect.duration_ms, intensity=intensity,
+                    reduced_motion=reduced_motion,
+                ),
+            ))
         return cap_floaters(result)
 
     def ghosts(self, now_ms: int, *, reduced_motion: bool = False):
@@ -1700,6 +1830,101 @@ class VisualEffects:
             if state is not None:
                 result.append(state)
         return tuple(result)
+
+    def damage_arcs(
+        self,
+        now_ms: int,
+        *,
+        board_size_px: tuple[int, int],
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> tuple[DamageArcState, ...]:
+        """Active board-edge arcs for noted attackers.
+
+        Same noted hits as :meth:`damage_indicators` (exact
+        attribution, capped, same-sector merged), resolved as
+        the wide peripheral arc instead of the precise chevron
+        (see ``core/screen_effects.py``). Raw intensity with an
+        information floor; reduced motion steady/short.
+        """
+        result = []
+        for effect in self._effects:
+            if (
+                effect.kind != "damage_direction"
+                or effect.attacker_position is None
+            ):
+                continue
+            state = resolve_damage_arc(
+                effect.position,
+                effect.attacker_position,
+                effect.start_ms,
+                now_ms,
+                board_size_px=board_size_px,
+                damage=effect.amount,
+                intensity=intensity,
+                reduced_motion=reduced_motion,
+            )
+            if state is not None:
+                result.append(state)
+        return tuple(result)
+
+    def chromatic_flash(
+        self,
+        now_ms: int,
+        *,
+        enabled: bool = True,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+    ) -> ChromaticState | None:
+        """Strongest live channel-split ghost, or ``None``.
+
+        Pure juice: the F8 option, effective intensity 0, or
+        reduced motion each remove it entirely (the resolver
+        gates all three); the arc/chevron/shake still mark
+        the hit.
+        """
+        best: ChromaticState | None = None
+        for effect in self._effects:
+            if effect.kind != "screen_hit":
+                continue
+            state = resolve_chromatic(
+                now_ms - effect.start_ms,
+                damage=effect.amount,
+                enabled=enabled,
+                intensity=intensity,
+                reduced_motion=reduced_motion,
+            )
+            if state is not None and (
+                best is None or state.alpha > best.alpha
+            ):
+                best = state
+        return best
+
+    def heal_glow(
+        self,
+        now_ms: int,
+        *,
+        intensity: int = 100,
+        reduced_motion: bool = False,
+        tile_size: int = 24,
+    ) -> HealGlowState | None:
+        """Strongest live heal glow, or ``None`` (see core module)."""
+        best: HealGlowState | None = None
+        for effect in self._effects:
+            if effect.kind != "screen_heal":
+                continue
+            state = resolve_heal_glow(
+                now_ms - effect.start_ms,
+                amount=effect.amount,
+                intensity=intensity,
+                reduced_motion=reduced_motion,
+                tile_size=tile_size,
+            )
+            if state is not None and (
+                best is None or state.ring_alpha > best.ring_alpha
+            ):
+                best = state
+        return best
 
     def dissolves(
         self,
