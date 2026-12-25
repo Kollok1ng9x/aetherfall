@@ -118,6 +118,7 @@ import math
 import random
 from dataclasses import dataclass, field
 from functools import lru_cache
+from typing import cast
 
 from aetherfall.core.brightness import apply_brightness
 from aetherfall.core.cloak import CloakSegment, CloakSim
@@ -1053,8 +1054,11 @@ class VisualEffects:
                         fighter_key=getattr(fighter, "key", ""),
                         name=fighter.name,
                         is_hero=is_hero,
-                        color=tuple(
-                            getattr(fighter, "color", (255, 255, 255))
+                        color=cast(
+                            tuple[int, int, int],
+                            tuple(
+                                getattr(fighter, "color", (255, 255, 255))
+                            ),
                         ),
                         is_elite=bool(
                             getattr(fighter, "is_elite", False)
@@ -1233,7 +1237,10 @@ class VisualEffects:
         return resolve_boss_intro(
             fighter.position, fighter.name,
             getattr(fighter, "key", ""),
-            tuple(getattr(fighter, "color", (255, 255, 255))),
+            cast(
+                tuple[int, int, int],
+                tuple(getattr(fighter, "color", (255, 255, 255))),
+            ),
             start, now_ms,
             intensity=intensity, reduced_motion=reduced_motion,
         )
