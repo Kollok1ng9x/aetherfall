@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.34.0). Descend floor by floor, fight what
+> Status: early development (v0.36.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -356,6 +356,35 @@ actively looked after:
   floater over the hero, and a level-up (or rank-up) raises
   a banner naming the new level, rank, and stat gains.
   Presentation only — rules, seeds, and saves unchanged.
+  The big backlog release (0.36.0): eight batches of features
+  landed at once — richer presentation (crit pops, weather,
+  puddle ripples, boss intros, ambient music and enemy voice
+  cues), long-term systems (achievements, talents, relics,
+  starting perks, ascension tiers, run stats, a local
+  leaderboard), a wave of content (smarter and stranger
+  enemies, a third boss plus the Null Sovereign final boss
+  at depth 20, biome mechanics, secret rooms, crafting, a
+  forge, merchants, campfires, god shrines, NPC errands,
+  floor quests, and a five-beat main quest), new ways
+  to play (arena mode, endless mode, daily challenges, a
+  speedrun timer, run replays, hotseat co-op for two
+  heroes, seasonal festivals, wild-magic scroll surges, a
+  fourth hero class — the Shadow — and an aether sprite
+  companion who follows, zaps, and hints), platform and
+  accessibility work (a settings screen, gamepad and touch
+  controls, UI scaling, contextual tutorial hints, save
+  slots with migration backups, and profile export/import),
+  full Portuguese and Spanish localization, and a tooling
+  wave (fuzz and test hardening, a performance pass, a
+  player guide and lifetime codex, data-dir modding,
+  PyInstaller packaging, Steam distribution prep, a trailer
+  capture tool, and a web-build feasibility staging tool).
+  Every system is saved additively; older saves load
+  unchanged. Two backlog branches were deferred rather than
+  merged: the minimap legend polish (built on a superseded
+  minimap renderer) and the dynamic-music reimplementation
+  (a wholesale replacement of the merged ambient-music
+  system, saved for a dedicated decision).
 - **Mute toggle:** press **M** on the difficulty menu or in game
   (remappable `mute` action), or launch with `--mute`
   (`--no-mute` turns sound back on), to silence the procedural
@@ -613,7 +642,9 @@ data/status_effects.json   Status definitions (poison, regeneration, stun, froze
 data/traps.json            Trap definitions (spike damage, snare stun)
 data/elites.json           Elite enemy modifiers (chance, scaling, drop)
 data/shrines.json          Shrine tuning (healing + ward: effect, level, chance)
-docs/ARCHITECTURE.md       How the game is put together, by task
+docs/ARCHITECTURE.md       How the game is put together, by task (with diagrams)
+docs/FAQ.md                Player and contributor questions, answered
+docs/ROADMAP.md            Principles and forward-looking themes
 assets/sfx/                Generated sound effects (.wav)
 tools/generate_sfx.py      Regenerates the sound effects procedurally
 tools/balance_sim.py       Deterministic difficulty-balance simulation
@@ -720,6 +751,10 @@ ruff check src tests tools
 - [x] Parallax silhouettes in unexplored darkness, soft bloom halos + vignette feather, per-class hero sprites/cloaks/weapons, balance pass 3 (Pyromancer +2 HP) (0.32.0)
 - [x] Step-by-step start menu (arrow-key cursor, per-option descriptions, HOW TO PLAY block, MORE OPTIONS group), XP/hero levels with stat growth, hunter ranks E–S, boss chests with guaranteed gear + consumables (0.33.0)
 - [x] Clean 3-line HUD (settings/gear/full controls relocated to menu, inventory, and F1 help), XP bar always visible at both text sizes, +XP kill floaters, LEVEL UP / RANK UP banner (0.34.0)
+
+Forward-looking themes (not promises or dates) live in
+[docs/ROADMAP.md](docs/ROADMAP.md); player and contributor questions
+are answered in [docs/FAQ.md](docs/FAQ.md).
 
 ## Contributing
 

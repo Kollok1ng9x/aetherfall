@@ -6,6 +6,109 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-25
+
+The backlog release: all eight integration batches
+(presentation, audio, systems, content, modes, platform/UX,
+localization, tooling/docs) merged from the project's
+feature branches — 75 branches integrated in total. (An
+unreleased 0.35.0 was prepared mid-integration; it is folded
+into this release.) All state below is saved additively;
+older saves load unchanged. Two branches were deferred
+rather than merged: `feat/minimap-polish-2` (built on the
+superseded pre-framed-panel minimap; its tests assert the
+old renderer's pixels, so the legend lines need a manual
+port) and `feat/dynamic-music` (a competing wholesale
+reimplementation of the music system that would replace the
+merged ambient-music APIs; it needs a dedicated decision,
+not a batch merge).
+
+### Added
+
+- Presentation: critical-hit popups, pickups that fly to the
+  HUD, richer screen effects, weather visuals, puddle
+  ripples, more wall variety, HUD polish, boss intro cards,
+  and new key art.
+- Audio: an ambient music loop (F8 toggles) and enemy voice
+  cues, including boss roars.
+- Systems: two waves of achievements, talents, a relic
+  slot, starting perks (meta progression), ascension tiers,
+  per-run stats, and a local leaderboard (\\ on the menu).
+- Content: enemy AI behaviors (pack, coward, keeper) and a
+  second enemy wave (splitter, shield, summoner), boss
+  mechanics plus a third boss, biome mechanics (moss, vents,
+  ice, rifts), floor and mapgen variety, secret rooms, loot
+  and item waves (haste, stone skin, wards, feasts, reveal
+  scrolls), a poison antidote ([), crafting (K), a forge,
+  merchants (]), campfires, god shrines, NPC errands, floor
+  quests, and a five-beat main quest (J).
+- The Null Sovereign: a final boss at depth 20 (and every
+  20 after) with crown-champion elites from depth 16.
+- Modes: arena mode (A on the menu), endless mode beside
+  the classic expedition (E toggles), daily challenges (D),
+  a speedrun timer with splits (Pause key), and run replays
+  (`--replay FILE` verifies a recorded run headlessly).
+- Hotseat co-op: two heroes share the floor and alternate
+  turns (H on the menu; P2 on arrows/numpad).
+- Seasonal events: date-based festivals with a once-per-
+  floor offering (Home toggles).
+- Wild magic: on depth 6+, reading a scroll can surge —
+  the exact chance rides the HUD, so it is never a surprise.
+- A fourth hero class, the Shadow (menu key 7), with a
+  first-strike bonus that re-arms each floor and a class
+  quest counted in first-strike kills.
+- An aether sprite companion (End toggles): it follows the
+  hero, zaps a visible enemy for 1 damage on a cooldown,
+  and hints at explored healing potions. It cannot die or
+  block a tile, and dismissing it restores the classic game.
+- Platform and accessibility: a second accessibility wave
+  (including restored styled boss telegraphs), gamepad
+  support, touch controls, a settings screen (PageUp),
+  text spacing (PageDown), UI scaling (Insert), and
+  contextual one-time tutorial hints (Delete dismisses).
+- Saves: multiple save slots (ScrollLock), save migration
+  with rotating backups (.bak1-.bak3) and corrupt-save
+  quarantine plus a `--check-save` CLI, and profile
+  export/import ("cloud saves") with `--export-profile`,
+  `--import-profile`, and `--verify-profile` CLIs (NumLock
+  opens the sync overlay).
+- Localization: full Portuguese and Spanish UI and lore
+  (247 string keys per language at parity, plural rules
+  included); the `language` action (CapsLock by default)
+  cycles languages, and `--lang` accepts en, pt, and es.
+- A player guide and a lifetime Codex (PrintScreen) that
+  remembers every enemy and item ever seen, across runs.
+- Modding: a `--data-dir` / `$AETHERFALL_DATA_DIR` data
+  overlay with a `--validate-data` CLI for checking
+  custom data files.
+- Tooling and hardening: CI hardening, dev tools (a debug
+  overlay gated behind `--dev-tools`), fuzz hardening
+  (property tests that caught real load-path crashes),
+  test hardening, and a performance pass (tile, minimap,
+  and font caches; memoized data loading).
+- Distribution: PyInstaller packaging (spec, launcher,
+  INSTALL/RELEASING docs, bundle-aware resource roots),
+  Steam prep (store-page drafts, press kit, screenshot
+  checklist), a trailer capture tool, and a pygbag-based
+  web-build feasibility staging tool (the desktop game
+  loop stays synchronous; the web build runs an async
+  wrapper).
+
+### Fixed
+
+- Loading a save no longer crashes on the first keypress:
+  `Game.from_save_data` now initializes the level-up banner
+  state and the wave-2 achievements state it previously
+  missed.
+- `--export-achievements` (and sibling export flags) now
+  exit after writing instead of falling through into the
+  game loop.
+- Fuzz hardening found and fixed more load-path gaps:
+  `Game.from_save_data` now also initializes the music and
+  UI-scale state, and malformed save fields (such as an
+  unhashable difficulty value) are rejected cleanly instead
+  of raising.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed
