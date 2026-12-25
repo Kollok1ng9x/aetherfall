@@ -18,12 +18,11 @@ Tests run headless (`SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`).
   `pyproject.toml` (`[tool.coverage.*]`). Measured **96%** on 0.25.0;
   the gate is `fail_under = 90`. The XML report is uploaded as the
   `coverage-xml` artifact. No external coverage service/token is used.
-- **Type check (advisory):** `mypy src/aetherfall` runs with
-  `continue-on-error: true`. Baseline on 0.25.0 is **101 errors in 6 files**,
-  mostly unannotated JSON/savegame handling in `core/savegame.py`, plus
-  `main.py`/`sprites.py`. Ratchet plan: annotate module by module
-  (start with `core/`), and flip the step to blocking once the count
-  reaches zero — do not silence it with blanket ignores.
+- **Type check (blocking):** `mypy src/aetherfall`. The error count
+  reached **zero** in mypy phase 2 (the 0.25.0 baseline of 101 errors,
+  mostly unannotated JSON/savegame handling, was ratcheted down module
+  by module), so the step now blocks — keep it at zero with real
+  annotations, not blanket ignores.
 
 `ruff format` is deliberately **not** gated: 87 files predate it, and a
 repo-wide reformat would bury real diffs. Adopt it only as its own change.
@@ -38,6 +37,6 @@ and GitHub Actions versions (max 5 open each). Those PRs run the same CI.
 ```bash
 pip install -e ".[dev]"
 ruff check src tests tools
-mypy src/aetherfall          # advisory; expect baseline errors
+mypy src/aetherfall          # blocking; expect zero errors
 pytest -q --cov              # coverage gate: fail_under = 90
 ```
