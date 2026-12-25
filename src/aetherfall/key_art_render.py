@@ -273,12 +273,12 @@ def render_capsule(width: int, height: int) -> pygame.Surface:
     """Capsule/cover: hero vs Aether Warden over the dungeon, title."""
     layout = capsule_layout(width, height)
     surface = _backdrop(width, height)
-    sprite_height = round(height * float(layout["sprite_height"]))  # type: ignore[arg-type]
-    for sprite, key, glow_color in (
-        (boss_sprite(sprite_height), "boss_center", _AETHER),
-        (hero_sprite(sprite_height), "hero_center", _EMBER),
+    sprite_height = round(height * layout["sprite_height"])
+    for sprite, center_fractions, glow_color in (
+        (boss_sprite(sprite_height), layout["boss_center"], _AETHER),
+        (hero_sprite(sprite_height), layout["hero_center"], _EMBER),
     ):
-        fx, fy = layout[key]  # type: ignore[misc]
+        fx, fy = center_fractions
         center = (round(width * fx), round(height * fy))
         _glow(surface, center, round(sprite_height * 0.62), glow_color, 110)
         surface.blit(sprite, (center[0] - sprite.get_width() // 2,
@@ -289,12 +289,12 @@ def render_capsule(width: int, height: int) -> pygame.Surface:
         _glow(surface, diamond_center, round(height * 0.20), _AETHER, 130)
         _diamond(surface, diamond_center, round(height * 0.085), _AETHER)
     _embers(surface, max(24, width * height // 22000))
-    fx, fy = layout["title_center"]  # type: ignore[misc]
+    fx, fy = layout["title_center"]
     _draw_title(
         surface,
         (round(width * fx), round(height * fy)),
-        round(width * float(layout["title_max_width"])),  # type: ignore[arg-type]
-        subtitle=bool(layout["subtitle"]),
+        round(width * layout["title_max_width"]),
+        subtitle=layout["subtitle"],
     )
     pygame.draw.rect(surface, shade(_GOLD, 0.65), (0, 0, width, height),
                      max(2, width // 400))

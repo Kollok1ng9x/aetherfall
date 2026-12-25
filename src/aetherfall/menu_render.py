@@ -404,9 +404,11 @@ def draw_difficulty_menu(
         if text_spacing:
             rows = wrap_spaced_line(row_font, line, max_width, tracking)
         else:
-            rows = wrap_line(
-                line, max_width, lambda s, f=row_font: f.size(s)[0]
-            )
+
+            def measure(text: str, _font: pygame.font.Font = row_font) -> int:
+                return _font.size(text)[0]
+
+            rows = wrap_line(line, max_width, measure)
         spans[index] = len(rows)
         visual.extend((index, row) for row in rows)
     layout = menu_layout(

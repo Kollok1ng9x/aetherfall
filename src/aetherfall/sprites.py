@@ -100,6 +100,7 @@ from __future__ import annotations
 import math
 import os
 from functools import lru_cache
+from typing import Protocol
 
 import pygame
 
@@ -127,7 +128,7 @@ from aetherfall.core.endgame import crown_marker_shapes
 from aetherfall.core.forge import FORGE_GLYPH, Forge
 from aetherfall.core.gods import GodShrine
 from aetherfall.core.items import Item
-from aetherfall.core.map_gen import FLOOR, grid_fingerprint
+from aetherfall.core.map_gen import FLOOR, Point, grid_fingerprint
 from aetherfall.core.merchant import Merchant
 from aetherfall.core.minimap import COLOR_BORDER as _MINIMAP_BORDER
 from aetherfall.core.minimap import COLOR_FLOOR as _MINIMAP_FLOOR
@@ -1726,34 +1727,34 @@ def _draw_one_decal(screen, decal: TileDecal, center, radius, bounds,
         glint = points([(-0.35, -0.1), (0.4, -0.3)])
         pygame.draw.line(screen, shade(color, 1.35), glint[0], glint[1], 1)
     elif decal.kind == "moss":
-        for offsets, lobe in (
+        for lobe_offset, lobe in (
             ((-0.45, 0.25), 0.52), ((0.05, -0.15), 0.62),
             ((0.55, 0.3), 0.45), ((-0.05, 0.55), 0.4),
         ):
-            lobe_center = points([offsets])[0]
+            lobe_center = points([lobe_offset])[0]
             pygame.draw.circle(
                 screen, color, lobe_center,
                 max(2, round(radius * lobe)),
             )
-        for offsets in ((-0.8, -0.35), (0.8, -0.25)):
-            dot = points([offsets])[0]
+        for dot_offset in ((-0.8, -0.35), (0.8, -0.25)):
+            dot = points([dot_offset])[0]
             pygame.draw.circle(screen, shade(color, 1.45), dot, 1)
     elif decal.kind == "ember":
         seam = points([(-0.95, 0.35), (-0.45, -0.15), (0.0, 0.3),
                        (0.45, -0.3), (0.95, 0.05)])
         pygame.draw.lines(screen, shade(color, 0.45), False, seam, 3)
         pygame.draw.lines(screen, color, False, seam, 1)
-        for offsets in ((-0.6, -0.55), (0.65, 0.55)):
-            fleck = points([offsets])[0]
+        for fleck_offset in ((-0.6, -0.55), (0.65, 0.55)):
+            fleck = points([fleck_offset])[0]
             pygame.draw.circle(screen, shade(color, 1.3), fleck, 1)
     elif decal.kind == "frost":
         diamond = points([(0, -0.55), (0.45, 0), (0, 0.55), (-0.45, 0)])
         pygame.draw.polygon(screen, color, diamond, 1)
-        for offsets in (
+        for branch_offsets in (
             [(0, -0.55), (0, -0.95)], [(0.45, 0), (0.9, -0.3)],
             [(-0.45, 0), (-0.9, 0.3)],
         ):
-            branch = points(offsets)
+            branch = points(branch_offsets)
             pygame.draw.line(screen, color, branch[0], branch[1], 1)
         core = points([(0, 0)])[0]
         pygame.draw.circle(screen, shade(color, 1.25), core, 1)
@@ -2211,12 +2212,14 @@ def _draw_tile_uncached(
                 screen, shade(front, 0.78),
                 (brick_x, brick_y, 7, max(2, (tile - top_height) // 2 - 2)),
             )
-            seam = left + (6 if (x + y) % 2 == 0 else 15)
+            wall_seam_x = left + (6 if (x + y) % 2 == 0 else 15)
             pygame.draw.line(
-                screen, mortar, (seam, top + top_height), (seam, course)
+                screen, mortar,
+                (wall_seam_x, top + top_height), (wall_seam_x, course),
             )
             pygame.draw.line(
-                screen, mortar, (seam, course), (seam, top + tile - 2)
+                screen, mortar,
+                (wall_seam_x, course), (wall_seam_x, top + tile - 2),
             )
             # Biome decals at the base corners of the front face
             # (rubble against the wall, moss/ember/frost creeping
@@ -2774,9 +2777,20 @@ def draw_secret_door(
     )
 
 
+class ChestBearer(Protocol):
+    """What :func:`draw_chest` reads: a chest tile and its flag.
+
+    ``SecretRoom`` is the usual bearer; the boss chest is drawn
+    through a lightweight namespace with the same two attributes.
+    """
+
+    chest: Point
+    chest_opened: bool
+
+
 def draw_chest(
     screen: pygame.Surface,
-    secret: SecretRoom,
+    secret: ChestBearer,
     font: pygame.font.Font,
     *,
     tile: int,
@@ -5957,6 +5971,11 @@ def draw_minimap(
                 screen,
                 semantic_color(palette, "minimap_seasonal_spent"),
                 marker_points("seasonal", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
                 semantic_color(palette, "minimap_seasonal"),
                 marker_points("seasonal", center, 5),
                 2,

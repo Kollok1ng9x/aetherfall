@@ -105,8 +105,10 @@ def _motif(
         # Crescent: outer arc plus an offset inner arc, with a star.
         rect = (cx - r, cy - r, r * 2, r * 2)
         pygame.draw.arc(screen, color, rect, math.pi / 2, 3 * math.pi / 2, 2)
-        inner = (cx - r + 4, cy - r + 2, r * 2 - 4, r * 2 - 4)
-        pygame.draw.arc(screen, color, inner, math.pi / 2, 3 * math.pi / 2, 2)
+        inner_rect = (cx - r + 4, cy - r + 2, r * 2 - 4, r * 2 - 4)
+        pygame.draw.arc(
+            screen, color, inner_rect, math.pi / 2, 3 * math.pi / 2, 2
+        )
         pygame.draw.line(screen, secondary, (cx + r - 2, cy - 3), (cx + r - 2, cy + 3), 1)
         pygame.draw.line(screen, secondary, (cx + r - 5, cy), (cx + r + 1, cy), 1)
 

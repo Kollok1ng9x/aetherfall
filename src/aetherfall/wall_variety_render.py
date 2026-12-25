@@ -21,6 +21,8 @@ bracket-and-cup — never color alone.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pygame
 
 from aetherfall.core.palette import PALETTE_HIGH_CONTRAST, normalize_palette
@@ -232,7 +234,10 @@ def _draw_sconce(overlay, item: WallDressing, *, left, face_top,
         )
 
 
-_DRAWERS = {
+# Dispatch table: every drawer takes (overlay, item) plus the
+# face-geometry kwargs built in draw_wall_dressing (the pennant
+# drawer additionally accepts biome_key).
+_DRAWERS: dict[str, Callable[..., None]] = {
     KIND_CRACK: _draw_crack,
     KIND_VINES: _draw_vines,
     KIND_PENNANT: _draw_pennant,

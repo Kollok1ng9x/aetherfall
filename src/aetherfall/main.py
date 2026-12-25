@@ -11,6 +11,7 @@ import random
 import sys
 import textwrap
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from functools import lru_cache
@@ -625,6 +626,7 @@ from aetherfall.core.run_stats import (
     stats_lines,
 )
 from aetherfall.core.save_migration import (
+    MigrationResult,
     build_save_recovery_prompt,
     migrate_save_data,
     rotate_save_backups,
@@ -1625,8 +1627,8 @@ class Game:
         # still proceeds), and recovery prompt data from a failed load
         # for a UI to offer an explicit backup choice.  None of it is
         # run state or saved.
-        self.save_migration_report = None
-        self.last_save_backup_error = None
+        self.save_migration_report: MigrationResult | None = None
+        self.last_save_backup_error: str | None = None
         self.pending_save_recovery_prompt = None
         # Readable note when an entered seed was rejected and a random
         # one rolled instead; shown in the menu and opening log.
@@ -2165,7 +2167,7 @@ class Game:
             else self._opening_log()
         )
         self.grid: list[list[int]] = []
-        self.rooms = []
+        self.rooms: list[Room] = []
         self.enemies: list[Fighter] = []
         self.items: list[Item] = []
         self.traps: list[Trap] = []
@@ -2308,7 +2310,7 @@ class Game:
         # damage/kills/items/time, shown by the stats overlay and
         # persisted additively in save + history. Never read by rules.
         self.run_stats = RunStats()
-        self._stats_started_at = time.monotonic()
+        self._stats_started_at: float | None = time.monotonic()
 
         # Optional floor objective (core/quests.py); chosen per
         # floor in _generate_level, saved additively.
@@ -2446,7 +2448,7 @@ class Game:
         self._reset_quest()
 
         self.wild_magic_surges = 0
-        self.wild_magic_last: str | None = None
+        self.wild_magic_last = None
         self.first_strike_ready = True
         self.class_quest_progress = 0
         self.log = self._tutorial_opening_log()
@@ -2502,7 +2504,7 @@ class Game:
         self._reset_quest()
 
         self.wild_magic_surges = 0
-        self.wild_magic_last: str | None = None
+        self.wild_magic_last = None
         self.first_strike_ready = True
         self.class_quest_progress = 0
         self.log = self._opening_log()
@@ -5330,6 +5332,7 @@ class Game:
         self._play("equip")
         self.visual_effects.queue_burst("pickup", self.player.position)
         self._update_fov()
+        return True
 
 
     # -- campfire rest site -------------------------------------------
@@ -7392,7 +7395,7 @@ class Game:
         self._reset_quest()
 
         self.wild_magic_surges = 0
-        self.wild_magic_last: str | None = None
+        self.wild_magic_last = None
         self.first_strike_ready = True
         self.class_quest_progress = 0
         self.ability_ready_turn = {}
@@ -7534,15 +7537,16 @@ class Game:
                 "Co-op ON (H off): P1 WASD, P2 arrows/numpad."
             )
         for index, key in enumerate(DIFFICULTY_ORDER):
-            settings = DIFFICULTIES[key]
+            diff_settings = DIFFICULTIES[key]
             marker = " [selected]" if key == self.menu_difficulty else ""
             recommended = (
                 " (recommended)" if key == DEFAULT_DIFFICULTY else ""
             )
             difficulty_rows[key] = len(lines)
             add(
-                f"{index + 1}. {settings.label}{marker}{recommended} — "
-                f"{settings.description} ({best_text(self.records, key)})",
+                f"{index + 1}. {diff_settings.label}{marker}{recommended} — "
+                f"{diff_settings.description} "
+                f"({best_text(self.records, key)})",
                 option=True,
             )
         add(self.t("menu_how_to_play"), header=True)
@@ -7926,9 +7930,10 @@ class Game:
         game.save_migration_report = migration
         game.last_save_backup_error = None
         game.pending_save_recovery_prompt = None
-        game.seed = data.get("seed")
-        if not isinstance(game.seed, int) or isinstance(game.seed, bool):
+        seed = data.get("seed")
+        if not isinstance(seed, int) or isinstance(seed, bool):
             raise SaveError("Save field 'seed' must be an integer.")
+        game.seed = seed
         # Daily is an additive field: older saves load as non-daily.
         daily = data.get("daily", False)
         if not isinstance(daily, bool):
@@ -8117,13 +8122,14 @@ class Game:
         game._touch_attack_target = None
         game._touch_seen_enemy_ids = set()
         game._touch_next_step_ms = 0
-        game.level = data.get("level")
+        level = data.get("level")
         if (
-            not isinstance(game.level, int)
-            or isinstance(game.level, bool)
-            or game.level < 1
+            not isinstance(level, int)
+            or isinstance(level, bool)
+            or level < 1
         ):
             raise SaveError("Save field 'level' must be a positive integer.")
+        game.level = level
         difficulty = data.get("difficulty", DEFAULT_DIFFICULTY)
         if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
             raise SaveError(
@@ -8441,8 +8447,16 @@ class Game:
             raise SaveError(
                 "Save field 'enemies_defeated' must be a non-negative integer."
             )
-        game.grid = grid_from_rows(data.get("grid"))
-        game.rooms = rooms_from_data(data.get("rooms"), game.grid)
+        grid_data = data.get("grid")
+        if not isinstance(grid_data, list):
+            raise SaveError(
+                "Save field 'grid' must be a non-empty list of rows."
+            )
+        game.grid = grid_from_rows(grid_data)
+        rooms_data = data.get("rooms")
+        if not isinstance(rooms_data, list):
+            raise SaveError("Save field 'rooms' must be a non-empty list.")
+        game.rooms = rooms_from_data(rooms_data, game.grid)
         stairs = data.get("stairs")
         if not (
             isinstance(stairs, list)
@@ -8452,7 +8466,10 @@ class Game:
             raise SaveError("Save field 'stairs' must be an [x, y] pair.")
         game.stairs = (stairs[0], stairs[1])
         require_floor(game.grid, game.stairs, "stairs")
-        game.player = fighter_from_dict(data.get("player"), "player")
+        player_data = data.get("player")
+        if not isinstance(player_data, dict):
+            raise SaveError("Save field 'player' must be an object.")
+        game.player = fighter_from_dict(player_data, "player")
         require_floor(game.grid, game.player.position, "player.position")
         if game.coop:
             heroes_data = data.get("heroes")
@@ -11311,8 +11328,9 @@ class Game:
                 self.log.extend(break_on_damage(self.player))
             self._play("player_hurt")
         if trap.status_key and self.player.is_alive:
-            message = apply_status(
-                self.player, status_template(trap.status_key)
+            template = status_template(trap.status_key)
+            message = (
+                apply_status(self.player, template) if template else None
             )
             self.log.append(
                 f"You step on a {trap.name}! {message or ''}".strip()
@@ -12178,8 +12196,8 @@ class Game:
                 FEAST_HEAL, self.player.max_hp - self.player.hp
             )
             self.player.hp += healed
-            cured = cure_status(self.player, "poison")
-            cured_text = " and cures the poison" if cured else ""
+            cured_poison = cure_status(self.player, "poison")
+            cured_text = " and cures the poison" if cured_poison else ""
             self.log.append(
                 f"You eat a {spec.name} and recover {healed} HP"
                 f"{cured_text} — then drowsiness sets in "
@@ -13264,17 +13282,16 @@ class Game:
             return
         self.cancel_targeting(log=False)
         self.inventory[bomb.key] -= 1
+        template = status_template(bomb.status_on_hit)
         messages = [
-            apply_status(target, status_template(bomb.status_on_hit))
+            apply_status(target, template) if template else None
         ]
         if bomb.secondary_status_on_hit:
             # Crafted tempest bomb: the second status lands too
             # (a steadied target shakes both off, bomb still spent).
+            secondary = status_template(bomb.secondary_status_on_hit)
             messages.append(
-                apply_status(
-                    target,
-                    status_template(bomb.secondary_status_on_hit),
-                )
+                apply_status(target, secondary) if secondary else None
             )
         if any(m and "shakes off" not in m for m in messages):
             target.aiming = False
@@ -13538,10 +13555,13 @@ class Game:
             max_width = text_max_width(self.large_text)
             for index, line in enumerate(lines):
                 row_font = bold if index in (0, selected_row) else font
-                rows = wrap_line(
-                    line, max_width,
-                    lambda s, f=row_font: f.size(s)[0],
-                )
+
+                def measure(
+                    text: str, _font: pygame.font.Font = row_font
+                ) -> int:
+                    return _font.size(text)[0]
+
+                rows = wrap_line(line, max_width, measure)
                 spans[index] = len(rows)
                 visual.extend([index] * len(rows))
         except pygame.error:
@@ -16450,8 +16470,7 @@ def _panel_attempt(
     """
     panel_font = pygame.font.SysFont(None, size, bold=bold)
     rows = wrap_lines(
-        lines, wrap_width,
-        lambda text, font=panel_font: font.size(text)[0],
+        lines, wrap_width, lambda text: panel_font.size(text)[0]
     )
     spacing = size + spacing_extra
     rows_per_column = -(-len(rows) // columns)
@@ -16939,7 +16958,7 @@ def draw(
             board_height=GRID_HEIGHT,
         )
     floor_decor = None
-    decor_excluded = frozenset()
+    decor_excluded: frozenset[tuple[int, int]] = frozenset()
     if sprites_mode and not game.tutorial_active:
         # Room dressing (core/room_decor.py): rugs, wall banners,
         # and pooled floor patches, hash-placed from the level
@@ -17853,7 +17872,7 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
         )
-    entities = []
+    entities: list[tuple[float, float, int, Callable[[], None]]] = []
     if (
         seasonal_event is not None
         and game.seasonal_offering is not None
@@ -17862,7 +17881,8 @@ def draw(
         offering = game.seasonal_offering
         entities.append((
             offering[1], offering[0], 0,
-            lambda offering=offering: draw_seasonal_offering(
+            functools.partial(
+                draw_seasonal_offering,
                 board, offering, seasonal_event, font,
                 tile=TILE_SIZE, mode=mode, palette=palette,
                 dimmed=offering not in game.visible,
@@ -17873,7 +17893,8 @@ def draw(
         if fire.position in game.explored:
             entities.append((
                 fire.position[1], fire.position[0], 0,
-                lambda fire=fire: draw_campfire(
+                functools.partial(
+                    draw_campfire,
                     board, fire, font, tile=TILE_SIZE, mode=mode,
                     dimmed=fire.position not in game.visible,
                     palette=palette, now_ms=now_ms,
@@ -17884,7 +17905,8 @@ def draw(
         if shrine.position in game.explored:
             entities.append((
                 shrine.position[1], shrine.position[0], 0,
-                lambda shrine=shrine: draw_shrine(
+                functools.partial(
+                    draw_shrine,
                     board, shrine, font, tile=TILE_SIZE, mode=mode,
                     dimmed=shrine.position not in game.visible,
                     palette=palette,
@@ -17894,7 +17916,8 @@ def draw(
         forge = game.forge
         entities.append((
             forge.position[1], forge.position[0], 0,
-            lambda forge=forge: draw_forge(
+            functools.partial(
+                draw_forge,
                 board, forge, font, tile=TILE_SIZE, mode=mode,
                 dimmed=forge.position not in game.visible,
                 palette=palette,
@@ -17907,7 +17930,8 @@ def draw(
         god_shrine = game.god_shrine
         entities.append((
             god_shrine.position[1], god_shrine.position[0], 0,
-            lambda god_shrine=god_shrine: draw_god_shrine(
+            functools.partial(
+                draw_god_shrine,
                 board, god_shrine, font, tile=TILE_SIZE, mode=mode,
                 dimmed=god_shrine.position not in game.visible,
 
@@ -17918,7 +17942,8 @@ def draw(
         if item.position in game.visible:
             entities.append((
                 item.position[1], item.position[0], 1,
-                lambda item=item: draw_item(
+                functools.partial(
+                    draw_item,
                     board, item, font, tile=TILE_SIZE, mode=mode,
                     palette=palette,
                 ),
@@ -17931,7 +17956,8 @@ def draw(
         chest_position = game.boss_chest["position"]
         entities.append((
             chest_position[1], chest_position[0], 1,
-            lambda chest_position=chest_position: draw_chest(
+            functools.partial(
+                draw_chest,
                 board,
                 SimpleNamespace(
                     chest=chest_position, chest_opened=False
@@ -17948,7 +17974,8 @@ def draw(
         if npc.position in game.visible:
             entities.append((
                 npc.position[1], npc.position[0], 2,
-                lambda npc=npc: draw_npc(
+                functools.partial(
+                    draw_npc,
                     board, npc, font, tile=TILE_SIZE, mode=mode,
                     palette=palette, badge=game.npc_badge(npc),
                     now_ms=now_ms,
@@ -17979,11 +18006,12 @@ def draw(
     if game.merchant is not None and game.merchant.position in game.explored:
         # Explored merchant stays drawn from memory (dimmed), like
         # shrines; unexplored merchants draw nothing.
+        merchant = game.merchant
         entities.append((
-            game.merchant.position[1], game.merchant.position[0], 2,
+            merchant.position[1], merchant.position[0], 2,
             lambda: draw_merchant(
-                board, game.merchant, font, tile=TILE_SIZE, mode=mode,
-                dimmed=game.merchant.position not in game.visible,
+                board, merchant, font, tile=TILE_SIZE, mode=mode,
+                dimmed=merchant.position not in game.visible,
                 palette=palette,
             ),
         ))
@@ -18729,8 +18757,8 @@ def draw(
             # spacing widens letters/words here; the line pitch is
             # already at the HUD's limit, so it grows in overlays and
             # the menu (whose panels can grow) instead.
-            hud_rows = lines + ([target_text] if target_text is not None else []) + game.log[-1:]
-            for index, line in enumerate(hud_rows):
+            hud_text_rows = lines + ([target_text] if target_text is not None else []) + game.log[-1:]
+            for index, line in enumerate(hud_text_rows):
                 color = color_target if index == len(lines) else hud_color
                 screen.blit(
                     hud_surface(hud_font, line, color),
@@ -18873,7 +18901,7 @@ def draw(
         for button in button_layout(
             GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
         ):
-            label, enabled = states[button.action]
+            button_label, enabled = states[button.action]
             chip = pygame.Surface(button.rect[2:], pygame.SRCALPHA)
             chip.fill((10, 10, 18, 205 if enabled else 150))
             screen.blit(chip, button.rect[:2])
@@ -18885,7 +18913,7 @@ def draw(
                 border_radius=6,
             )
             text = button_font.render(
-                label,
+                button_label,
                 True,
                 hud_color if enabled else (140, 140, 150),
             )
@@ -19755,7 +19783,7 @@ def handle_key(
             if key == pygame.K_F8:
                 game.toggle_overlay("codex")
                 return game
-            digit_keys = {
+            digit_text_keys = {
                 pygame.K_0: "0", pygame.K_1: "1", pygame.K_2: "2",
                 pygame.K_3: "3", pygame.K_4: "4", pygame.K_5: "5",
                 pygame.K_6: "6", pygame.K_7: "7", pygame.K_8: "8",
@@ -19764,12 +19792,12 @@ def handle_key(
                 pygame.K_KP5: "5", pygame.K_KP6: "6", pygame.K_KP7: "7",
                 pygame.K_KP8: "8", pygame.K_KP9: "9",
             }
-            if key in digit_keys and len(game.seed_entry) < 10:
-                game.seed_entry += digit_keys[key]
+            if key in digit_text_keys and len(game.seed_entry) < 10:
+                game.seed_entry += digit_text_keys[key]
             elif key == pygame.K_BACKSPACE:
                 game.seed_entry = game.seed_entry[:-1]
             elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) or (
-                seed_action == "descend" and key not in digit_keys
+                seed_action == "descend" and key not in digit_text_keys
             ):
                 game.enter_seed(game.seed_entry)
             elif key == pygame.K_ESCAPE or seed_action == "cancel":
@@ -21223,6 +21251,9 @@ def run_profile_cli(args: argparse.Namespace) -> int | None:
         elif importing is not None:
             report = import_profile_bundle(Path(importing))
         else:
+            # verify is not None here: the guard above returned
+            # already when all three were None.
+            assert verify is not None
             report = verify_profile_bundle(Path(verify))
     except ProfileBundleError as error:
         print(f"Profile sync failed: {error}")
@@ -21420,7 +21451,7 @@ def apply_display_mode(
     )
 
 
-async def run_game(argv: list[str] | None = None) -> None:
+async def run_game(argv: list[str] | None = None) -> int:
     """The game loop as a coroutine.
 
     Desktop ``main()`` drives it with ``asyncio.run``; the pygbag
@@ -21458,7 +21489,7 @@ async def run_game(argv: list[str] | None = None) -> None:
                 "aetherfall: could not write achievement export to "
                 f"{args.export_achievements}"
             )
-        return
+        return 0
     if args.export_leaderboard is not None or args.import_leaderboard:
         leaderboard_path = default_leaderboard_path()
         if args.import_leaderboard:
@@ -21479,7 +21510,7 @@ async def run_game(argv: list[str] | None = None) -> None:
                     text, encoding="utf-8"
                 )
                 print(f"Leaderboard exported to {args.export_leaderboard}.")
-        return
+        return 0
     if args.replay is not None:
         return replay_cli(Path(args.replay))
     if getattr(args, "check_save", None) is not None:
@@ -21507,12 +21538,12 @@ async def run_game(argv: list[str] | None = None) -> None:
     # records touched. A bad depth spec is a readable error and
     # exit 2, not a traceback.
     try:
-        report = dev_cli_report(args, seed)
+        dev_report = dev_cli_report(args, seed)
     except ValueError as error:
         print(f"aetherfall: {error}")
         return 2
-    if report is not None:
-        lines, ok = report
+    if dev_report is not None:
+        lines, ok = dev_report
         print("\n".join(lines))
         return 0 if ok else 1
     keybindings, binding_errors = load_keybindings()
@@ -21746,15 +21777,15 @@ async def run_game(argv: list[str] | None = None) -> None:
     )
     game.sounds = sounds
     game.sync_music()
-    for error in binding_errors:
-        game.log.append(f"Keybindings: {error}")
+    for message in binding_errors:
+        game.log.append(f"Keybindings: {message}")
     for warning in fixed_menu_key_warnings(keybindings):
         game.log.append(f"Keybindings: {warning}")
 
     if data_dir() is not None:
         game.log.append(f"Mod data: {data_dir()}")
-    for error in mod_errors:
-        game.log.append(f"Mod data: {error}")
+    for message in mod_errors:
+        game.log.append(f"Mod data: {message}")
 
     running = True
     applied_fullscreen = game.fullscreen
@@ -21820,8 +21851,8 @@ async def run_game(argv: list[str] | None = None) -> None:
             min(0.1, max(0.0, (now_ms - music_frame_ms) / 1000.0))
         )
         music_frame_ms = now_ms
-        for state in pads.values():
-            intent = state.poll(now_ms)
+        for pad_state in pads.values():
+            intent = pad_state.poll(now_ms)
             if intent is not None:
                 game = handle_gamepad(intent, game)
         # Click-to-move: one queued step per interval, interruptible
