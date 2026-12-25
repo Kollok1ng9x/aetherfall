@@ -472,6 +472,7 @@ from aetherfall.core.modding import (
     resolve_data_dir,
     validate_data_dir,
 )
+from aetherfall.core.music import MusicState
 from aetherfall.core.npcs import (
     Npc,
     NpcQuest,
@@ -3482,6 +3483,42 @@ class Game:
         if setter is not None:
             setter(track)
         return track
+
+    def music_state(self) -> MusicState:
+        """Visible-danger snapshot for the dynamic music layers.
+
+        Only enemies in the field of view count (an unseen boss
+        must not leak through the score), and the menu, tutorial,
+        and death screen are calm whatever the floor holds.
+        """
+        calm = (
+            self.choosing_difficulty
+            or self.tutorial_active
+            or not self.player.is_alive
+        )
+        visible = [] if calm else self.visible_enemies()
+        return MusicState(
+            biome_key=self.biome.key,
+            visible_enemies=len(visible),
+            aiming_enemies=sum(1 for enemy in visible if enemy.aiming),
+            boss_visible=any(enemy.is_boss for enemy in visible),
+            hp_fraction=(
+                self.player.hp / self.player.max_hp
+                if self.player.max_hp > 0
+                else 1.0
+            ),
+            calm=calm,
+        )
+
+    def update_music_layers(self, dt_seconds: float) -> None:
+        """Feed the frame's danger snapshot to the bank's layers.
+
+        The main loop calls this every frame beside ``sync_music``;
+        banks without layer support (test fakes) are skipped.
+        """
+        updater = getattr(self.sounds, "update_music_layers", None)
+        if updater is not None:
+            updater(self.music_state(), dt_seconds)
 
     @property
     def fullscreen_label(self) -> str:
@@ -16383,6 +16420,122 @@ def _ui_font(game: Game, font: pygame.font.Font) -> pygame.font.Font:
     )
 
 
+# A scaled panel stays single-column while it fits at a readable
+# size. Below this size the same content is set in two columns
+# instead of shrinking further: the merged help text runs to 40+
+# lines that do not wrap at panel width, so its single column is
+# still taller than the window at the 14px floor (line count, not
+# line width, is what overflows).
+_PANEL_READABLE_SIZE = 18
+_PANEL_FONT_FLOOR = 14
+_PANEL_COLUMN_GUTTER = 24
+
+
+def _panel_attempt(
+    lines: list[str],
+    size: int,
+    *,
+    bold: bool,
+    wrap_width: int,
+    columns: int,
+    spacing_extra: int,
+    height_pad: int,
+) -> tuple[pygame.font.Font, list[tuple[str, int]], int, int, int]:
+    """One scaled-panel layout candidate at ``size``.
+
+    Returns (font, wrapped rows, spacing, height, rows per
+    column). Rows stay in source order across columns: column
+    one takes the first ``rows per column`` rows, column two
+    the rest, so reading order is down, then across.
+    """
+    panel_font = pygame.font.SysFont(None, size, bold=bold)
+    rows = wrap_lines(
+        lines, wrap_width,
+        lambda text, font=panel_font: font.size(text)[0],
+    )
+    spacing = size + spacing_extra
+    rows_per_column = -(-len(rows) // columns)
+    height = height_pad + rows_per_column * spacing
+    return panel_font, rows, spacing, height, rows_per_column
+
+
+def _scaled_panel_layout(
+    lines: list[str],
+    game: Game,
+    screen_height: int,
+    *,
+    width: int,
+    spacing_extra: int,
+    height_pad: int,
+    bold: bool = False,
+) -> tuple[
+    pygame.font.Font, list[tuple[str, int]], tuple[int, int, int, int],
+    int, int, int, int,
+]:
+    """Full scaled-panel layout, including column geometry.
+
+    Returns (font, rows, rect, spacing, columns, rows per
+    column, column width). Single column first (the historical
+    look): the font shrinks a point at a time until the wrapped
+    panel fits the window. A panel that only fits below
+    ``_PANEL_READABLE_SIZE`` single-column is retried in two
+    columns from the requested size down, and the two-column
+    layout wins whenever it fits at a larger size than the
+    single column can — long overlays stay readable instead of
+    bottoming out at the floor still too tall.
+    """
+    large = game.large_text or bold
+    requested = ui_font_size(game.ui_scale, large_text=large)
+    budget = screen_height - 24
+    column_width = (width - 48 - _PANEL_COLUMN_GUTTER) // 2
+
+    def attempt(size: int, columns: int):
+        return _panel_attempt(
+            lines, size, bold=large,
+            wrap_width=width - 48 if columns == 1 else column_width,
+            columns=columns, spacing_extra=spacing_extra,
+            height_pad=height_pad,
+        )
+
+    def largest_fit(columns: int, floor: int):
+        for size in range(requested, floor - 1, -1):
+            result = attempt(size, columns)
+            if result[3] <= budget:
+                return size, result
+        return None, None
+
+    columns = 1
+    _size, chosen = largest_fit(1, _PANEL_READABLE_SIZE)
+    if chosen is None:
+        one_size, one = largest_fit(1, _PANEL_FONT_FLOOR)
+        two_size, two = largest_fit(2, _PANEL_FONT_FLOOR)
+        if two is not None and (one is None or two_size > one_size):
+            columns, chosen = 2, two
+        elif one is not None:
+            chosen = one
+        elif two is not None:
+            columns, chosen = 2, two
+        else:
+            # Nothing fits even at the floor: keep the shorter
+            # of the two floor layouts (historical best effort).
+            one_floor = attempt(_PANEL_FONT_FLOOR, 1)
+            two_floor = attempt(_PANEL_FONT_FLOOR, 2)
+            if two_floor[3] < one_floor[3]:
+                columns, chosen = 2, two_floor
+            else:
+                chosen = one_floor
+    panel_font, rows, spacing, height, rows_per_column = chosen
+    board_height = GRID_HEIGHT * TILE_SIZE
+    area = board_height if height <= board_height - 24 else screen_height
+    left = (GRID_WIDTH * TILE_SIZE - width) // 2
+    top = max(12, (area - height) // 2)
+    rect = (left, top, width, height)
+    return (
+        panel_font, rows, rect, spacing, columns, rows_per_column,
+        column_width,
+    )
+
+
 def _scaled_panel(
     lines: list[str],
     game: Game,
@@ -16397,32 +16550,20 @@ def _scaled_panel(
 
     Lines word-wrap to the panel width (never truncated); if the
     wrapped panel would exceed the window height the font shrinks
-    a point at a time (floor 14px; the merged help text is long
-    enough to need the extra room) until it fits, so every line
-    stays readable. Centered over the board when it fits there,
-    over the whole window (board + HUD) when it does not.
+    a point at a time until it fits, and a panel that would have
+    to shrink below a readable size is set in two columns instead
+    (see ``_scaled_panel_layout``), so every line stays readable.
+    Centered over the board when it fits there, over the whole
+    window (board + HUD) when it does not.
     """
-    size = ui_font_size(
-        game.ui_scale, large_text=game.large_text or bold
+    panel_font, rows, rect, spacing, _columns, _rpc, _cw = (
+        _scaled_panel_layout(
+            lines, game, screen_height, width=width,
+            spacing_extra=spacing_extra, height_pad=height_pad,
+            bold=bold,
+        )
     )
-    while True:
-        panel_font = pygame.font.SysFont(
-            None, size, bold=game.large_text or bold
-        )
-        rows = wrap_lines(
-            lines, width - 48,
-            lambda text, font=panel_font: font.size(text)[0],
-        )
-        spacing = size + spacing_extra
-        height = height_pad + len(rows) * spacing
-        if height <= screen_height - 24 or size <= 14:
-            break
-        size -= 1
-    board_height = GRID_HEIGHT * TILE_SIZE
-    area = board_height if height <= board_height - 24 else screen_height
-    left = (GRID_WIDTH * TILE_SIZE - width) // 2
-    top = max(12, (area - height) // 2)
-    return panel_font, rows, (left, top, width, height), spacing
+    return panel_font, rows, rect, spacing
 
 
 def draw(
@@ -18922,8 +19063,13 @@ def _draw_overlay(
         return
     if game.ui_scale > 100:
         # Wrapped near-window-width panel; font shrinks only as
-        # far as needed to fit the window (see _scaled_panel).
-        panel_font, rows, rect, spacing = _scaled_panel(
+        # far as needed to fit the window, and a panel too tall
+        # at a readable size is set in two columns instead (see
+        # _scaled_panel_layout).
+        (
+            panel_font, rows, rect, spacing, _columns,
+            rows_per_column, column_width,
+        ) = _scaled_panel_layout(
             lines, game, screen.get_height(),
             width=GRID_WIDTH * TILE_SIZE - 32,
             spacing_extra=6, height_pad=56,
@@ -18935,9 +19081,14 @@ def _draw_overlay(
         draw_panel(screen, rect, background, color_target, mode=mode)
         for index, (text, source) in enumerate(rows):
             color = color_target if source == 0 else text_color
+            column, row = divmod(index, rows_per_column)
             screen.blit(
                 panel_font.render(text, True, color),
-                (left + 24, top + 20 + index * spacing),
+                (
+                    left + 24
+                    + column * (column_width + _PANEL_COLUMN_GUTTER),
+                    top + 20 + row * spacing,
+                ),
             )
         return
     if game.large_text:
@@ -21609,6 +21760,7 @@ async def run_game(argv: list[str] | None = None) -> None:
     applied_fullscreen = game.fullscreen
     pads = open_gamepads()
     applied_ui_scale = game.ui_scale
+    music_frame_ms = pygame.time.get_ticks()
     while running:
         now_ms = pygame.time.get_ticks()
         for event in pygame.event.get():
@@ -21664,6 +21816,10 @@ async def run_game(argv: list[str] | None = None) -> None:
                             f"Could not switch display mode: {error}"
                         )
         game.sync_music()
+        game.update_music_layers(
+            min(0.1, max(0.0, (now_ms - music_frame_ms) / 1000.0))
+        )
+        music_frame_ms = now_ms
         for state in pads.values():
             intent = state.poll(now_ms)
             if intent is not None:

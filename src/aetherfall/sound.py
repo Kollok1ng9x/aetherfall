@@ -17,6 +17,14 @@ by default, and independently toggleable (**F8**, persisted). The
 master ``volume`` scales effects and music alike; ``music_volume``
 scales music alone. Muting pauses the music rather than stopping it,
 so unmuting picks the loop back up where it left off.
+
+On top of that bed, the dynamic layers (``core/music.py``) add two
+reactive loops on their own dedicated channels: a heartbeat pulse
+and a per-biome arpeggio whose volumes follow the visible danger
+(``update_music_layers``, fed a ``MusicState`` by the main loop each
+frame). They share the music preference exactly — same toggle,
+mute, and volumes — and, like everything here, degrade to silence
+when their files or the mixer are missing.
 Beyond the original combat cues, every enemy type has a distinct
 procedural "voice" (bat chirp, slime blub, golem thud, ...), each
 boss has a longer roar for its floor-arrival warning, footsteps
@@ -36,6 +44,15 @@ from pathlib import Path
 
 import pygame
 
+from aetherfall.core.music import (
+    BIOME_MUSIC,
+    LAYERS,
+    MusicState,
+    biome_music,
+    layer_filename,
+    layer_gains,
+    smooth_gains,
+)
 from aetherfall.resources import resource_root
 
 _BASE_SOUND_NAMES = (
@@ -202,6 +219,16 @@ class SoundBank:
         self._music_channels: list[pygame.mixer.Channel] = []
         self._active_music_channel = 0
         self._music_started = False
+        # Dynamic layers (core/music.py): the pulse loop and the
+        # per-biome arpeggio loops, keyed by layer_filename, plus
+        # their dedicated channels just below the music pair. The
+        # gains are the smoothed layer volumes (before the master/
+        # music volume scaling applied at the channel).
+        self._layer_sounds: dict[str, pygame.mixer.Sound] = {}
+        self._layer_channels: dict[str, pygame.mixer.Channel] = {}
+        self._layer_gains = {layer: 0.0 for layer in LAYERS}
+        self._layer_biome: str | None = None
+        self._layers_started = False
         if sfx_dir is None:
             sfx_dir = resource_root() / "assets" / "sfx"
         if music_dir is None:
@@ -231,20 +258,38 @@ class SoundBank:
                     self._music[name] = pygame.mixer.Sound(str(path))
                 except pygame.error:
                     pass
+        for filename in (
+            [layer_filename(key, "arp") for key in BIOME_MUSIC]
+            + [layer_filename(None, "pulse")]
+        ):
+            path = music_dir / filename
+            if path.is_file():
+                try:
+                    self._layer_sounds[filename] = pygame.mixer.Sound(
+                        str(path)
+                    )
+                except pygame.error:
+                    pass
         # Two dedicated channels at the top of the mixer so effects
         # (which take the first free channel) never steal the music,
-        # and track switches can crossfade instead of cutting.
+        # and track switches can crossfade instead of cutting. The
+        # two dynamic-layer channels sit just below that pair.
         try:
             count = pygame.mixer.get_num_channels()
-            if count < 10:
-                pygame.mixer.set_num_channels(10)
-                count = 10
+            if count < 12:
+                pygame.mixer.set_num_channels(12)
+                count = 12
             self._music_channels = [
                 pygame.mixer.Channel(count - 2),
                 pygame.mixer.Channel(count - 1),
             ]
+            self._layer_channels = {
+                "pulse": pygame.mixer.Channel(count - 4),
+                "arp": pygame.mixer.Channel(count - 3),
+            }
         except pygame.error:
             self._music_channels = []
+            self._layer_channels = {}
 
     @property
     def loaded(self) -> list[str]:
@@ -253,6 +298,20 @@ class SoundBank:
     @property
     def loaded_music(self) -> list[str]:
         return sorted(self._music)
+
+    @property
+    def loaded_layers(self) -> list[str]:
+        return sorted(self._layer_sounds)
+
+    @property
+    def current_layer_gains(self) -> dict[str, float]:
+        """Current (smoothed) dynamic-layer gains, before scaling."""
+        return dict(self._layer_gains)
+
+    @property
+    def layer_biome(self) -> str | None:
+        """Biome the arpeggio layer is currently voiced for."""
+        return self._layer_biome
 
     @property
     def music_playing(self) -> bool:
@@ -274,8 +333,12 @@ class SoundBank:
         if self.muted:
             for channel in self._music_channels:
                 channel.pause()
+            for channel in self._layer_channels.values():
+                channel.pause()
         else:
             for channel in self._music_channels:
+                channel.unpause()
+            for channel in self._layer_channels.values():
                 channel.unpause()
             if self.music_enabled and not self._music_started:
                 self._start_music(self.music_track, fade_ms=0)
@@ -299,6 +362,75 @@ class SoundBank:
         level = self.volume * self.music_volume
         for channel in self._music_channels:
             channel.set_volume(level)
+        self._apply_layer_volumes()
+
+    # -- dynamic layers ------------------------------------------------
+
+    def _apply_layer_volumes(self) -> None:
+        level = self.volume * self.music_volume
+        for layer, channel in self._layer_channels.items():
+            channel.set_volume(self._layer_gains.get(layer, 0.0) * level)
+
+    def _start_layers(self, biome_key: str) -> None:
+        """Start the pulse/arp loops together on their channels."""
+        pulse = self._layer_sounds.get(layer_filename(None, "pulse"))
+        if pulse is not None:
+            channel = self._layer_channels["pulse"]
+            channel.set_volume(0.0)
+            channel.play(pulse, loops=-1)
+        self._layer_biome = None
+        self._voice_arp(biome_key)
+        self._layers_started = True
+        self._apply_layer_volumes()
+
+    def _voice_arp(self, biome_key: str) -> None:
+        """(Re)voice the arpeggio loop for ``biome_key``.
+
+        Crossing into a new biome swaps the loop on the arp
+        channel; the smoothed gain carries over, so the new
+        voicing fades in at whatever intensity the fight is at
+        instead of restarting from silence.
+        """
+        key = biome_music(biome_key).key
+        if key == self._layer_biome:
+            return
+        self._layer_biome = key
+        sound = self._layer_sounds.get(layer_filename(key, "arp"))
+        channel = self._layer_channels.get("arp")
+        if sound is None or channel is None:
+            return
+        channel.play(sound, loops=-1)
+        self._apply_layer_volumes()
+
+    def update_music_layers(
+        self, state: MusicState, dt_seconds: float
+    ) -> None:
+        """Ease the reactive layers toward ``state``'s targets.
+
+        Called once per frame by the main loop with the visible-
+        danger snapshot from ``Game.music_state``. Starts the
+        loops on first use, re-voices the arpeggio on biome
+        change, and smooths every gain (``core.music`` owns the
+        targets and the smoothing). Only the pulse/arp layers are
+        played here; the pad/boss beds are the ambient system's
+        own tracks. Layers respect the music preference through
+        the shared setters: muted pauses them with the music,
+        disabling music stops them, and both volumes scale them.
+        """
+        if not self._layer_channels:
+            return
+        targets = layer_gains(state)
+        if not self.music_enabled:
+            targets = {layer: 0.0 for layer in LAYERS}
+        self._layer_gains = smooth_gains(
+            self._layer_gains, targets, dt_seconds
+        )
+        if not self._layers_started:
+            if self.music_enabled and not self.muted:
+                self._start_layers(state.biome_key)
+            return
+        self._voice_arp(state.biome_key)
+        self._apply_layer_volumes()
 
     def set_music_enabled(self, enabled: bool) -> bool:
         """Turn the music loop on/off; returns the new state."""
@@ -307,6 +439,10 @@ class SoundBank:
             for channel in self._music_channels:
                 channel.stop()
             self._music_started = False
+            for channel in self._layer_channels.values():
+                channel.stop()
+            self._layers_started = False
+            self._layer_biome = None
         elif not self.muted and not self._music_started:
             self._start_music(self.music_track, fade_ms=0)
         return self.music_enabled
