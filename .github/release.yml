@@ -1,0 +1,19 @@
+# Categories for GitHub's auto-generated release notes.
+# See docs/RELEASING.md for the manual template and checklist.
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: New features
+      labels:
+        - enhancement
+    - title: Bug fixes
+      labels:
+        - bug
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Other changes
+      labels:
+        - "*"
