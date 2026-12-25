@@ -5,7 +5,7 @@ defaults reproduce the pre-0.6.0 controls exactly. A player may
 override any action in ``~/.aetherfall/keybindings.json`` (or the file
 named by ``$AETHERFALL_KEYBINDINGS``), for example::
 
-    {"shoot": "j", "heal": ["u", "h"], "move_up": ["up", "k"]}
+    {"shoot": "z", "heal": ["u", "h"], "move_up": ["up", "k"]}
 
 Values are key names as pygame spells them (``"tab"``, ``"space"``,
 ``"f5"``, ``"up"``, single letters/digits/punctuation), plus a few
@@ -19,11 +19,14 @@ the default binding stays in place.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 from pathlib import Path
 
 import pygame
+
+from aetherfall.core.i18n import translate
 
 # Canonical action order: config overrides are applied in this order,
 # so duplicate detection is deterministic.
@@ -39,29 +42,54 @@ ACTIONS = (
     "smoke",
     "heal",
     "regen",
+    "antidote",
     "blink",
+    "use_item",
+
+    "craft",
     "dash",
     "whirlwind",
     "palette",
     "large_text",
+    "ui_scale",
     "mute",
     "lighting",
     "reduced_motion",
     "effects_intensity",
+    "chromatic_flash",
     "brightness",
+    "seasonal",
     "lore",
+    "settings",
+    "language",
     "animation_speed",
+    "text_spacing",
     "export_log",
+    "profile_sync",
     "fullscreen",
+    "music",
+    "companion",
+    "hints",
     "inventory",
     "help",
     "inspect",
     "records",
+    "achievements",
+    "profile",
+    "stats",
+    "leaderboard",
+
+    "shop",
+
+    "quest",
+    "speedrun",
+    "codex",
     "wait",
     "descend",
     "cancel",
     "save",
     "load",
+    "save_slot",
     "restart",
 )
 
@@ -77,7 +105,18 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "smoke": (pygame.K_v,),
     "heal": (pygame.K_q, pygame.K_h),
     "regen": (pygame.K_e,),
+    # [ for antidote: O belongs to dash in the merged keymap.
+    "antidote": (pygame.K_LEFTBRACKET,),
     "blink": (pygame.K_b,),
+    # U opens the use-item overlay for tradeoff consumables
+    # (haste/stone skin/reveal/ward/feast); digits pick inside it,
+    # so six items cost one key. U was unclaimed.
+    "use_item": (pygame.K_u,),
+
+    # K for crafting (C is the palette): opens the recipe overlay,
+    # digits 1-6 craft. Remappable like every other action.
+    "craft": (pygame.K_k,),
+
     # Hero abilities: O is the last unclaimed letter and ; sits
     # beside it on the home row. (Digits stay free for remaps and
     # the menu's fixed difficulty/class keys; every other letter
@@ -93,27 +132,99 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     "lighting": (pygame.K_F2,),
     "reduced_motion": (pygame.K_F3,),
     "effects_intensity": (pygame.K_F4,),
+    # Backquote: chromatic hit-flash option (pure juice, default
+    # on; intensity/reduced motion also gate it). F8 belongs to
+    # the music toggle and every letter/F-key is claimed, so the
+    # flash option took the free backquote key.
+    "chromatic_flash": (pygame.K_BACKQUOTE,),
     # F6 cycles brightness levels (F4/F5 are effects/save).
     "brightness": (pygame.K_F6,),
+    # Home toggles seasonal/holiday dungeon dressing and its
+    # offering (free action, like the other display toggles).
+    # F8 belongs to the music toggle in the merged keymap, so
+    # the branch's F8 moves here.
+    "seasonal": (pygame.K_HOME,),
     # F7 opens the lore/intro page (free overlay, like help).
     "lore": (pygame.K_F7,),
+    # F8 opens the unified settings screen (free overlay listing
+    # every toggle with its current value and key).
+    # PageUp opens the unified settings screen (free
+    # overlay). The branch's F8 is the music toggle here.
+    "settings": (pygame.K_PAGEUP,),
+    # CapsLock cycles the UI/lore language en -> pt -> es
+    # (free action); F8 is the music toggle here.
+    "language": (pygame.K_CAPSLOCK,),
     # Accessibility actions on the remaining function keys:
     # F10 animation speed, F12 plain-text log export. F11 remains
     # a fixed fullscreen fallback in handle_key (anti-soft-lock),
     # and is also the remappable fullscreen action's default.
     "animation_speed": (pygame.K_F10,),
+    # PageDown: dyslexia-friendly text spacing (letter/word/
+    # line tracking), free like large text. The branch's F8 is
+    # the music toggle in the merged keymap.
+    "text_spacing": (pygame.K_PAGEDOWN,),
     "export_log": (pygame.K_F12,),
+    # NumLock opens the profile-sync overlay (export/import the
+    # whole profile bundle; core/profile_bundle.py). Free
+    # action. The branch's F8 is the music toggle here.
+    "profile_sync": (pygame.K_NUMLOCK,),
     "fullscreen": (pygame.K_F11,),
+    # F8 toggles the ambient music loop (F7 is left free).
+    "music": (pygame.K_F8,),
+    # End toggles the aether sprite companion (free action).
+    # The branch's Y is a reserved remap target here.
+    "companion": (pygame.K_END,),
+    # Insert cycles the UI text scale (100/125/150%). The
+    # branch's F7 is the lore page in the merged keymap and
+    # every F-key is claimed, so the scale took Insert.
+    "ui_scale": (pygame.K_INSERT,),
+    # Delete dismisses the current tutorial hint (or toggles
+    # hints when none is showing). The branch's F7 is the lore
+    # page in the merged keymap.
+    "hints": (pygame.K_DELETE,),
     # H stays heal's alternate (classic controls), so help is F1.
     "inventory": (pygame.K_i,),
     "help": (pygame.K_F1,),
     "inspect": (pygame.K_l,),
     "records": (pygame.K_p,),
+    # Comma is unclaimed on main and in every unmerged branch
+    # (O is dash; F8 has many claimants); remappable like the rest.
+    "achievements": (pygame.K_COMMA,),
+    # / opens the lifetime profile / starting-perk screen
+    # (free overlay, like records; digits pick a perk there).
+    # F8 belongs to the music toggle.
+    "profile": (pygame.K_SLASH,),
+    # ' opens the run-statistics overlay (F10 is animation speed).
+    "stats": (pygame.K_QUOTE,),
+    # \ opens the local leaderboard overlay (free, like records;
+    # F8 belongs to the music toggle).
+    "leaderboard": (pygame.K_BACKSLASH,),
+    # ] opens the merchant shop beside a merchant (bumping
+    # the merchant works too); F8 belongs to the music toggle
+    # in the merged keymap. Remappable like every action.
+    "shop": (pygame.K_RIGHTBRACKET,),
+
+    # J for journal: the main-quest page (free overlay, finale
+    # choice, abandon). The last unclaimed home-row letter.
+    "quest": (pygame.K_j,),
+
+    # Pause opens the speedrun splits overlay (free); the mode
+    # itself is toggled on the run-start menu / --speedrun.
+    # Backquote belongs to chromatic_flash in the merged
+    # keymap, so the branch's backquote moves here.
+    "speedrun": (pygame.K_PAUSE,),
+    # PrintScreen opens the codex (discovered
+    # enemies/items), beside F7 lore; F8 is the music
+    # toggle in the merged keymap. Remappable like the rest.
+    "codex": (pygame.K_PRINTSCREEN,),
     "wait": (pygame.K_SPACE,),
     "descend": (pygame.K_GREATER, pygame.K_PERIOD, pygame.K_RETURN, pygame.K_KP_ENTER),
     "cancel": (pygame.K_ESCAPE,),
     "save": (pygame.K_F5,),
     "load": (pygame.K_F9,),
+    # ScrollLock cycles the active save slot (1-3) beside F5
+    # save / F9 load. The branch's F7 is the lore page here.
+    "save_slot": (pygame.K_SCROLLLOCK,),
     "restart": (pygame.K_r,),
 }
 
@@ -123,6 +234,44 @@ MOVE_DELTAS = {
     "move_left": (-1, 0),
     "move_right": (1, 0),
 }
+
+# Keys the run-start menu / seed entry claim with fixed meanings
+# (difficulty, class, seed, daily, tutorial, and the fixed display
+# toggles). A remap onto one of these still works in game, but on
+# the menu the fixed meaning wins -- worth warning about, since
+# the action would look broken exactly where a new player is.
+FIXED_MENU_KEYS = frozenset({
+    pygame.K_0, pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4,
+    pygame.K_5, pygame.K_6, pygame.K_s, pygame.K_d, pygame.K_c,
+    pygame.K_t, pygame.K_m, pygame.K_i, pygame.K_l, pygame.K_p,
+    pygame.K_F1, pygame.K_F2, pygame.K_F3, pygame.K_F4,
+    pygame.K_F6, pygame.K_F7, pygame.K_F10, pygame.K_F12,
+    pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE,
+})
+
+# Candidate keys to suggest when a remap conflicts: letters and
+# punctuation a player can actually reach, in a stable order.
+_SUGGESTION_KEYS = (
+    "j", "k", "n", "u", "y", "z", ";", ",", ".", "/", "'", "[",
+    "]", "-", "=", "0", "7", "8", "9",
+)
+
+
+def free_key_names(
+    bindings: dict[str, tuple[int, ...]], *, limit: int = 6
+) -> list[str]:
+    """Display names of unbound, non-menu keys, for suggestions."""
+    bound = {code for codes in bindings.values() for code in codes}
+    free: list[str] = []
+    for name in _SUGGESTION_KEYS:
+        code = parse_key_name(name)
+        if code is None or code in bound or code in FIXED_MENU_KEYS:
+            continue
+        free.append(key_display_name(code))
+        if len(free) >= limit:
+            break
+    return free
+
 
 _ALIASES = {
     "esc": pygame.K_ESCAPE,
@@ -154,6 +303,8 @@ _DISPLAY_NAMES = {
     pygame.K_KP_ENTER: "Enter",
     pygame.K_GREATER: ">",
     pygame.K_PERIOD: ".",
+    pygame.K_PAUSE: "Pause",
+    pygame.K_NUMLOCK: "NumLock",
 }
 
 
@@ -209,29 +360,54 @@ def move_keys_text(bindings: dict[str, tuple[int, ...]]) -> str:
     )
 
 
-def controls_text(bindings: dict[str, tuple[int, ...]]) -> str:
+def controls_text(
+    bindings: dict[str, tuple[int, ...]], language: str = "en"
+) -> str:
     """One-line HUD controls summary using the active bindings.
 
     Compact on purpose (no "move"/"wait" labels, heal's first key
     only, "down", combined save/load) so the line fits beside the
     minimap; the help overlay spells every binding out in full.
     """
-    return (
+    if language == "en":
+        return (
         f"{move_keys_text(bindings)} "
-        f"{action_keys_text(bindings, 'target')} target "
+        f"{action_keys_text(bindings, 'target')} aim "
         f"{action_keys_text(bindings, 'shoot')} shoot "
         f"{action_keys_text(bindings, 'stun')} stun "
         f"{action_keys_text(bindings, 'frost')} frost "
         f"{action_keys_text(bindings, 'smoke')} smoke "
-        f"{action_keys_text(bindings, 'cancel')} cancel "
+        f"{action_keys_text(bindings, 'cancel')} "
         f"{action_keys_text(bindings, 'heal', limit=1)} heal "
         f"{action_keys_text(bindings, 'regen')} regen "
+        f"{action_keys_text(bindings, 'antidote')} anti "
         f"{action_keys_text(bindings, 'blink')} blink "
+        f"{action_keys_text(bindings, 'use_item')} use "
         f"{action_keys_text(bindings, 'wait')} "
         f"{action_keys_text(bindings, 'descend', limit=1)} down "
         f"{action_keys_text(bindings, 'save')}/"
         f"{action_keys_text(bindings, 'load')} save/load "
         f"{action_keys_text(bindings, 'restart')} restart"
+
+        )
+    return translate(
+        language,
+        "controls_line",
+        move=move_keys_text(bindings),
+        target=action_keys_text(bindings, "target"),
+        shoot=action_keys_text(bindings, "shoot"),
+        stun=action_keys_text(bindings, "stun"),
+        frost=action_keys_text(bindings, "frost"),
+        smoke=action_keys_text(bindings, "smoke"),
+        cancel=action_keys_text(bindings, "cancel"),
+        heal=action_keys_text(bindings, "heal", limit=1),
+        regen=action_keys_text(bindings, "regen"),
+        blink=action_keys_text(bindings, "blink"),
+        wait=action_keys_text(bindings, "wait"),
+        descend=action_keys_text(bindings, "descend", limit=1),
+        save=action_keys_text(bindings, "save"),
+        load=action_keys_text(bindings, "load"),
+        restart=action_keys_text(bindings, "restart"),
     )
 
 
@@ -264,8 +440,12 @@ def apply_keybinding_overrides(
         ]
     for action in overrides:
         if action not in DEFAULT_KEYBINDINGS:
+            close = difflib.get_close_matches(
+                str(action), ACTIONS, n=1, cutoff=0.6
+            )
+            hint = f" Did you mean {close[0]!r}?" if close else ""
             errors.append(
-                f"Unknown keybinding action {action!r}; ignored. "
+                f"Unknown keybinding action {action!r}; ignored.{hint} "
                 f"Valid actions: {', '.join(ACTIONS)}."
             )
     for action in ACTIONS:
@@ -285,10 +465,16 @@ def apply_keybinding_overrides(
             code = parse_key_name(name)
             if code is None:
                 errors.append(
-                    f"Unknown key {name!r} for {action!r}; keeping the default."
+                    f"Unknown key {name!r} for {action!r}; keeping "
+                    f"the default ({action_keys_text(bindings, action)})."
                 )
                 valid = False
-            elif code not in codes:
+            elif code in codes:
+                errors.append(
+                    f"Keybinding {action!r} lists "
+                    f"{key_display_name(code)} twice; using it once."
+                )
+            else:
                 codes.append(code)
         if not valid or not codes:
             continue
@@ -303,13 +489,47 @@ def apply_keybinding_overrides(
                 for code in codes
                 if any(code in bindings[other] for other in conflicts)
             )
+            free = free_key_names(bindings)
+            suggestion = (
+                f" Free keys you could use instead: {', '.join(free)}."
+                if free else ""
+            )
             errors.append(
                 f"Keybinding {action!r} duplicates {shared} already used by "
-                f"{', '.join(conflicts)}; keeping the default."
+                f"{', '.join(conflicts)}; keeping the default "
+                f"({action_keys_text(DEFAULT_KEYBINDINGS, action)})."
+                f"{suggestion}"
             )
             continue
         bindings[action] = tuple(codes)
     return bindings, errors
+
+
+
+def fixed_menu_key_warnings(
+    bindings: dict[str, tuple[int, ...]],
+) -> list[str]:
+    """Warnings for remaps onto fixed run-start menu keys.
+
+    Separate from override *errors*: these bindings apply and
+    work in game, but on the menu the fixed meaning wins, so the
+    action would look broken exactly where a new player is.
+    Default bindings never warn.
+    """
+    warnings: list[str] = []
+    for action in ACTIONS:
+        for code in bindings.get(action, ()):
+            if (
+                code in FIXED_MENU_KEYS
+                and code not in DEFAULT_KEYBINDINGS[action]
+            ):
+                warnings.append(
+                    f"Warning: {action!r} is bound to "
+                    f"{key_display_name(code)}, a fixed menu key; it "
+                    "works in game, but on the run-start menu that "
+                    "key keeps its menu meaning."
+                )
+    return warnings
 
 
 def load_keybindings(
@@ -321,6 +541,13 @@ def load_keybindings(
         text = target.read_text(encoding="utf-8")
     except FileNotFoundError:
         return dict(DEFAULT_KEYBINDINGS), []
+    except UnicodeDecodeError:
+        return dict(DEFAULT_KEYBINDINGS), [
+            (
+                f"Keybindings file {target} is not valid UTF-8 text; "
+                "using default controls."
+            )
+        ]
     except OSError as error:
         return dict(DEFAULT_KEYBINDINGS), [
             (
@@ -335,6 +562,13 @@ def load_keybindings(
             (
                 f"Keybindings file {target} is not valid JSON "
                 f"({error.msg}); using default controls."
+            )
+        ]
+    except RecursionError:
+        return dict(DEFAULT_KEYBINDINGS), [
+            (
+                f"Keybindings file {target} is nested too deeply; "
+                "using default controls."
             )
         ]
     return apply_keybinding_overrides(overrides)

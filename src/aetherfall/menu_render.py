@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import pygame
 
+from aetherfall.core.accessibility import text_spacing_metrics
 from aetherfall.core.end_screen import (
     OUTCOME_FALLEN,
     OUTCOME_VICTORY,
@@ -64,16 +65,59 @@ from aetherfall.core.title_backdrop import (
     title_backdrop,
 )
 from aetherfall.core.visuals import shade
-from aetherfall.sprites import RENDERER_SPRITES, draw_panel
+from aetherfall.sprites import (
+    RENDERER_SPRITES,
+    cached_sys_font,
+    cached_text,
+    cached_text_width,
+    draw_panel,
+)
+from aetherfall.text_render import (
+    fit_spaced_line,
+    render_spaced_text,
+    wrap_spaced_line,
+)
 
 Color = tuple[int, int, int]
+
+# Per-frame alpha surfaces (gradient overlay, particle specks, row
+# fills) are pure functions of their size/color; allocating and
+# repainting them every frame was a menu profile cost. Cached and
+# blitted read-only, so pixels are identical.
+_ALPHA_SURFACES: dict[tuple, pygame.Surface] = {}
+
+
+def _speck_surface(radius: int, color: Color, alpha: int) -> pygame.Surface:
+    key = ("speck", radius, color, alpha)
+    speck = _ALPHA_SURFACES.get(key)
+    if speck is None:
+        speck = pygame.Surface(
+            (radius * 2 + 1, radius * 2 + 1), pygame.SRCALPHA
+        )
+        pygame.draw.circle(speck, (*color, alpha), (radius, radius), radius)
+        if len(_ALPHA_SURFACES) >= 512:
+            _ALPHA_SURFACES.clear()
+        _ALPHA_SURFACES[key] = speck
+    return speck
+
+
+def _fill_surface(width: int, height: int, rgba) -> pygame.Surface:
+    key = ("fill", width, height, rgba)
+    fill = _ALPHA_SURFACES.get(key)
+    if fill is None:
+        fill = pygame.Surface((width, height), pygame.SRCALPHA)
+        fill.fill(rgba)
+        if len(_ALPHA_SURFACES) >= 512:
+            _ALPHA_SURFACES.clear()
+        _ALPHA_SURFACES[key] = fill
+    return fill
 
 
 def _fit(font: pygame.font.Font, text: str, max_width: int) -> str:
     """Truncate with an ellipsis so ``text`` fits ``max_width``."""
-    if font.size(text)[0] <= max_width:
+    if cached_text_width(font, text) <= max_width:
         return text
-    while text and font.size(text + "…")[0] > max_width:
+    while text and cached_text_width(font, text + "…") > max_width:
         text = text[:-1]
     return text + "…"
 
@@ -105,9 +149,7 @@ def _draw_title(
     bob = title_bob(now_ms, reduced_motion=reduced_motion) \
         if sprites_mode else 0
     center = (layout.title_center[0], layout.title_center[1] + bob)
-    title_font = pygame.font.SysFont(
-        None, layout.title_font_size, bold=True
-    )
+    title_font = cached_sys_font(layout.title_font_size, bold=True)
     if sprites_mode:
         shadow = title_font.render(TITLE_TEXT, True, (0, 0, 0))
         shadow.set_alpha(170)
@@ -125,11 +167,11 @@ def _draw_title(
             (-radius, radius), (radius, radius),
         ):
             _blit_centered(screen, halo, (center[0] + dx, center[1] + dy))
-    _blit_centered(screen, title_font.render(TITLE_TEXT, True, face), center)
-    subtitle_font = pygame.font.SysFont(None, 20)
+    _blit_centered(screen, cached_text(title_font, TITLE_TEXT, face), center)
+    subtitle_font = cached_sys_font(20)
     _blit_centered(
         screen,
-        subtitle_font.render(SUBTITLE_TEXT, True, subtitle_color),
+        cached_text(subtitle_font, SUBTITLE_TEXT, subtitle_color),
         layout.subtitle_center,
     )
     left, _, width, _ = layout.panel
@@ -329,6 +371,7 @@ def draw_difficulty_menu(
     option_rows: tuple[int, ...],
     selected_row: int | None,
     header_rows: tuple[int, ...] = (),
+    text_spacing: bool = False,
 ) -> None:
     """Draw the title + menu lines; text/input stay in ``main``.
 
@@ -342,14 +385,14 @@ def draw_difficulty_menu(
     """
     sprites_mode = mode == RENDERER_SPRITES
     if large_text:
-        font = pygame.font.SysFont(None, 24, bold=True)
-    bold_font = pygame.font.SysFont(
-        None, 24 if large_text else 20, bold=True
-    )
+        font = cached_sys_font(24, bold=True)
+    bold_font = cached_sys_font(24 if large_text else 20, bold=True)
     max_width = text_max_width(large_text)
+    tracking = text_spacing_metrics(text_spacing, large_text=large_text)
     # Wrap measured in each row's own font (bold for the heading
     # and selected row, regular otherwise) so no row can spill;
-    # at normal size every line fits on one row as before.
+    # at normal size every line fits on one row as before. Text
+    # spacing measures with tracking, so wider lines wrap.
     visual: list[tuple[int, str]] = []
     spans: dict[int, int] = {}
     for index, line in enumerate(lines):
@@ -358,11 +401,17 @@ def draw_difficulty_menu(
             if index in header_rows or index == selected_row
             else font
         )
-        rows = wrap_line(line, max_width, lambda s, f=row_font: f.size(s)[0])
+        if text_spacing:
+            rows = wrap_spaced_line(row_font, line, max_width, tracking)
+        else:
+            rows = wrap_line(
+                line, max_width, lambda s, f=row_font: f.size(s)[0]
+            )
         spans[index] = len(rows)
         visual.extend((index, row) for row in rows)
     layout = menu_layout(
-        board_size[0], board_size[1], len(visual), large_text=large_text
+        board_size[0], board_size[1], len(visual),
+        large_text=large_text, text_spacing=text_spacing,
     )
     left, top, width, height = layout.panel
     color_target = semantic_color(palette, "target")
@@ -388,25 +437,34 @@ def draw_difficulty_menu(
             screen, backdrop, layout.panel, palette=palette
         )
     if sprites_mode:
-        overlay = pygame.Surface((width, height), pygame.SRCALPHA)
-        if not large_text:
-            warm = shade(color_target, 0.55)
-            bands = gradient_bands()
-            band_height = height / len(bands)
-            for fraction, alpha in bands:
-                if alpha:
+        # Static per panel size/palette: cache the gradient +
+        # rim-vignette overlay instead of repainting it per frame.
+        overlay_key = ("panel", width, height, large_text, color_target)
+        overlay = _ALPHA_SURFACES.get(overlay_key)
+        if overlay is None:
+            overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+            if not large_text:
+                warm = shade(color_target, 0.55)
+                bands = gradient_bands()
+                band_height = height / len(bands)
+                for fraction, alpha in bands:
+                    if alpha:
+                        pygame.draw.rect(
+                            overlay, (*warm, alpha),
+                            (0, round(fraction * height), width,
+                             round(band_height) + 1),
+                        )
+                # Edge vignette: stacked inset outlines darken the rim.
+                for inset in range(0, 18, 3):
                     pygame.draw.rect(
-                        overlay, (*warm, alpha),
-                        (0, round(fraction * height), width,
-                         round(band_height) + 1),
+                        overlay, (0, 0, 0, 16),
+                        (inset, inset, width - 2 * inset,
+                         height - 2 * inset),
+                        3,
                     )
-            # Edge vignette: stacked inset outlines darken the rim.
-            for inset in range(0, 18, 3):
-                pygame.draw.rect(
-                    overlay, (0, 0, 0, 16),
-                    (inset, inset, width - 2 * inset, height - 2 * inset),
-                    3,
-                )
+            if len(_ALPHA_SURFACES) >= 512:
+                _ALPHA_SURFACES.clear()
+            _ALPHA_SURFACES[overlay_key] = overlay
         screen.blit(overlay, (left, top))
         # Ember (target) + dust (hero) specks behind the text.
         for x, y, alpha, radius, kind in menu_particles(
@@ -415,13 +473,10 @@ def draw_difficulty_menu(
             color = color_target if kind == 0 else color_hero
             if large_text:
                 alpha //= 2
-            speck = pygame.Surface(
-                (radius * 2 + 1, radius * 2 + 1), pygame.SRCALPHA
+            screen.blit(
+                _speck_surface(radius, color, alpha),
+                (x - radius, y - radius),
             )
-            pygame.draw.circle(
-                speck, (*color, alpha), (radius, radius), radius
-            )
-            screen.blit(speck, (x - radius, y - radius))
 
     _draw_title(
         screen, layout,
@@ -442,17 +497,19 @@ def draw_difficulty_menu(
         if index == selected_row or index not in visual_start:
             continue
         rect = row_rect(layout, visual_start[index], spans[index])
-        fill = pygame.Surface((rect[2], rect[3]), pygame.SRCALPHA)
-        fill.fill((255, 255, 255, 14))
-        screen.blit(fill, (rect[0], rect[1]))
+        screen.blit(
+            _fill_surface(rect[2], rect[3], (255, 255, 255, 14)),
+            (rect[0], rect[1]),
+        )
         pygame.draw.rect(screen, shade(color_target, 0.45), rect, 1)
     if selected_row is not None and selected_row in visual_start:
         rect = row_rect(
             layout, visual_start[selected_row], spans[selected_row]
         )
-        fill = pygame.Surface((rect[2], rect[3]), pygame.SRCALPHA)
-        fill.fill((*color_target, 42))
-        screen.blit(fill, (rect[0], rect[1]))
+        screen.blit(
+            _fill_surface(rect[2], rect[3], (*color_target, 42)),
+            (rect[0], rect[1]),
+        )
         pygame.draw.rect(screen, color_target, rect, 2)
         pygame.draw.polygon(
             screen, color_target, selection_marker(rect)
@@ -463,9 +520,9 @@ def draw_difficulty_menu(
         selected = index == selected_row
         row_font = bold_font if heading or selected else font
         color = color_target if heading or selected else body_color
-        fitted = _fit(row_font, text, max_width)
+        fitted = fit_spaced_line(row_font, text, max_width, tracking)
         screen.blit(
-            row_font.render(fitted, True, color),
+            render_spaced_text(row_font, fitted, color, tracking),
             (layout.text_left,
              layout.rows_top + visual_index * layout.row_spacing),
         )
@@ -512,10 +569,10 @@ def draw_end_banner(
         reduced_motion=reduced_motion,
     )
     victory = state.outcome == OUTCOME_VICTORY
-    body_font = pygame.font.SysFont(
-        None, 24 if large_text else 22, bold=True
+    body_font = cached_sys_font(24 if large_text else 22, bold=True)
+    content_width = max(
+        cached_text_width(body_font, line) for line in lines
     )
-    content_width = max(body_font.size(line)[0] for line in lines)
     layout = death_layout(
         board_size[0], board_size[1], content_width,
         large_text=large_text,
@@ -629,9 +686,7 @@ def draw_end_banner(
 
     # Title: shadow + breathing glow (sprites, not large text),
     # then the face, all on the entrance stagger.
-    title_font = pygame.font.SysFont(
-        None, layout.title_font_size, bold=True
-    )
+    title_font = cached_sys_font(layout.title_font_size, bold=True)
     # Fit inside the ribbon, not just the panel.
     title = _fit(title_font, lines[0], width - 112)
     title_pos = (title_center[0], title_center[1] + state.title_y_offset)

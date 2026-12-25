@@ -110,8 +110,13 @@ from aetherfall.core.class_sprites import (
     hero_sprite_profile,
     hero_weapon_variant,
 )
+
+from aetherfall.core.campfire import CAMPFIRE_GLYPH, Campfire
+
 from aetherfall.core.cloak import cloak_colors
+from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.combat import Fighter
+from aetherfall.core.companion import COMPANION_GLYPH
 from aetherfall.core.death_dissolve import (
     DISSOLVE_COLS,
     DISSOLVE_ROWS,
@@ -120,8 +125,14 @@ from aetherfall.core.death_dissolve import (
 )
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.elites import affix_marker_shapes
+from aetherfall.core.forge import FORGE_GLYPH, Forge
+
+from aetherfall.core.gods import GodShrine
+
+from aetherfall.core.endgame import crown_marker_shapes
+
 from aetherfall.core.items import Item
-from aetherfall.core.map_gen import FLOOR
+from aetherfall.core.map_gen import FLOOR, grid_fingerprint
 from aetherfall.core.minimap import COLOR_BORDER as _MINIMAP_BORDER
 from aetherfall.core.minimap import COLOR_FLOOR as _MINIMAP_FLOOR
 from aetherfall.core.minimap import COLOR_PANEL as _MINIMAP_PANEL
@@ -139,6 +150,12 @@ from aetherfall.core.minimap import (
     tile_color,
 )
 from aetherfall.core.minimap import layout as minimap_layout
+
+from aetherfall.core.merchant import Merchant
+
+
+from aetherfall.core.npcs import Npc
+
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTE_HIGH_CONTRAST,
@@ -150,6 +167,7 @@ from aetherfall.core.palette import (
     status_color,
     trap_color,
 )
+from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.spawn_animation import BOSS_INNER_RING, ring_points
 from aetherfall.core.status import get_status
@@ -237,6 +255,61 @@ def _fold_lines(screen, color, lines) -> None:
     """Cloth folds: 1px shadow lines inside a robe/cloak silhouette."""
     for start, end in lines:
         pygame.draw.line(screen, _dark(color, 0.6), start, end, 1)
+
+
+# SysFont construction scans system fonts (~0.4 ms); the menu and
+# large-text HUD asked for the same faces every frame. Cached by
+# (size, bold) and validated on each use: a font created before a
+# pygame quit is invalid after re-init, so a failed probe rebuilds
+# it (and drops text measured/rendered with the dead face).
+_SYS_FONTS: dict[tuple[int, bool], pygame.font.Font] = {}
+_TEXT_SURFACES: dict[tuple, pygame.Surface] = {}
+_TEXT_MEASURES: dict[tuple, int] = {}
+
+
+def cached_sys_font(size: int, *, bold: bool = False) -> pygame.font.Font:
+    """The shared system font for ``size``/``bold``, rebuilt if stale."""
+    key = (size, bold)
+    font = _SYS_FONTS.get(key)
+    if font is not None:
+        try:
+            font.size("")
+        except pygame.error:
+            font = None
+            _TEXT_SURFACES.clear()
+            _TEXT_MEASURES.clear()
+    if font is None:
+        font = pygame.font.SysFont(None, size, bold=bold)
+        _SYS_FONTS[key] = font
+    return font
+
+
+def cached_text(font: pygame.font.Font, text: str, color) -> pygame.Surface:
+    """``font.render(text, True, color)``, cached (never mutated).
+
+    Callers must not ``set_alpha`` the result — alpha-animated
+    text renders fresh. Bounded; cleared wholesale past the cap.
+    """
+    key = (font, text, tuple(color))
+    surface = _TEXT_SURFACES.get(key)
+    if surface is None:
+        surface = font.render(text, True, color)
+        if len(_TEXT_SURFACES) >= 1024:
+            _TEXT_SURFACES.clear()
+        _TEXT_SURFACES[key] = surface
+    return surface
+
+
+def cached_text_width(font: pygame.font.Font, text: str) -> int:
+    """``font.size(text)[0]``, cached for wrap/fit measurements."""
+    key = (font, text)
+    width = _TEXT_MEASURES.get(key)
+    if width is None:
+        width = font.size(text)[0]
+        if len(_TEXT_MEASURES) >= 4096:
+            _TEXT_MEASURES.clear()
+        _TEXT_MEASURES[key] = width
+    return width
 
 
 def resolve_renderer(mode: str | None = None) -> str:
@@ -1589,6 +1662,29 @@ def _decal_color(decal: TileDecal, tile_color, *, palette, visible,
     return color
 
 
+@lru_cache(maxsize=512)
+def _rotated_offsets(offsets, variant: int, mirror_only: bool):
+    """Unit offsets rotated/flipped by variant (cached geometry).
+
+    The same handful of decal shapes recur on every tile of every
+    frame; only center/radius/bounds differ per draw, so the
+    rotation itself is resolved once per (shape, variant).
+    """
+    rotated = []
+    for dx, dy in offsets:
+        if mirror_only:
+            if variant % 2:
+                dx = -dx
+        elif variant == 1:
+            dx, dy = -dy, dx
+        elif variant == 2:
+            dx, dy = -dx, -dy
+        elif variant == 3:
+            dx, dy = dy, -dx
+        rotated.append((dx, dy))
+    return tuple(rotated)
+
+
 def _decal_points(decal: TileDecal, center, radius: float, offsets,
                   bounds, *, mirror_only: bool = False):
     """Geometry points for a decal, rotated/flipped by its variant.
@@ -1601,22 +1697,15 @@ def _decal_points(decal: TileDecal, center, radius: float, offsets,
     """
     cx, cy = center
     min_x, min_y, max_x, max_y = bounds
-    points = []
-    for dx, dy in offsets:
-        if mirror_only:
-            if decal.variant % 2:
-                dx = -dx
-        elif decal.variant == 1:
-            dx, dy = -dy, dx
-        elif decal.variant == 2:
-            dx, dy = -dx, -dy
-        elif decal.variant == 3:
-            dx, dy = dy, -dx
-        points.append((
+    return [
+        (
             max(min_x, min(max_x, round(cx + dx * radius))),
             max(min_y, min(max_y, round(cy + dy * radius))),
-        ))
-    return points
+        )
+        for dx, dy in _rotated_offsets(
+            tuple(offsets), decal.variant, mirror_only
+        )
+    ]
 
 
 def _draw_one_decal(screen, decal: TileDecal, center, radius, bounds,
@@ -1727,6 +1816,29 @@ def _draw_tile_decals(
         )
 
 
+# Static-tile surface cache (perf pass 2). An explored-memory
+# tile never changes between frames (memory is never lit, decals
+# dim from a fixed accent, AO is decided from explored neighbours),
+# and neither does a visible tile at exactly neutral lighting
+# (lighting off / high contrast). Redrawing every tile's bevel,
+# variant, decals, and AO strips each frame was the top profiled
+# cost on a fully explored floor (tools/frame_time.py effects
+# scene), so those tiles render once into a (tile-1)² surface and
+# blit thereafter — pixel-identical, since the uncached path draws
+# exactly that square. Lit visible tiles (brightness/warmth vary
+# with torch flicker) always take the uncached path. Bounded:
+# cleared wholesale past the cap rather than evicting per entry.
+_TILE_SURFACES: dict[tuple, pygame.Surface] = {}
+_TILE_SURFACE_CAP = 8192
+_MINIMAP_BASES: dict[tuple, pygame.Surface] = {}
+
+
+def _clear_tile_cache() -> None:
+    """Drop cached static tiles (tests; palette changes key apart)."""
+    _TILE_SURFACES.clear()
+    _MINIMAP_BASES.clear()
+
+
 def draw_tile(
     screen: pygame.Surface,
     x: int,
@@ -1744,6 +1856,74 @@ def draw_tile(
     biome: Biome | None = None,
     ao: tuple[str, ...] = (),
     depth: int | None = None,
+) -> None:
+    """One dungeon tile; see :func:`_draw_tile_uncached`.
+
+    Static tiles (unseen, explored memory, or visible at
+    neutral lighting) are served from ``_TILE_SURFACES``; lit
+    visible tiles draw directly (their brightness/warmth move
+    with the torch flicker). The cache key carries every input
+    the pixels depend on, so a hit is pixel-identical to a
+    fresh draw.
+    """
+    if (
+        mode == RENDERER_SPRITES
+        and tile > 1
+        and (not visible or (brightness == 1.0 and warmth == 0.0))
+    ):
+        key = (
+            x, y, tile_value, visible, explored, tile, palette,
+            front_face,
+            None if biome is None else (
+                biome.key, biome.floor_tint, biome.wall_tint,
+                biome.accent,
+            ),
+            ao, depth,
+            # Decal source identity: tests monkeypatch
+            # ``tile_decals`` and expect a fresh draw.
+            tile_decals,
+        )
+        surface = _TILE_SURFACES.get(key)
+        if surface is None:
+            surface = pygame.Surface((tile - 1, tile - 1))
+            _draw_tile_uncached(
+                surface, x, y, tile_value, visible=visible,
+                explored=explored, tile=tile, mode=mode,
+                palette=palette, brightness=brightness,
+                front_face=front_face, warmth=warmth, biome=biome,
+                ao=ao, depth=depth, _offset=(-x * tile, -y * tile),
+            )
+            if len(_TILE_SURFACES) >= _TILE_SURFACE_CAP:
+                _TILE_SURFACES.clear()
+            _TILE_SURFACES[key] = surface
+        screen.blit(surface, (x * tile, y * tile))
+        return
+    _draw_tile_uncached(
+        screen, x, y, tile_value, visible=visible, explored=explored,
+        tile=tile, mode=mode, palette=palette, brightness=brightness,
+        front_face=front_face, warmth=warmth, biome=biome, ao=ao,
+        depth=depth,
+    )
+
+
+def _draw_tile_uncached(
+    screen: pygame.Surface,
+    x: int,
+    y: int,
+    tile_value: int,
+    *,
+    visible: bool,
+    explored: bool,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+    brightness: float = 1.0,
+    front_face: bool = False,
+    warmth: float = 0.0,
+    biome: Biome | None = None,
+    ao: tuple[str, ...] = (),
+    depth: int | None = None,
+    _offset: tuple[int, int] = (0, 0),
 ) -> None:
     """One dungeon tile; explored-but-unseen tiles are dimmed memory.
 
@@ -1770,7 +1950,8 @@ def draw_tile(
             (0, 0, 0)
             if normalize_palette(palette) == PALETTE_HIGH_CONTRAST
             else COLOR_UNSEEN,
-            (x * tile, y * tile, tile - 1, tile - 1),
+            (x * tile + _offset[0], y * tile + _offset[1],
+             tile - 1, tile - 1),
         )
         return
     base = semantic_color(palette, "floor" if tile_value == FLOOR else "wall")
@@ -1794,12 +1975,13 @@ def draw_tile(
         color = (64, 64, 64) if tile_value == FLOOR else (192, 192, 192)
     else:  # explored memory (unseen returned above)
         color = dim(base)
-    rect = (x * tile, y * tile, tile - 1, tile - 1)
+    rect = (x * tile + _offset[0], y * tile + _offset[1],
+            tile - 1, tile - 1)
     pygame.draw.rect(screen, color, rect)
     if mode != RENDERER_SPRITES or not (visible or explored):
         return
     try:
-        left, top = x * tile, y * tile
+        left, top = rect[0], rect[1]
         if tile_value == FLOOR:
             # Bevel: lit top/left edges, shadowed bottom/right, so
             # the floor plane sits below the extruded walls. A faint
@@ -2342,6 +2524,140 @@ def draw_decor(
             )
 
 
+_FEATURE_COLORS = {
+    "moss_patch": "feature_moss",
+    "lava_vent": "feature_vent",
+    "slick_ice": "feature_ice",
+    "aether_rift": "feature_rift",
+}
+_FEATURE_GLYPHS = {
+    "moss_patch": "%",
+    "lava_vent": "^",
+    "slick_ice": "~",
+    "aether_rift": "@",
+}
+
+
+def draw_biome_feature(
+    screen: pygame.Surface,
+    feature: BiomeFeature,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    vent_warning: bool = False,
+) -> None:
+    """Biome-mechanic terrain (core/biome_mechanics.py).
+
+    Shape first, color second, in both renderers: moss is a clump
+    of blobs with a ``+`` (gone once withered), a vent is a grate
+    ring that gains a ``!`` plate on its warning turn, slick ice
+    is a bright sheet with slide chevrons (never the decor ice
+    diamond outline), and a rift is a tall portal diamond. A glyph
+    rides in the corner in both modes, like trap glyphs.
+    """
+    left, top = feature.position[0] * tile, feature.position[1] * tile
+    cx, cy = _center(feature.position, tile)
+    base = semantic_color(
+        palette, _FEATURE_COLORS.get(feature.kind, "feature_rift")
+    )
+    color = dim(base, 2) if dimmed or feature.spent else base
+    if mode == RENDERER_SPRITES:
+        try:
+            if feature.kind == "moss_patch":
+                for dx, dy, radius in (
+                    (-6, 3, 5), (0, -2, 6), (6, 3, 5), (0, 5, 5),
+                ):
+                    pygame.draw.circle(
+                        screen, shade(color, 0.55), (cx + dx, cy + dy), radius
+                    )
+                    pygame.draw.circle(
+                        screen, color, (cx + dx - 1, cy + dy - 1),
+                        max(2, radius - 2),
+                    )
+                if not feature.spent:
+                    pygame.draw.line(
+                        screen, COLOR_OUTLINE, (cx - 3, cy), (cx + 3, cy), 2
+                    )
+                    pygame.draw.line(
+                        screen, COLOR_OUTLINE, (cx, cy - 3), (cx, cy + 3), 2
+                    )
+            elif feature.kind == "lava_vent":
+                pygame.draw.circle(screen, shade(color, 0.4), (cx, cy), 9)
+                pygame.draw.circle(screen, color, (cx, cy), 9, 2)
+                for offset in (-5, 0, 5):  # grate bars
+                    pygame.draw.line(
+                        screen, color,
+                        (cx + offset, cy - 7), (cx + offset, cy + 7), 2,
+                    )
+                pygame.draw.circle(screen, shade(color, 1.4), (cx, cy), 3)
+            elif feature.kind == "slick_ice":
+                pygame.draw.rect(
+                    screen, shade(color, 0.75),
+                    (left + 2, top + 3, tile - 4, tile - 6),
+                )
+                pygame.draw.rect(
+                    screen, color, (left + 2, top + 3, tile - 4, tile - 6), 1
+                )
+                for offset in (-6, 1):  # slide chevrons
+                    pygame.draw.lines(
+                        screen, COLOR_OUTLINE, False,
+                        [(cx + offset, cy - 4), (cx + offset + 4, cy),
+                         (cx + offset, cy + 4)],
+                        2,
+                    )
+            else:  # aether_rift: tall portal diamond, dark core
+                points = [
+                    (cx, top + 2), (cx + 6, cy), (cx, top + tile - 2),
+                    (cx - 6, cy),
+                ]
+                pygame.draw.polygon(screen, shade(color, 0.5), points)
+                pygame.draw.polygon(screen, color, points, 2)
+                pygame.draw.polygon(
+                    screen, COLOR_OUTLINE,
+                    [(cx, top + 7), (cx + 3, cy), (cx, top + tile - 7),
+                     (cx - 3, cy)],
+                )
+        except Exception:  # noqa: BLE001, S110 - glyph below still draws
+            pass
+    else:
+        # Shapes fallback: flat silhouette per kind.
+        if feature.kind == "moss_patch":
+            pygame.draw.circle(screen, color, (cx, cy), 8, 2)
+        elif feature.kind == "lava_vent":
+            pygame.draw.circle(screen, color, (cx, cy), 8, 2)
+            pygame.draw.line(screen, color, (cx - 8, cy), (cx + 8, cy), 2)
+        elif feature.kind == "slick_ice":
+            pygame.draw.rect(
+                screen, color, (left + 3, top + 5, tile - 6, tile - 10), 2
+            )
+        else:
+            pygame.draw.polygon(
+                screen, color,
+                [(cx, top + 3), (cx + 6, cy), (cx, top + tile - 3),
+                 (cx - 6, cy)],
+                2,
+            )
+    if feature.kind == "lava_vent" and vent_warning and not dimmed:
+        # Warning plate: the eruption telegraph, above the grate.
+        pygame.draw.rect(screen, color, (cx - 6, top - 2, 12, 14))
+        pygame.draw.rect(screen, COLOR_OUTLINE, (cx - 6, top - 2, 12, 14), 1)
+        mark = font.render("!", True, COLOR_OUTLINE)
+        screen.blit(
+            mark, (cx - mark.get_width() // 2, top - 2)
+        )
+        return
+    glyph = font.render(
+        _FEATURE_GLYPHS.get(feature.kind, "?"), True, color
+    )
+    screen.blit(
+        glyph,
+        (left + tile - glyph.get_width() - 1, top + tile - glyph.get_height()),
+    )
+
+
 def draw_vault_trim(
     screen: pygame.Surface,
     position: tuple[int, int],
@@ -2458,6 +2774,140 @@ def draw_xp_bar(
             screen, (10, 10, 16), (tick_x, top + 1), (tick_x, top + height - 2)
         )
     pygame.draw.rect(screen, shade(fill, 0.7), rect, 1)
+
+
+def draw_secret_door(
+    screen: pygame.Surface,
+    secret: SecretRoom,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """A *revealed* secret door: cracked slab, or the open gap.
+
+    Only ever called once the hero has found the fake wall, so it
+    can afford to read clearly: a wall slab split by a jagged
+    crack with a draft notch (``?`` glyph in shapes) while shut,
+    and a dark open frame once opened. State is shape, not color.
+    """
+    left, top = secret.door[0] * tile, secret.door[1] * tile
+    center = _center(secret.door, tile)
+    base = semantic_color(palette, "secret_door")
+    color = dim(base, 2) if dimmed else base
+    if secret.opened:
+        pygame.draw.rect(
+            screen, dim(color, 3), (left + 3, top + 2, tile - 6, tile - 4)
+        )
+        pygame.draw.rect(
+            screen, color, (left + 3, top + 2, tile - 6, tile - 4), 2
+        )
+        pygame.draw.line(
+            screen, color,
+            (left + 5, top + tile - 3), (left + tile - 5, top + 3), 2,
+        )
+        return
+    if mode == RENDERER_SPRITES:
+        try:
+            pygame.draw.rect(
+                screen, dim(color, 2), (left + 2, top + 2, tile - 4, tile - 4)
+            )
+            pygame.draw.rect(
+                screen, color, (left + 2, top + 2, tile - 4, tile - 4), 2
+            )
+            crack = [
+                (center[0] - 2, top + 3), (center[0] + 2, top + 8),
+                (center[0] - 3, top + 13), (center[0] + 1, top + tile - 3),
+            ]
+            pygame.draw.lines(screen, COLOR_OUTLINE, False, crack, 3)
+            pygame.draw.lines(screen, color, False, crack, 1)
+            pygame.draw.circle(screen, color, (center[0] + 5, center[1]), 2)
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.rect(screen, dim(color, 2), (left + 2, top + 2, tile - 4, tile - 4))
+    pygame.draw.rect(screen, color, (left + 2, top + 2, tile - 4, tile - 4), 2)
+    glyph = font.render("?", True, color)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2,
+         center[1] - glyph.get_height() // 2),
+    )
+
+
+def draw_chest(
+    screen: pygame.Surface,
+    secret: SecretRoom,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """The secret-room chest: banded coffer, shut or sprung open.
+
+    A mimic's chest looks exactly like a real cache's until it
+    opens — that is the gamble. Once opened (cache claimed or
+    mimic woken) the lid stands up and the coffer reads empty.
+    ``$`` glyph in shapes mode.
+    """
+    left, top = secret.chest[0] * tile, secret.chest[1] * tile
+    center = _center(secret.chest, tile)
+    base = semantic_color(palette, "chest")
+    color = dim(base, 2) if dimmed else base
+    if mode == RENDERER_SPRITES:
+        try:
+            body = (left + 3, top + 10, tile - 6, tile - 13)
+            pygame.draw.rect(screen, dim(color, 2), body)
+            pygame.draw.rect(screen, color, body, 2)
+            if secret.chest_opened:
+                # Lid flipped up behind the coffer; dark empty inside.
+                pygame.draw.rect(
+                    screen, dim(color, 2), (left + 3, top + 2, tile - 6, 7)
+                )
+                pygame.draw.rect(
+                    screen, color, (left + 3, top + 2, tile - 6, 7), 2
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (left + 5, top + 11, tile - 10, 4)
+                )
+            else:
+                # Domed lid with a centre band and clasp.
+                pygame.draw.rect(
+                    screen, color, (left + 3, top + 6, tile - 6, 6)
+                )
+                pygame.draw.rect(
+                    screen, _lit(color, 1.3), (left + 3, top + 6, tile - 6, 2)
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (left + 3, top + 6, tile - 6, 6), 1
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (center[0] - 2, top + 9, 4, 5)
+                )
+                pygame.draw.circle(screen, color, center, 1)
+            for band_x in (left + 6, left + tile - 8):
+                pygame.draw.line(
+                    screen, color, (band_x, top + 10), (band_x, top + tile - 3), 2
+                )
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.rect(screen, dim(color, 2), (left + 3, top + 7, tile - 6, tile - 10))
+    pygame.draw.rect(screen, color, (left + 3, top + 7, tile - 6, tile - 10), 2)
+    if not secret.chest_opened:
+        pygame.draw.line(
+            screen, color, (left + 3, top + 12), (left + tile - 3, top + 12), 2
+        )
+    glyph = font.render("$", True, color)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2,
+         center[1] - glyph.get_height() // 2 + 2),
+    )
 
 
 def draw_shrine(
@@ -2598,9 +3048,645 @@ def draw_shrine(
         )
 
 
+def draw_forge(
+    screen: pygame.Surface,
+    forge: Forge,
+
+
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """A forge: anvil on a stone base with ember glow and ``F`` glyph.
+
+    The anvil silhouette (flat top, horn, waist, base) reads in
+    both modes; a spent forge is dimmed and cracked with no glow,
+    so ready vs cold never depends on color alone. Only explored
+    forges are ever passed here.
+    """
+    draw_shadow(screen, forge.position, tile=tile, mode=mode, scale=1.1)
+    left = forge.position[0] * tile + offset[0]
+    top = forge.position[1] * tile + offset[1]
+    center = (
+        _center(forge.position, tile)[0] + offset[0],
+        _center(forge.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "forge")
+    color = dim(base, 2) if dimmed or forge.spent else base
+    iron = dim(color, 2)
+    if mode == RENDERER_SPRITES:
+        # Stone base slab.
+        pygame.draw.rect(
+            screen, iron, (left + 3, top + tile - 7, tile - 6, 4)
+        )
+        pygame.draw.rect(
+            screen, color, (left + 3, top + tile - 7, tile - 6, 4), 1
+        )
+        # Anvil: top plate with horn, narrow waist, foot.
+        cx, cy = center
+        anvil = [
+            (cx - 9, cy - 6), (cx + 5, cy - 6), (cx + 10, cy - 3),
+            (cx + 5, cy - 1), (cx + 3, cy - 1), (cx + 3, cy + 3),
+            (cx + 6, cy + 6), (cx - 6, cy + 6), (cx - 3, cy + 3),
+            (cx - 3, cy - 1), (cx - 9, cy - 1),
+        ]
+        pygame.draw.polygon(screen, iron, anvil)
+        pygame.draw.polygon(screen, color, anvil, 1)
+        if forge.spent:
+            pygame.draw.line(
+                screen, COLOR_OUTLINE,
+                (cx - 4, cy - 6), (cx + 1, cy + 5), 2,
+            )
+        else:
+            # Ember glow + sparks above the plate.
+            pygame.draw.circle(screen, color, (cx - 2, cy - 9), 2)
+            for dx, dy in ((-8, -10), (4, -12), (8, -8)):
+                pygame.draw.line(
+                    screen, color,
+                    (cx + dx, cy + dy), (cx + dx, cy + dy + 3), 1,
+                )
+    else:
+        # Hexagon backing in shapes mode, matching the minimap.
+        points = [
+            (
+                center[0] + round(tile // 3 * math.cos(math.radians(60 * i))),
+                center[1] + round(tile // 3 * math.sin(math.radians(60 * i))),
+            )
+            for i in range(6)
+        ]
+        pygame.draw.polygon(screen, iron, points)
+        pygame.draw.polygon(screen, color, points, 2)
+    glyph = font.render(FORGE_GLYPH, True, color)
+
+
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+
 # -- items ---------------------------------------------------------------
 
 
+
+
+
+def draw_npc(
+    screen: pygame.Surface,
+    npc: Npc,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+    badge: str = "",
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+) -> None:
+    """A friendly wanderer: pale ghost sheet or hooded pack-peddler.
+
+    Silhouette + glyph distinguish the kinds without color (ghost
+    ``g`` with a wavy hem and hollow eyes, peddler ``@`` with a
+    pack and lantern). ``badge`` is ``"!"`` when an errand is on
+    offer or ready to turn in and ``"?"`` while one is in
+    progress — a backed plate above the head, like the telegraph
+    plate, so quest state is never color alone. Ghosts hover
+    (1px bob, stilled by reduced motion); only visible wanderers
+    are ever passed here, since they drift and memory would lie.
+    """
+    color = semantic_color(palette, "npc")
+    if normalize_palette(palette) == PALETTE_DEFAULT:
+        color = npc.color
+    left = npc.position[0] * tile
+    top = npc.position[1] * tile
+    center = _center(npc.position, tile)
+    bob = 0
+    if npc.kind == "ghost" and not reduced_motion:
+        bob = -1 if (now_ms // 450) % 2 else 0
+    if mode == RENDERER_SPRITES:
+        draw_shadow(screen, npc.position, tile=tile, mode=mode, scale=0.9)
+        try:
+            x, y = center
+            y += bob
+            if npc.kind == "ghost":
+                # Sheet: domed head, straight sides, wavy hem.
+                sheet = [
+                    (x - 6, y + 8), (x - 6, y - 3), (x - 3, y - 8),
+                    (x + 3, y - 8), (x + 6, y - 3), (x + 6, y + 8),
+                    (x + 3, y + 5), (x, y + 8), (x - 3, y + 5),
+                ]
+                pygame.draw.polygon(screen, color, sheet)
+                pygame.draw.polygon(screen, _lit(color, 1.25), [
+                    (x - 6, y + 8), (x - 6, y - 3), (x - 3, y - 8),
+                    (x, y - 8), (x, y + 8), (x - 3, y + 5),
+                ])
+                pygame.draw.polygon(screen, COLOR_OUTLINE, sheet, 1)
+                for dx in (-3, 3):  # hollow eyes + small mouth
+                    pygame.draw.circle(
+                        screen, COLOR_OUTLINE, (x + dx, y - 2), 2
+                    )
+                pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 2), 1)
+            else:
+                # Hooded peddler: cloak, face in shadow, pack, lantern.
+                cloak = [
+                    (x - 6, y + 9), (x - 4, y - 4), (x, y - 9),
+                    (x + 4, y - 4), (x + 6, y + 9),
+                ]
+                pygame.draw.polygon(screen, color, cloak)
+                pygame.draw.polygon(screen, _dark(color, 0.7), [
+                    (x, y - 9), (x + 4, y - 4), (x + 6, y + 9), (x, y + 9),
+                ])
+                pygame.draw.polygon(screen, COLOR_OUTLINE, cloak, 1)
+                pygame.draw.circle(screen, COLOR_SKIN, (x, y - 3), 3)
+                pygame.draw.arc(
+                    screen, _dark(color, 0.6),
+                    (x - 4, y - 8, 8, 8), 0.2, 2.9, 2,
+                )
+                # Pack on the back (left) with a bedroll strap.
+                pygame.draw.rect(
+                    screen, COLOR_WOOD, (x - 9, y - 2, 4, 8)
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (x - 9, y - 2, 4, 8), 1
+                )
+                pygame.draw.line(
+                    screen, _dark(COLOR_WOOD, 0.6),
+                    (x - 9, y + 2), (x - 5, y + 2), 1,
+                )
+                # Lantern in hand (right): frame + warm core.
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE, (x + 5, y + 1), (x + 8, y + 3), 1
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (x + 6, y + 3, 5, 6), 1
+                )
+                pygame.draw.circle(
+                    screen, semantic_color(palette, "elite"),
+                    (x + 8, y + 6), 2,
+                )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: ghost diamond, peddler circle — distinct outlines.
+        if npc.kind == "ghost":
+            points = [
+                (center[0], center[1] - tile // 3),
+                (center[0] + tile // 3, center[1]),
+                (center[0], center[1] + tile // 3),
+                (center[0] - tile // 3, center[1]),
+            ]
+            pygame.draw.polygon(screen, dim(color, 2), points)
+            pygame.draw.polygon(screen, color, points, 2)
+        else:
+            pygame.draw.circle(
+                screen, dim(color, 2), center, tile // 3
+            )
+            pygame.draw.circle(screen, color, center, tile // 3, 2)
+    glyph = font.render(npc.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+    if badge in ("!", "?"):
+        # Backed badge plate above the head (telegraph language).
+        mark = font.render(badge, True, COLOR_OUTLINE)
+        plate = pygame.Rect(
+            center[0] - mark.get_width() // 2 - 2,
+            max(0, top - 2),
+            mark.get_width() + 4,
+            mark.get_height(),
+        )
+        pygame.draw.rect(
+            screen, semantic_color(palette, "target"), plate
+        )
+        pygame.draw.rect(screen, COLOR_OUTLINE, plate, 1)
+        screen.blit(mark, (plate.x + 2, plate.y))
+
+
+# -- items ---------------------------------------------------------------
+def draw_god_shrine(
+    screen: pygame.Surface,
+    shrine: GodShrine,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """A god shrine: horned idol on a stepped plinth, omega glyph.
+
+    The idol silhouette (horns, halo ring, plinth) and the ``Ω``
+    glyph distinguish it from healing/ward altars without color;
+    spent, the halo is gone and the idol is dimmed and cracked.
+    Only explored god shrines are ever passed here.
+    """
+    draw_shadow(screen, shrine.position, tile=tile, mode=mode, scale=1.1)
+    left = shrine.position[0] * tile + offset[0]
+    top = shrine.position[1] * tile + offset[1]
+    center = (
+        _center(shrine.position, tile)[0] + offset[0],
+        _center(shrine.position, tile)[1] + offset[1],
+    )
+    base = shrine_color(palette, key="god_shrine", default_color=shrine.color)
+    color = dim(base, 2) if dimmed or shrine.spent else base
+    stone = dim(color, 2)
+    if mode == RENDERER_SPRITES:
+        try:
+            # Stepped plinth.
+            pygame.draw.rect(
+                screen, stone, (left + 2, top + tile - 6, tile - 4, 4)
+            )
+            pygame.draw.rect(
+                screen, color, (left + 2, top + tile - 6, tile - 4, 4), 1
+            )
+            pygame.draw.rect(
+                screen, stone, (left + 5, top + tile - 10, tile - 10, 4)
+            )
+            # Idol body: tapered robe, head, horns.
+            robe = [
+                (center[0] - 3, top + 8), (center[0] + 3, top + 8),
+                (center[0] + 5, top + tile - 10),
+                (center[0] - 5, top + tile - 10),
+            ]
+            pygame.draw.polygon(screen, stone, robe)
+            pygame.draw.polygon(screen, color, robe, 1)
+            pygame.draw.circle(screen, color, (center[0], top + 6), 3)
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (center[0], top + 6), 3, 1
+            )
+            for dx in (-1, 1):  # horns
+                pygame.draw.line(
+                    screen, color,
+                    (center[0] + dx * 3, top + 4),
+                    (center[0] + dx * 6, top + 1), 2,
+                )
+            if shrine.spent:
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (center[0] - 2, top + 9),
+                    (center[0] + 2, top + tile - 11), 2,
+                )
+            else:
+                # Halo ring + chest gem while ready.
+                pygame.draw.circle(
+                    screen, color, (center[0], top + 6), 6, 1
+                )
+                pygame.draw.polygon(
+                    screen, color,
+                    [
+                        (center[0], top + 11), (center[0] + 2, top + 14),
+                        (center[0], top + 17), (center[0] - 2, top + 14),
+                    ],
+                )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Pentagon backing in shapes mode (minimap marker shape).
+        points = marker_points("god_shrine", center, tile // 3)
+        pygame.draw.polygon(screen, stone, points)
+        pygame.draw.polygon(screen, color, points, 2)
+    glyph = font.render(shrine.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+# -- items ---------------------------------------------------------------
+def draw_merchant(
+    screen: pygame.Surface,
+    merchant: Merchant,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The merchant: a market stall with awning, keeper, and coin.
+
+    Silhouette (striped awning over a counter) plus the ``$`` glyph
+    distinguish the merchant from enemies, shrines, and items in
+    both modes and palettes; memory draws are dimmed like shrines.
+    Only explored merchants are ever passed here.
+    """
+    draw_shadow(screen, merchant.position, tile=tile, mode=mode, scale=1.1)
+    left = merchant.position[0] * tile + offset[0]
+    top = merchant.position[1] * tile + offset[1]
+    center = (
+        _center(merchant.position, tile)[0] + offset[0],
+        _center(merchant.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "merchant")
+    color = dim(base, 2) if dimmed else base
+    wood = dim(COLOR_WOOD, 2) if dimmed else COLOR_WOOD
+    if mode == RENDERER_SPRITES:
+        try:
+            # Counter and posts.
+            pygame.draw.rect(
+                screen, wood, (left + 3, top + tile - 9, tile - 6, 6)
+            )
+            pygame.draw.rect(
+                screen, COLOR_OUTLINE,
+                (left + 3, top + tile - 9, tile - 6, 6), 1,
+            )
+            for post in (4, tile - 6):
+                pygame.draw.rect(screen, wood, (left + post, top + 7, 2, tile - 16))
+            # Striped awning: alternating merchant-color / pale bands.
+            awning = [
+                (left + 2, top + 8), (left + 5, top + 3),
+                (left + tile - 5, top + 3), (left + tile - 2, top + 8),
+            ]
+            pygame.draw.polygon(screen, color, awning)
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            for band in range(3):
+                x0 = left + 6 + band * 6
+                pygame.draw.polygon(
+                    screen, pale,
+                    [(x0, top + 8), (x0 + 2, top + 3),
+                     (x0 + 5, top + 3), (x0 + 4, top + 8)],
+                )
+            pygame.draw.polygon(screen, COLOR_OUTLINE, awning, 1)
+            # Keeper behind the counter: head and shoulders.
+            pygame.draw.circle(screen, pale, (center[0], top + 11), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (center[0], top + 11), 3, 1)
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (center[0] - 4, top + 14, 8, tile - 23),
+            )
+            # Gold coin on the counter.
+            pygame.draw.circle(
+                screen, color, (left + tile - 7, top + tile - 11), 3
+            )
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (left + tile - 7, top + tile - 11), 3, 1
+            )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: square stall backing, distinct from shrine square
+        # by the $ glyph and coin dot.
+        rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
+        pygame.draw.rect(screen, dim(color, 2), rect)
+        pygame.draw.rect(screen, color, rect, 2)
+    glyph = font.render(merchant.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+# -- items ---------------------------------------------------------------
+
+
+def draw_campfire(
+    screen: pygame.Surface,
+    campfire: Campfire,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+) -> None:
+    """A campfire: stone ring, crossed logs, layered flame.
+
+    The flame teardrop over crossed logs inside a stone ring is a
+    silhouette no shrine/item/enemy shares, and the ``c`` glyph
+    rides in the corner in both modes. A spent fire is grey embers
+    (no flame, dimmed) so ready vs spent never depends on color
+    alone. The flame leans gently with the animation clock;
+    reduced motion holds it still. Only explored campfires are
+    ever passed here.
+    """
+    draw_shadow(screen, campfire.position, tile=tile, mode=mode, scale=1.1)
+    left = campfire.position[0] * tile + offset[0]
+    top = campfire.position[1] * tile + offset[1]
+    center = (
+        _center(campfire.position, tile)[0] + offset[0],
+        _center(campfire.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "campfire")
+    color = dim(base, 2) if dimmed or campfire.spent else base
+    if mode == RENDERER_SPRITES:
+        try:
+            # Stone ring.
+            for dx, dy in (
+                (-8, 5), (-4, 8), (1, 9), (6, 7), (8, 3), (-9, 0), (9, -1),
+            ):
+                pygame.draw.circle(
+                    screen, dim(color, 2),
+                    (center[0] + dx, center[1] + dy), 2,
+                )
+                pygame.draw.circle(
+                    screen, COLOR_OUTLINE,
+                    (center[0] + dx, center[1] + dy), 2, 1,
+                )
+            # Crossed logs.
+            pygame.draw.line(
+                screen, COLOR_WOOD,
+                (center[0] - 7, center[1] + 7),
+                (center[0] + 7, center[1] + 2), 3,
+            )
+            pygame.draw.line(
+                screen, _dark(COLOR_WOOD, 0.65),
+                (center[0] + 7, center[1] + 7),
+                (center[0] - 7, center[1] + 2), 3,
+            )
+            if campfire.spent:
+                # Grey embers: two dull coals, no flame.
+                for dx in (-3, 2):
+                    pygame.draw.circle(
+                        screen, (120, 115, 110),
+                        (center[0] + dx, center[1] + 4), 2,
+                    )
+            else:
+                lean = 0
+                if not reduced_motion:
+                    lean = round(
+                        1.5 * ((now_ms // 240) % 3 - 1)
+                    )
+                # Outer flame, inner flame, bright core.
+                outer = [
+                    (center[0] - 6, center[1] + 5),
+                    (center[0] + lean, top + 1),
+                    (center[0] + 6, center[1] + 5),
+                    (center[0], center[1] + 8),
+                ]
+                pygame.draw.polygon(screen, color, outer)
+                pygame.draw.polygon(screen, COLOR_OUTLINE, outer, 1)
+                inner = [
+                    (center[0] - 3, center[1] + 5),
+                    (center[0] + lean, top + 6),
+                    (center[0] + 3, center[1] + 5),
+                    (center[0], center[1] + 7),
+                ]
+                pygame.draw.polygon(
+                    screen, _lit(color, 1.45), inner
+                )
+                pygame.draw.circle(
+                    screen, (255, 240, 190),
+                    (center[0], center[1] + 4), 2,
+                )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Pentagon backing in shapes mode (the minimap silhouette).
+        points = marker_points("campfire", center, tile // 3)
+        pygame.draw.polygon(screen, dim(color, 2), points)
+        pygame.draw.polygon(screen, color, points, 2)
+    glyph = font.render(CAMPFIRE_GLYPH, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+# -- items ---------------------------------------------------------------
+def draw_merchant(
+    screen: pygame.Surface,
+    merchant: Merchant,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The merchant: a market stall with awning, keeper, and coin.
+
+    Silhouette (striped awning over a counter) plus the ``$`` glyph
+    distinguish the merchant from enemies, shrines, and items in
+    both modes and palettes; memory draws are dimmed like shrines.
+    Only explored merchants are ever passed here.
+    """
+    draw_shadow(screen, merchant.position, tile=tile, mode=mode, scale=1.1)
+    left = merchant.position[0] * tile + offset[0]
+    top = merchant.position[1] * tile + offset[1]
+    center = (
+        _center(merchant.position, tile)[0] + offset[0],
+        _center(merchant.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "merchant")
+    color = dim(base, 2) if dimmed else base
+    wood = dim(COLOR_WOOD, 2) if dimmed else COLOR_WOOD
+    if mode == RENDERER_SPRITES:
+        try:
+            # Counter and posts.
+            pygame.draw.rect(
+                screen, wood, (left + 3, top + tile - 9, tile - 6, 6)
+            )
+            pygame.draw.rect(
+                screen, COLOR_OUTLINE,
+                (left + 3, top + tile - 9, tile - 6, 6), 1,
+            )
+            for post in (4, tile - 6):
+                pygame.draw.rect(screen, wood, (left + post, top + 7, 2, tile - 16))
+            # Striped awning: alternating merchant-color / pale bands.
+            awning = [
+                (left + 2, top + 8), (left + 5, top + 3),
+                (left + tile - 5, top + 3), (left + tile - 2, top + 8),
+            ]
+            pygame.draw.polygon(screen, color, awning)
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            for band in range(3):
+                x0 = left + 6 + band * 6
+                pygame.draw.polygon(
+                    screen, pale,
+                    [(x0, top + 8), (x0 + 2, top + 3),
+                     (x0 + 5, top + 3), (x0 + 4, top + 8)],
+                )
+            pygame.draw.polygon(screen, COLOR_OUTLINE, awning, 1)
+            # Keeper behind the counter: head and shoulders.
+            pygame.draw.circle(screen, pale, (center[0], top + 11), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (center[0], top + 11), 3, 1)
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (center[0] - 4, top + 14, 8, tile - 23),
+            )
+            # Gold coin on the counter.
+            pygame.draw.circle(
+                screen, color, (left + tile - 7, top + tile - 11), 3
+            )
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (left + tile - 7, top + tile - 11), 3, 1
+            )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: square stall backing, distinct from shrine square
+        # by the $ glyph and coin dot.
+        rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
+        pygame.draw.rect(screen, dim(color, 2), rect)
+        pygame.draw.rect(screen, color, rect, 2)
+    glyph = font.render(merchant.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+# -- items ---------------------------------------------------------------
 def _flask(screen, center, color, *, mark: str) -> None:
     x, y = center
     pygame.draw.rect(screen, COLOR_WOOD, (x - 2, y - 10, 4, 3))  # cork
@@ -2625,6 +3711,13 @@ def _flask(screen, center, color, *, mark: str) -> None:
     elif mark == "plus":
         pygame.draw.line(screen, COLOR_OUTLINE, (x - 4, y + 2), (x + 4, y + 2), 2)
         pygame.draw.line(screen, COLOR_OUTLINE, (x, y - 2), (x, y + 6), 2)
+    elif mark == "drop":
+        # Antidote: a droplet outline, distinct from heal's cross,
+        # regen's plus, and the elixir's star.
+        pygame.draw.polygon(
+            screen, COLOR_OUTLINE,
+            [(x, y - 2), (x + 3, y + 3), (x, y + 6), (x - 3, y + 3)], 2,
+        )
     elif mark == "star":
         for dx, dy in ((0, -4), (0, 6), (-4, 1), (4, 1)):
             pygame.draw.line(screen, COLOR_OUTLINE, (x, y + 1), (x + dx, y + dy), 2)
@@ -2634,7 +3727,9 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
     x, y = center
     if item.kind == "potion":
         mark = (
-            "plus"
+            "drop"
+            if item.heal <= 0 and item.cures_status
+            else "plus"
             if item.grants_status == "regeneration"
             else "star"
             if item.heal >= 999
@@ -2661,6 +3756,16 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
                 (x + offset - 3, y + 6), (x + offset - 6, y + 2), 1,
             )
         _glint(screen, (x + 4, y - 8))
+        if item.status_on_hit == "venom":
+            # Coated heads drip: venom arrows read by shape too.
+            for offset in (-5, 0, 5):
+                pygame.draw.circle(
+                    screen, color, (x + offset + 4, y - 3), 2
+                )
+                pygame.draw.line(
+                    screen, color,
+                    (x + offset + 4, y - 1), (x + offset + 4, y + 3), 1,
+                )
     elif item.kind == "armor":
         # Breastplate/shield silhouette; pips show the defense bonus.
         plate = [(x - 7, y - 8), (x + 7, y - 8), (x + 6, y + 2), (x, y + 9),
@@ -2695,7 +3800,21 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
         pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 2), 7, 1)
         pygame.draw.rect(screen, COLOR_WOOD, (x - 2, y - 8, 4, 3))
         pygame.draw.line(screen, _lit(COLOR_WOOD, 1.4), (x - 2, y - 8), (x + 1, y - 8), 1)
-        if item.status_on_hit == "frozen":
+        if getattr(item, "secondary_status_on_hit", None):
+            # Crafted tempest bomb: stun star over a frost
+            # snowflake, so it reads as both by shape.
+            stun = status_color(palette, "stun", COLOR_STUN)
+            frost = status_color(palette, "frozen", COLOR_FROZEN)
+            for dx, dy in ((0, -12), (-5, -10), (5, -10)):
+                pygame.draw.line(screen, stun, (x, y - 8), (x + dx, y + dy), 2)
+            pygame.draw.line(screen, stun, (x - 3, y + 2), (x + 3, y + 2), 2)
+            pygame.draw.line(screen, stun, (x, y - 1), (x, y + 5), 2)
+            for dx, dy in ((5, 5), (-5, 5), (5, -3), (-5, -3)):
+                pygame.draw.line(
+                    screen, frost, (x, y + 2), (x + dx, y + 2 + dy), 1
+                )
+            pygame.draw.circle(screen, frost, (x, y + 2), 2, 1)
+        elif item.status_on_hit == "frozen":
             # Snowflake burst: a frost bomb, distinct from stun's star.
             frost = status_color(palette, "frozen", COLOR_FROZEN)
             for dx, dy in ((0, -12), (-5, -10), (5, -10)):
@@ -2713,7 +3832,8 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             pygame.draw.line(screen, stun, (x - 3, y + 2), (x + 3, y + 2), 2)
             pygame.draw.line(screen, stun, (x, y - 1), (x, y + 5), 2)
     elif item.kind == "melee_weapon":
-        if item.attack_bonus >= 3:  # axe: haft plus broad head
+        # Silhouette by key, not bonus: a Sword +1 is not an axe.
+        if item.key == "axe":  # axe: haft plus broad head
             pygame.draw.line(screen, COLOR_WOOD, (x - 5, y + 9), (x + 4, y - 8), 3)
             pygame.draw.line(
                 screen, _dark(COLOR_WOOD, 0.6), (x - 4, y + 9), (x + 5, y - 8), 1
@@ -2728,7 +3848,7 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             pygame.draw.polygon(screen, COLOR_OUTLINE, head, 1)
             _glint(screen, (x + 10, y - 5))
         else:  # dagger (short) / sword (long): blade, guard, grip; pips = bonus
-            tip = (x + 5, y - 5) if item.attack_bonus == 1 else (x + 9, y - 10)
+            tip = (x + 5, y - 5) if item.key == "dagger" else (x + 9, y - 10)
             pygame.draw.line(screen, color, (x - 3, y + 4), tip, 3)
             # Fuller: a lit line down the blade's center.
             pygame.draw.line(screen, _lit(color, 1.5), (x - 3, y + 4), tip, 1)
@@ -2781,6 +3901,48 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
         pygame.draw.line(screen, (110, 110, 135), (x - 4, y + 2), (x + 3, y + 2), 1)
         pygame.draw.rect(screen, COLOR_OUTLINE, (x - 4, y + 2, 8, 7), 1)
         pygame.draw.line(screen, color, (x - 4, y + 5), (x + 4, y + 5), 2)
+    elif item.kind == "consumable":
+        # Item wave 2, silhouette per effect: winged flask (haste),
+        # stone flask (stone skin), ring charm (ward), laden plate
+        # (feast) — never color alone.
+        if item.effect == "feast":
+            pygame.draw.ellipse(screen, (235, 225, 200), (x - 9, y + 1, 18, 8))
+            pygame.draw.ellipse(screen, COLOR_OUTLINE, (x - 9, y + 1, 18, 8), 1)
+            pygame.draw.circle(screen, color, (x - 3, y), 5)  # roast
+            pygame.draw.circle(screen, _lit(color, 1.35), (x - 5, y - 2), 2)
+            pygame.draw.line(screen, (245, 240, 225), (x + 1, y - 2), (x + 7, y - 7), 3)
+            pygame.draw.circle(screen, (245, 240, 225), (x + 8, y - 8), 2)
+            pygame.draw.circle(screen, (120, 200, 90), (x + 5, y + 3), 2)
+        elif item.effect == "ward":
+            pygame.draw.circle(screen, color, (x, y + 1), 8, 3)
+            pygame.draw.arc(
+                screen, _lit(color, 1.5), (x - 8, y - 7, 16, 16), 0.6, 2.6, 2
+            )
+            pygame.draw.polygon(
+                screen, color,
+                [(x, y - 6), (x + 5, y + 1), (x, y + 8), (x - 5, y + 1)],
+            )
+            pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 1), 2)
+            _glint(screen, (x - 6, y - 5))
+        else:
+            _flask(screen, center, color, mark="star")
+            if item.effect == "haste":
+                # Swept wings: speed reads by shape.
+                for side in (-1, 1):
+                    wing = [
+                        (x + side * 5, y - 2),
+                        (x + side * 12, y - 8),
+                        (x + side * 7, y + 2),
+                    ]
+                    pygame.draw.polygon(screen, color, wing)
+                    pygame.draw.polygon(screen, COLOR_OUTLINE, wing, 1)
+            elif item.effect == "stone_skin":
+                # Cracked stone shell over the flask.
+                for dx, dy in ((-6, -4), (6, -4), (-7, 4), (7, 4), (0, 9)):
+                    pygame.draw.circle(screen, color, (x + dx, y + dy), 3)
+                    pygame.draw.circle(
+                        screen, COLOR_OUTLINE, (x + dx, y + dy), 3, 1
+                    )
     elif item.kind == "key":
         # Ring bow, shaft, and two teeth: a key by silhouette.
         pygame.draw.circle(screen, color, (x - 5, y - 5), 5, 3)
@@ -2810,6 +3972,26 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             screen, COLOR_STEEL, [(x + 6, y - 2), (x + 10, y), (x + 6, y + 2)]
         )
         _glint(screen, (x + 9, y))
+    elif item.kind == "relic":
+        # Faceted gem in a gold ring: rare loot by silhouette, with
+        # a four-point sparkle so it never reads as a plain item.
+        pygame.draw.circle(screen, (240, 200, 90), center, 10, 2)
+        gem = [(x, y - 9), (x + 7, y), (x, y + 9), (x - 7, y)]
+        pygame.draw.polygon(screen, color, gem)
+        pygame.draw.polygon(
+            screen, _lit(color, 1.45), [(x, y - 9), (x, y), (x - 7, y)]
+        )
+        pygame.draw.polygon(
+            screen, _dark(color, 0.65), [(x, y + 9), (x, y), (x + 7, y)]
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, gem, 1)
+        pygame.draw.circle(screen, COLOR_OUTLINE, center, 2)
+        _glint(screen, (x - 3, y - 5))
+        for dx, dy in ((0, -5), (0, 5), (-5, 0), (5, 0)):
+            pygame.draw.line(
+                screen, (255, 240, 180),
+                (x + 9, y - 9), (x + 9 + dx // 2, y - 9 + dy // 2), 2,
+            )
     else:
         _draw_unknown_glyph(screen, center, color)
 
@@ -2833,7 +4015,17 @@ def _draw_unknown_glyph(screen, center, color) -> None:
     pygame.draw.circle(screen, COLOR_OUTLINE, center, 2)
 
 
+_ITEM_KEY_GLYPHS = {
+    "haste_draught": "H",
+    "stone_skin_elixir": "N",
+    "reveal_scroll": "R",
+    "poison_arrows": "V",
+    "ward_charm": "O",
+    "hearty_feast": "F",
+}
+
 _ITEM_GLYPHS = {
+    "consumable": "!",
     "potion": "P",
     "ammo": "A",
     "armor": "S",
@@ -2843,6 +4035,7 @@ _ITEM_GLYPHS = {
     "scroll": "%",
     "key": "K",
     "smoke": "~",
+    "relic": "R",
 }
 
 
@@ -2865,15 +4058,106 @@ def draw_item(
     if mode == RENDERER_SPRITES:
         try:
             _draw_item_sprite(screen, item, center, tile, color, palette)
+            if item.enchant:
+                _enchant_sparkle(screen, center, tile)
             return
         except Exception:  # noqa: BLE001, S110 - fall back to shapes below
             pass
     rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
     pygame.draw.rect(screen, color, rect)
-    glyph = font.render(_ITEM_GLYPHS.get(item.kind, "?"), True, COLOR_OUTLINE)
+    glyph = font.render(
+        _ITEM_KEY_GLYPHS.get(item.key, _ITEM_GLYPHS.get(item.kind, "?")),
+        True,
+        COLOR_OUTLINE,
+    )
     screen.blit(
         glyph,
         (center[0] - glyph.get_width() // 2, center[1] - glyph.get_height() // 2),
+    )
+    if item.enchant:
+        _enchant_sparkle(screen, center, tile)
+
+
+def _enchant_sparkle(screen, center, tile: int) -> None:
+    """Four-point star at the tile corner: enchanted gear marker.
+
+    Shape, not color: the same pale star in both palettes and both
+    renderers, so enchanted loot reads at a glance (and in the
+    shapes fallback) without relying on hue.
+    """
+    x = center[0] + tile // 2 - 5
+    y = center[1] - tile // 2 + 5
+    star = [
+        (x, y - 4), (x + 1, y - 1), (x + 4, y), (x + 1, y + 1),
+        (x, y + 4), (x - 1, y + 1), (x - 4, y), (x - 1, y - 1),
+    ]
+    pygame.draw.polygon(screen, COLOR_GLINT, star)
+    pygame.draw.polygon(screen, COLOR_OUTLINE, star, 1)
+
+
+def draw_companion(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+) -> None:
+    """The aether sprite companion: a small floating orb with wings.
+
+    Distinct by silhouette (round body, two swept wings, sparkle
+    trail) and by the ``@`` glyph in shapes mode, never color
+    alone; the color is the palette's ``companion`` semantic, so
+    the colorblind remap carries through. It hovers: a gentle bob
+    (stilled by reduced motion) and no drop shadow on the ground
+    tile it shares, since it blocks nothing and owns no tile.
+    Drawn by the caller only while its tile is visible.
+    """
+    color = semantic_color(palette, "companion")
+    cx, cy = _center(position, tile)
+    bob = 0
+    if not reduced_motion:
+        # Deterministic 1.6s hover, +/-2px; integer math only.
+        phase = (now_ms % 1600) / 1600.0
+        bob = round(2 * (1 - abs(2 * phase - 1))) - 1
+    cy += bob - 2
+    if mode == RENDERER_SPRITES:
+        try:
+            for side in (-1, 1):
+                wing = [
+                    (cx + side * 3, cy - 1),
+                    (cx + side * 11, cy - 7),
+                    (cx + side * 9, cy + 2),
+                    (cx + side * 4, cy + 3),
+                ]
+                pygame.draw.polygon(screen, _dark(color, 0.7), wing)
+                pygame.draw.line(
+                    screen, _lit(color, 1.4),
+                    (cx + side * 3, cy - 1), (cx + side * 11, cy - 7), 1,
+                )
+                pygame.draw.polygon(screen, COLOR_OUTLINE, wing, 1)
+            pygame.draw.circle(screen, color, (cx, cy), 6)
+            _rim_arc(screen, (cx - 6, cy - 6, 12, 12), color, 2)
+            pygame.draw.circle(screen, _dark(color, 0.55), (cx, cy + 3), 4)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), 6, 1)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (cx - 2, cy - 1), 1)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (cx + 2, cy - 1), 1)
+            _glint(screen, (cx - 3, cy - 4))
+            # Sparkle trail under the orb: it floats, it does not walk.
+            for dx, dy in ((-4, 9), (0, 11), (4, 9)):
+                pygame.draw.circle(screen, _lit(color, 1.3), (cx + dx, cy + dy), 1)
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to shapes below
+            pass
+    pygame.draw.circle(screen, color, (cx, cy), tile // 3)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), tile // 3, 1)
+    glyph = font.render(COMPANION_GLYPH, True, COLOR_OUTLINE)
+    screen.blit(
+        glyph,
+        (cx - glyph.get_width() // 2, cy - glyph.get_height() // 2),
     )
 
 
@@ -3283,11 +4567,16 @@ def _draw_hero_sprite(
     pygame.draw.rect(screen, colors.trim, (x - 1, y + 6, 3, 3))
     plate = None
     if fighter.armor_bonus > 0:
+        # Tier by armor key, not bonus: enchanted Chainmail +1 has
+        # plate's bonus but must still read as chainmail. The bonus
+        # fallback covers fighters built without a key (tests).
         plate = (
             (170, 120, 70)
-            if fighter.armor_bonus == 1
+            if fighter.armor_key == "leather_armor"
+            or (not fighter.armor_key and fighter.armor_bonus == 1)
             else (180, 190, 205)
-            if fighter.armor_bonus == 2
+            if fighter.armor_key == "chainmail"
+            or (not fighter.armor_key and fighter.armor_bonus == 2)
             else (220, 225, 240)
         )
         chest = [(x - 5, y - 2), (x + 5, y - 2), (x, y + 7)]
@@ -3300,6 +4589,38 @@ def _draw_hero_sprite(
             pygame.draw.circle(screen, _dark(plate, 0.5), (x + rx, y - 1), 1)
         pygame.draw.polygon(screen, COLOR_OUTLINE, chest, 1)
         _glint(screen, (x - 3, y))
+    # Held weapon shows the equipped tier: bare hand sword, dagger,
+    # longer sword, then axe head. Tier by weapon key, not bonus:
+    # an enchanted Sword +1 has an axe's bonus but is still a sword.
+    # The bonus fallback covers fighters built without a key.
+    if fighter.weapon_key == "axe" or (
+        not fighter.weapon_key and fighter.weapon_bonus >= 3
+    ):
+        pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)
+        pygame.draw.polygon(
+            screen, (240, 170, 90),
+            [(x + 8, y - 9), (x + 14, y - 5), (x + 12, y + 1), (x + 9, y - 2)],
+        )
+        pygame.draw.line(
+            screen, _lit((240, 170, 90), 1.2), (x + 12, y - 7), (x + 12, y), 1
+        )
+        _glint(screen, (x + 13, y - 6))
+    elif fighter.weapon_key == "dagger" or (
+        not fighter.weapon_key and fighter.weapon_bonus == 1
+    ):
+        pygame.draw.line(screen, COLOR_STEEL, (x + 6, y + 4), (x + 9, y - 2), 2)
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+        _glint(screen, (x + 9, y - 2))
+    elif fighter.weapon_key == "sword" or (
+        not fighter.weapon_key and fighter.weapon_bonus == 2
+    ):
+        pygame.draw.line(screen, (170, 200, 240), (x + 6, y + 4), (x + 13, y - 8), 2)
+        pygame.draw.line(
+            screen, _lit((170, 200, 240), 1.25), (x + 7, y + 3), (x + 13, y - 8), 1
+        )
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+        _glint(screen, (x + 13, y - 8))
+
     _draw_hero_offhand(screen, profile, colors, x, y)
     if profile.key == "warden":
         # The shield carries the emblem; the chest stays readable
@@ -3308,6 +4629,7 @@ def _draw_hero_sprite(
             screen, profile.emblem, (x - 8, y + 3), colors,
             _dark(colors.cloak, 0.72),
         )
+
     else:
         _draw_class_emblem(
             screen, profile.emblem, (x, y + 1), colors,
@@ -3531,6 +4853,34 @@ def _draw_golem_sprite(screen, fighter, center, tile, color, palette):
     )
 
 
+def _draw_mimic_sprite(screen, fighter, center, tile, color, palette):
+    """A woken mimic: sprung coffer lid, fangs, and a lolling tongue."""
+    x, y = center
+    # Coffer body (the chest it pretended to be).
+    pygame.draw.rect(screen, dim(color, 2), (x - 9, y + 1, 18, 10))
+    pygame.draw.rect(screen, color, (x - 9, y + 1, 18, 10), 2)
+    # Lid thrown back above, teeth along its lower edge.
+    pygame.draw.rect(screen, color, (x - 9, y - 11, 18, 6))
+    pygame.draw.rect(screen, _lit(color, 1.3), (x - 9, y - 11, 18, 2))
+    pygame.draw.rect(screen, COLOR_OUTLINE, (x - 9, y - 11, 18, 6), 1)
+    for tooth_x in range(x - 7, x + 8, 4):
+        pygame.draw.polygon(
+            screen, (245, 245, 245) if palette != PALETTE_DEFAULT else (245, 240, 220),
+            [(tooth_x, y - 5), (tooth_x + 3, y - 5), (tooth_x + 1, y - 1)],
+        )
+    # Maw between lid and body, tongue out.
+    pygame.draw.rect(screen, COLOR_OUTLINE, (x - 7, y - 4, 14, 5))
+    tongue = (230, 90, 110) if palette == PALETTE_DEFAULT else (240, 110, 30)
+    pygame.draw.ellipse(screen, tongue, (x - 2, y - 2, 7, 5))
+    # Eyes on stalks over the lid: it is watching you back.
+    for side in (-1, 1):
+        pygame.draw.line(
+            screen, color, (x + side * 5, y - 11), (x + side * 6, y - 14), 2
+        )
+        pygame.draw.circle(screen, color, (x + side * 6, y - 15), 2)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + side * 6, y - 15), 1)
+
+
 def _draw_warden_sprite(screen, fighter, center, tile, color, palette):
     x, y = center
     mantle = [(x, y - 6), (x + 10, y + 11), (x - 10, y + 11)]
@@ -3662,6 +5012,88 @@ def _draw_tyrant_sprite(screen, fighter, center, tile, color, palette):
     ):
         pygame.draw.lines(screen, ember, False, points, 1)
 
+
+
+def _draw_revenant_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    frost = status_color(palette, "frozen", COLOR_FROZEN)
+    # Tall tattered shroud, broader and longer than the wraith's
+    # cloak, with icicle points along the hem instead of a robe
+    # triangle: the third boss reads as a crowned revenant, not a
+    # big wraith.
+    shroud = [
+        (x, y - 8), (x + 9, y - 2), (x + 11, y + 8), (x + 7, y + 5),
+        (x + 5, y + 12), (x + 2, y + 7), (x, y + 12), (x - 2, y + 7),
+        (x - 5, y + 12), (x - 7, y + 5), (x - 11, y + 8), (x - 9, y - 2),
+    ]
+    pygame.draw.polygon(screen, _dark(color, 0.72), shroud)
+    pygame.draw.polygon(
+        screen, _dark(_dark(color, 0.72), 0.6),
+        [(x + 3, y - 5), (x + 9, y - 2), (x + 11, y + 8), (x + 2, y + 7)],
+    )
+    pygame.draw.line(
+        screen, _lit(_dark(color, 0.72), 1.6), (x, y - 8), (x - 9, y - 2), 2
+    )
+    _fold_lines(screen, _dark(color, 0.72), [((x - 4, y), (x - 5, y + 8)),
+                                        ((x + 4, y), (x + 5, y + 8))])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, shroud, 1)
+    # Gravefrost shell: pale ice plates over the chest while intact;
+    # once the phase has triggered (or HP is at half, mid-animation)
+    # the plates are cracked apart with shard fragments — the phase
+    # state is readable from the sprite, not color alone.
+    shattered = fighter.boss_phase_triggered or (
+        fighter.max_hp > 0 and fighter.hp * 2 <= fighter.max_hp
+    )
+    if shattered:
+        for points in (
+            [(x - 6, y - 1), (x - 2, y + 3), (x - 7, y + 6)],
+            [(x + 6, y - 1), (x + 2, y + 3), (x + 7, y + 6)],
+            [(x, y + 4), (x - 2, y + 8), (x + 2, y + 8)],
+        ):
+            pygame.draw.polygon(screen, frost, points)
+            pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+        pygame.draw.lines(
+            screen, COLOR_OUTLINE, False,
+            [(x, y - 2), (x - 2, y + 2), (x + 1, y + 5), (x - 1, y + 9)], 1,
+        )
+    else:
+        shell = [(x, y - 3), (x + 6, y + 1), (x + 4, y + 8),
+                 (x - 4, y + 8), (x - 6, y + 1)]
+        pygame.draw.polygon(screen, frost, shell)
+        pygame.draw.polygon(
+            screen, _lit(frost, 1.25),
+            [(x, y - 3), (x, y + 8), (x - 4, y + 8), (x - 6, y + 1)],
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, shell, 1)
+        _glint(screen, (x - 2, y))
+    # Hollow face under a five-spike ice crown, taller than the
+    # wraith's three shards and without the warden's gold band.
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 8), 5)
+    pygame.draw.arc(screen, frost, (x - 5, y - 13, 10, 10), 0.6, 2.6, 1)
+    pygame.draw.circle(screen, frost, (x - 2, y - 9), 1)
+    pygame.draw.circle(screen, frost, (x + 2, y - 9), 1)
+    for dx, height in ((-7, 5), (-3, 8), (0, 10), (3, 8), (7, 5)):
+        spike = [(x + dx - 2, y - 12), (x + dx, y - 12 - height),
+                 (x + dx + 2, y - 12)]
+        pygame.draw.polygon(screen, frost, spike)
+        pygame.draw.polygon(
+            screen, _lit(frost, 1.25),
+            [(x + dx - 2, y - 12), (x + dx, y - 12 - height),
+             (x + dx, y - 12)],
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, spike, 1)
+    _glint(screen, (x, y - 21))
+    # Frost lance held diagonally: the long-range freeze tell,
+    # unlike the wraith's snowflake orb or the cultist's staff.
+    pygame.draw.line(screen, _dark(color, 0.55), (x + 6, y + 11),
+                     (x + 12, y - 6), 2)
+    lance = [(x + 12, y - 13), (x + 14, y - 5), (x + 10, y - 5)]
+    pygame.draw.polygon(screen, frost, lance)
+    pygame.draw.polygon(
+        screen, _lit(frost, 1.3),
+        [(x + 12, y - 13), (x + 12, y - 5), (x + 10, y - 5)],
+    )
+    pygame.draw.polygon(screen, COLOR_OUTLINE, lance, 1)
 
 def _draw_imp_sprite(screen, fighter, center, tile, color, palette):
     x, y = center
@@ -3824,6 +5256,205 @@ def _draw_viper_sprite(screen, fighter, center, tile, color, palette):
         )
 
 
+
+def _draw_splitter_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Two fused lobes with a dark seam down the middle: the split
+    # tell. Unlike the slime's single dome, each lobe has its own
+    # eye. Generation-1 children draw as one small lobe.
+    if getattr(fighter, "split_generation", 0):
+        pygame.draw.ellipse(screen, color, (x - 7, y - 4, 14, 14))
+        pygame.draw.arc(screen, _lit(color, 1.5), (x - 7, y - 4, 14, 14),
+                        0.6, 2.6, 2)
+        pygame.draw.ellipse(screen, COLOR_OUTLINE, (x - 7, y - 4, 14, 14), 1)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 1), 2)
+        pygame.draw.circle(screen, COLOR_GLINT, (x - 1, y), 1)
+        return
+    for side in (-1, 1):
+        lobe = (x + side * 6 - 7, y - 7, 14, 17)
+        pygame.draw.ellipse(screen, color if side < 0 else _dark(color, 0.8),
+                            lobe)
+        pygame.draw.arc(screen, _lit(color, 1.5), lobe, 0.6, 2.6, 2)
+        pygame.draw.ellipse(screen, COLOR_OUTLINE, lobe, 1)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + side * 6, y - 1), 2)
+        pygame.draw.circle(screen, COLOR_GLINT, (x + side * 6 - 1, y - 2), 1)
+    # Jagged seam where it will tear apart, plus drip feet.
+    pygame.draw.lines(
+        screen, COLOR_OUTLINE, False,
+        [(x, y - 8), (x - 2, y - 3), (x + 2, y + 2), (x, y + 9)], 2,
+    )
+    for dx in (-9, -3, 3, 9):
+        pygame.draw.circle(screen, _dark(color, 0.7), (x + dx, y + 10), 2)
+
+
+def _draw_bulwark_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Armored shoulders and a plumed helm behind a tower shield that
+    # fills the tile front: the shield pool made visible. A spent
+    # shield draws as a cracked stub, so its state reads at a glance.
+    for side in (-1, 1):
+        pygame.draw.circle(screen, _dark(color, 0.75),
+                           (x + side * 9, y - 4), 4)
+        pygame.draw.circle(screen, COLOR_OUTLINE,
+                           (x + side * 9, y - 4), 4, 1)
+    pygame.draw.rect(screen, color, (x - 5, y - 13, 10, 9))
+    pygame.draw.rect(screen, _lit(color, 1.4), (x - 5, y - 13, 10, 2))
+    pygame.draw.rect(screen, COLOR_OUTLINE, (x - 5, y - 13, 10, 9), 1)
+    pygame.draw.line(screen, COLOR_OUTLINE, (x - 3, y - 8), (x + 3, y - 8), 2)
+    plume = status_color(palette, "stun", COLOR_STUN)
+    pygame.draw.polygon(screen, plume,
+                        [(x - 2, y - 13), (x + 3, y - 17), (x + 5, y - 12)])
+    shield_hp = getattr(fighter, "shield_hp", 0)
+    if shield_hp > 0:
+        shield = [(x - 9, y - 3), (x + 9, y - 3), (x + 9, y + 6),
+                  (x, y + 12), (x - 9, y + 6)]
+        pygame.draw.polygon(screen, _dark(color, 0.9), shield)
+        pygame.draw.polygon(
+            screen, _lit(color, 1.25),
+            [(x - 9, y - 3), (x, y - 3), (x, y + 12), (x - 9, y + 6)],
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, shield, 1)
+        pygame.draw.circle(screen, plume, (x, y + 3), 3)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 3), 3, 1)
+        _glint(screen, (x - 5, y - 1))
+        if shield_hp <= max(1, getattr(fighter, "shield_max", 1) // 3):
+            pygame.draw.lines(
+                screen, COLOR_OUTLINE, False,
+                [(x + 4, y - 2), (x + 2, y + 2), (x + 5, y + 6)], 1,
+            )
+    else:
+        stub = [(x - 8, y + 2), (x - 2, y - 1), (x + 3, y + 4),
+                (x + 8, y + 1), (x + 6, y + 10), (x - 6, y + 10)]
+        pygame.draw.polygon(screen, _dark(color, 0.6), stub)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, stub, 1)
+        pygame.draw.lines(
+            screen, COLOR_OUTLINE, False,
+            [(x, y), (x - 2, y + 5), (x + 2, y + 9)], 1,
+        )
+
+
+def _draw_rift_caller_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Narrow tall robe and a pointed hood, with a floating rift
+    # diamond and orbiting shards beside it: the summon tell,
+    # distinct from the cultist's staff and the wraith's tatters.
+    robe = [(x - 3, y - 6), (x + 4, y - 6), (x + 7, y + 11), (x - 7, y + 11)]
+    pygame.draw.polygon(screen, dim(color, 2), robe)
+    pygame.draw.line(screen, _lit(dim(color, 2), 1.6),
+                     (x - 3, y - 6), (x - 7, y + 11), 2)
+    _fold_lines(screen, dim(color, 2),
+                [((x, y), (x - 2, y + 10)), ((x + 3, y), (x + 4, y + 10))])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, robe, 1)
+    hood = [(x, y - 16), (x + 5, y - 6), (x - 5, y - 6)]
+    pygame.draw.polygon(screen, color, hood)
+    pygame.draw.polygon(screen, _dark(color, 0.65),
+                        [(x, y - 16), (x + 5, y - 6), (x, y - 6)])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, hood, 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 8), 3)
+    pygame.draw.circle(screen, _lit(color, 1.6), (x - 1, y - 8), 1)
+    pygame.draw.circle(screen, _lit(color, 1.6), (x + 2, y - 8), 1)
+    # Rift portal: bright diamond core in a dark ring, shards around.
+    cx, cy = x + 10, y - 2
+    pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), 6, 2)
+    rift = [(cx, cy - 5), (cx + 3, cy), (cx, cy + 5), (cx - 3, cy)]
+    pygame.draw.polygon(screen, _lit(color, 1.5), rift)
+    pygame.draw.polygon(screen, COLOR_GLINT,
+                        [(cx, cy - 2), (cx + 1, cy), (cx, cy + 2),
+                         (cx - 1, cy)])
+    for dx, dy in ((-7, -6), (6, -7), (7, 5), (-6, 6)):
+        pygame.draw.polygon(
+            screen, color,
+            [(cx + dx, cy + dy - 2), (cx + dx + 2, cy + dy + 1),
+             (cx + dx - 2, cy + dy + 1)],
+        )
+    _glint(screen, (cx - 3, cy - 6))
+
+def _draw_beetle_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Domed shell with a center seam, six legs, and thorn spikes
+    # along the back: a sturdy beetle, unlike the slime's soft dome
+    # or the golem's blocky torso. Thorns are visual flavor only.
+    for side in (-1, 1):
+        for dy in (-2, 3, 8):
+            pygame.draw.line(
+                screen, COLOR_OUTLINE,
+                (x + side * 8, y + dy), (x + side * 12, y + dy + 3), 2,
+            )
+    pygame.draw.ellipse(screen, color, (x - 10, y - 8, 20, 18))
+    pygame.draw.ellipse(screen, COLOR_OUTLINE, (x - 10, y - 8, 20, 18), 1)
+    # Pale shell glint: one more shade so the dome reads as rounded
+    # chitin, not a flat disc.
+    glint = tuple(min(255, channel + 60) for channel in color)
+    pygame.draw.ellipse(screen, glint, (x - 6, y - 6, 7, 5))
+    pygame.draw.line(screen, COLOR_OUTLINE, (x, y - 8), (x, y + 10), 1)
+    pygame.draw.arc(
+        screen, dim(color, 2), (x - 10, y - 8, 20, 18), 3.4, 6.0, 2
+    )
+    thorn = (240, 220, 170) if palette != PALETTE_DEFAULT else (230, 210, 150)
+    for dx, height in ((-6, 5), (0, 7), (6, 5)):
+        pygame.draw.polygon(
+            screen, thorn,
+            [(x + dx - 2, y - 6), (x + dx, y - 6 - height), (x + dx + 2, y - 6)],
+        )
+        pygame.draw.polygon(
+            screen, COLOR_OUTLINE,
+            [(x + dx - 2, y - 6), (x + dx, y - 6 - height), (x + dx + 2, y - 6)],
+            1,
+        )
+    # Head with mandibles at the front (bottom).
+    pygame.draw.circle(screen, dim(color, 2), (x, y + 9), 4)
+    for side in (-1, 1):
+        pygame.draw.line(
+            screen, COLOR_OUTLINE,
+            (x + side * 3, y + 11), (x + side * 6, y + 14), 2,
+        )
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x - 2, y + 8), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 2, y + 8), 1)
+
+def _draw_sovereign_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # Tall tattered mantle, narrower than the warden's broad robe:
+    # the final boss reads as a crowned absence, not a brute.
+    mantle = [
+        (x, y - 7), (x + 8, y + 4), (x + 10, y + 11), (x + 4, y + 8),
+        (x, y + 11), (x - 4, y + 8), (x - 10, y + 11), (x - 8, y + 4),
+    ]
+    pygame.draw.polygon(screen, dim(color, 2), mantle)
+    pygame.draw.polygon(
+        screen, _dark(dim(color, 2), 0.55),
+        [(x + 2, y - 4), (x + 8, y + 4), (x + 10, y + 11), (x + 1, y + 11)],
+    )
+    pygame.draw.line(
+        screen, _lit(dim(color, 2), 1.6), (x, y - 7), (x - 8, y + 4), 2
+    )
+    _fold_lines(screen, dim(color, 2), [((x - 3, y + 1), (x - 5, y + 9)),
+                                        ((x + 3, y + 1), (x + 5, y + 9))])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, mantle, 1)
+    # Hollow face under a three-point crown (no horns, unlike both
+    # cycle bosses); the crown is the final-boss tell.
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 7), 4)
+    pygame.draw.circle(screen, color, (x - 2, y - 7), 1)
+    pygame.draw.circle(screen, color, (x + 2, y - 7), 1)
+    gold = status_color(palette, "stun", COLOR_STUN)
+    crown = [
+        (x - 6, y - 10), (x - 6, y - 16), (x - 3, y - 12), (x, y - 17),
+        (x + 3, y - 12), (x + 6, y - 16), (x + 6, y - 10),
+    ]
+    pygame.draw.polygon(screen, gold, crown)
+    pygame.draw.polygon(screen, _dark(gold, 0.65),
+                        [(x, y - 17), (x + 3, y - 12), (x + 6, y - 16),
+                         (x + 6, y - 10), (x, y - 10)])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, crown, 1)
+    pygame.draw.circle(screen, color, (x, y - 12), 1)
+    # Void diamond at the chest: dark core, pale rim, glint.
+    diamond = [(x, y - 1), (x + 4, y + 4), (x, y + 9), (x - 4, y + 4)]
+    pygame.draw.polygon(screen, COLOR_OUTLINE, diamond)
+    pygame.draw.polygon(screen, color, diamond, 1)
+    pygame.draw.circle(screen, _lit(color, 1.4), (x, y + 4), 1)
+    _glint(screen, (x + 3, y))
+
+
+
 _FIGHTER_SPRITES = {
     "cave_bat": _draw_bat_sprite,
     "goblin_skirmisher": _draw_goblin_sprite,
@@ -3834,8 +5465,18 @@ _FIGHTER_SPRITES = {
     "frost_wraith": _draw_wraith_sprite,
     "obsidian_golem": _draw_golem_sprite,
     "venom_viper": _draw_viper_sprite,
+    "thornback_beetle": _draw_beetle_sprite,
     "aether_warden": _draw_warden_sprite,
     "pyre_tyrant": _draw_tyrant_sprite,
+    "murk_splitter": _draw_splitter_sprite,
+    "bulwark_knight": _draw_bulwark_sprite,
+    "rift_caller": _draw_rift_caller_sprite,
+    "frost_revenant": _draw_revenant_sprite,
+
+    "mimic": _draw_mimic_sprite,
+
+    "null_sovereign": _draw_sovereign_sprite,
+
 }
 
 
@@ -3941,6 +5582,35 @@ def draw_elite_marker(
     ]
     pygame.draw.polygon(screen, color, star)
     pygame.draw.polygon(screen, COLOR_OUTLINE, star, 1)
+
+
+def draw_champion_marker(
+    screen: pygame.Surface, center, palette: str = PALETTE_DEFAULT
+) -> None:
+    """Champion tell in both modes/palettes: double ring + crown.
+
+    Shape first (crown overhead, geometry in
+    ``core.endgame.crown_marker_shapes``), color second, so a
+    champion reads as a champion — and never as a star-marked
+    elite — even in grayscale; the ``Champion`` name prefix covers
+    text.
+    """
+    x, y = center
+    color = semantic_color(palette, "elite")
+    pygame.draw.circle(screen, color, center, 11, 2)
+    pygame.draw.circle(screen, COLOR_OUTLINE, center, 9, 1)
+    for kind, points in crown_marker_shapes(x, y - 15, 6):
+        if kind == "polygon":
+            pygame.draw.polygon(screen, color, points)
+            pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+        elif kind == "circle":
+            pygame.draw.circle(
+                screen, color, (points[0], points[1]), points[2]
+            )
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (points[0], points[1]),
+                points[2], 1,
+            )
 
 
 def draw_affix_marker(
@@ -4116,7 +5786,7 @@ def _draw_fighter_body(
         # and badge markers and the name carry those, the letter
         # keeps species readable.
         base_name = fighter.name
-        if fighter.is_elite and " " in base_name:
+        if (fighter.is_elite or fighter.is_champion) and " " in base_name:
             words = base_name.split(" ")
             drop = 2 if fighter.elite_affix else 1
             if len(words) > drop:
@@ -4156,6 +5826,8 @@ def _draw_fighter_body(
         screen.blit(wash, (center[0] - tile // 2, center[1] - tile // 2))
     if fighter.is_elite:
         draw_elite_marker(screen, center, palette)
+    if fighter.is_champion:
+        draw_champion_marker(screen, center, palette)
     draw_status_markers(screen, fighter, center, palette)
     if fighter.is_elite:
         draw_affix_marker(screen, fighter, center, palette)
@@ -4226,7 +5898,9 @@ def draw_minimap(
     center while locked), healing shrine up triangle, ward shrine
     down triangle (bright while ready, gray/thin once spent),
     boss hollow eight-point star, live revealed trap X, spent
-    trap gray dot. Marker colors come from the palette, so the
+    trap gray dot, seasonal offering pentagon outline (bright
+    while ready, gray/thin once claimed). Marker colors come
+    from the palette, so the
     colorblind set keeps hue+brightness distinctness on top of
     the silhouettes. The frame border takes the biome tint (the
     label names the biome too); large text thickens/brightens
@@ -4243,41 +5917,77 @@ def draw_minimap(
     border, hairline, tick, label_color = frame_colors(
         biome, palette=palette, large_text=large_text
     )
-    pygame.draw.rect(
-        screen,
-        (0, 0, 0)
-        if normalize_palette(palette) == PALETTE_HIGH_CONTRAST
-        else COLOR_MINIMAP_PANEL,
-        rect,
-    )
-    pygame.draw.rect(screen, border, rect, panel.frame_width)
-    pygame.draw.rect(screen, hairline, panel.inner_rect, 1)
-    for start, end in panel.corner_ticks:
-        pygame.draw.line(screen, tick, start, end, 1)
-    label = font.render(minimap_label(biome), True, label_color)
-    screen.blit(label, panel.label_pos)
     origin = panel.tile_origin
     explored = markers.get("explored", set())
     visible = markers.get("visible", set())
-    for x, y in explored:
-        if not (0 <= y < grid_height and 0 <= x < len(grid[y])):
-            continue
-        color = tile_color(
-            is_floor=grid[y][x] == FLOOR,
-            visible=(x, y) in visible,
-            large_text=large_text,
-            palette=palette,
+    # Static base cache (perf pass 2): panel, frame, and explored
+    # tiles only change when explored/visible/grid/palette change
+    # (i.e. on a move), yet were redrawn tile by tile every frame
+    # — ~3.5 ms on a fully explored floor. The label and markers
+    # (hero pulse, trap/door/shrine state) draw fresh above the
+    # cached base each frame, so pixels are identical.
+    base_key = (
+        rect, palette, large_text,
+        None if biome is None else (
+            getattr(biome, "key", biome),
+            getattr(biome, "wall_tint", None),
+            getattr(biome, "accent", None),
+        ),
+        grid_fingerprint(grid),
+        frozenset(explored), frozenset(visible),
+    )
+    base = _MINIMAP_BASES.get(base_key)
+    if base is None:
+        base = pygame.Surface((rect[2], rect[3]))
+        dx, dy = -rect[0], -rect[1]
+        pygame.draw.rect(
+            base,
+            (0, 0, 0)
+            if normalize_palette(palette) == PALETTE_HIGH_CONTRAST
+            else COLOR_MINIMAP_PANEL,
+            (0, 0, rect[2], rect[3]),
         )
         pygame.draw.rect(
-            screen,
-            color,
-            (
-                origin[0] + x * MINIMAP_SCALE,
-                origin[1] + y * MINIMAP_SCALE,
-                MINIMAP_SCALE,
-                MINIMAP_SCALE,
-            ),
+            base, border, (0, 0, rect[2], rect[3]), panel.frame_width
         )
+        inner = panel.inner_rect
+        pygame.draw.rect(
+            base, hairline,
+            (inner[0] + dx, inner[1] + dy, inner[2], inner[3]), 1,
+        )
+        for start, end in panel.corner_ticks:
+            pygame.draw.line(
+                base, tick,
+                (start[0] + dx, start[1] + dy),
+                (end[0] + dx, end[1] + dy), 1,
+            )
+        # Four tile colors resolved once, not per tile.
+        colors = {
+            (is_floor, is_visible): tile_color(
+                is_floor=is_floor, visible=is_visible,
+                large_text=large_text, palette=palette,
+            )
+            for is_floor in (True, False)
+            for is_visible in (True, False)
+        }
+        for x, y in explored:
+            if not (0 <= y < grid_height and 0 <= x < len(grid[y])):
+                continue
+            base.fill(
+                colors[(grid[y][x] == FLOOR, (x, y) in visible)],
+                (
+                    origin[0] + dx + x * MINIMAP_SCALE,
+                    origin[1] + dy + y * MINIMAP_SCALE,
+                    MINIMAP_SCALE,
+                    MINIMAP_SCALE,
+                ),
+            )
+        if len(_MINIMAP_BASES) >= 64:
+            _MINIMAP_BASES.clear()
+        _MINIMAP_BASES[base_key] = base
+    screen.blit(base, (rect[0], rect[1]))
+    label = font.render(minimap_label(biome), True, label_color)
+    screen.blit(label, panel.label_pos)
 
     def marker_center(position):
         return tile_center(origin, position)
@@ -4359,6 +6069,129 @@ def draw_minimap(
             (center[0] - 3, center[1] - 1), (center[0] + 3, center[1] - 1), 1,
         )
         pygame.draw.circle(screen, COLOR_OUTLINE, center, 1)
+    for position in markers.get("features", []):
+        center = marker_center(position)
+        # Hollow diamond: biome-mechanic terrain, never the hero's
+        # filled diamond or a shrine triangle.
+        pygame.draw.polygon(
+            screen,
+            semantic_color(palette, "minimap_feature"),
+            marker_points("hero", center, 3),
+            1,
+        )
+
+    for position, opened in markers.get("secrets", []):
+        center = marker_center(position)
+        # Hollow diamond: a found secret door (filled while shut,
+        # hollow once opened — the hero's diamond stays filled).
+        points = marker_points("secret", center, 4)
+        if opened:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_secret"),
+                points,
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_secret"),
+                points,
+            )
+            pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+
+
+    for position, claimed in markers.get("seasonal", []):
+        center = marker_center(position)
+        # Pentagon outline: a seasonal offering. Bright and
+        # larger while ready, gray/smaller/thinner once claimed.
+        if claimed:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_seasonal_spent"),
+                marker_points("seasonal", center, 3),
+                semantic_color(palette, "minimap_seasonal"),
+                marker_points("seasonal", center, 5),
+                2,
+            )
+    for position, spent in markers.get("forges", []):
+        center = marker_center(position)
+        # Hexagon outline: a forge anvil. Bright/larger while ready,
+        # gray/smaller once cold — shape first, color second.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("forge", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_forge"),
+                marker_points("forge", center, 5),
+                2,
+            )
+    merchant = markers.get("merchant")
+    if merchant is not None:
+        cx, cy = marker_center(merchant)
+        # Gold coin ring: the merchant, distinct from the hero dot
+        # (filled) and boss diamond by shape.
+        pygame.draw.circle(
+            screen, semantic_color(palette, "minimap_merchant"), (cx, cy), 3, 2
+        )
+        pygame.draw.circle(
+            screen, semantic_color(palette, "minimap_merchant"), (cx, cy), 1
+        )
+
+    for position, spent in markers.get("campfires", []):
+        center = marker_center(position)
+        # Pentagon outline: a campfire. Filled center while ready,
+        # gray/thin once spent (embers), like the shrine markers.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("campfire", center, 3),
+                1,
+            )
+        else:
+            campfire_marker = semantic_color(palette, "minimap_campfire")
+            pygame.draw.polygon(
+                screen, campfire_marker,
+                marker_points("campfire", center, 5), 2,
+            )
+            pygame.draw.circle(screen, campfire_marker, center, 1)
+
+    for position, spent in markers.get("god_shrines", []):
+        center = marker_center(position)
+        # Pentagon outline: a god shrine. Bright/larger while
+        # ready, gray/smaller/thinner once spent.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("god_shrine", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_god_shrine"),
+                marker_points("god_shrine", center, 5),
+                2,
+            )
+
+    for position in markers.get("npcs", []):
+        # Hollow circle: a friendly wanderer, only ever marked
+        # while currently visible (they drift, so memory would lie).
+        pygame.draw.circle(
+            screen,
+            semantic_color(palette, "minimap_npc"),
+            marker_center(position),
+            3,
+            1,
+        )
     stairs = markers.get("stairs")
     if stairs is not None:
         center = marker_center(stairs)
@@ -4384,6 +6217,15 @@ def draw_minimap(
             semantic_color(palette, "minimap_boss"),
             marker_points("boss", center, 6),
             1,
+        )
+    partner = markers.get("partner")
+    if partner is not None:
+        # Co-op partner: hollow diamond, distinct from the active
+        # hero's filled pulsing diamond by shape, not color alone.
+        center = marker_center(partner)
+        points = marker_points("hero", center, 4)
+        pygame.draw.polygon(
+            screen, semantic_color(palette, "minimap_hero"), points, 1
         )
     hero = markers.get("hero")
     if hero is not None:
