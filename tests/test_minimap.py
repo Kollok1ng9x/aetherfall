@@ -75,12 +75,32 @@ def test_markers_only_reveal_explored_stairs():
     # shrines only once explored (none spawn on level 1).
     assert set(markers) == {
         "explored", "visible", "hero", "stairs", "boss", "traps", "doors",
-        "shrines", "ward_shrines", "chest",
+        "shrines", "ward_shrines", "chest", "features", "secrets",
+        "seasonal",
+
+        "forges",
+
+        "merchant",
+
+        "campfires",
+
+        "god_shrines",
+
+        "npcs",
     }
     assert markers["chest"] is None
+    assert markers["secrets"] == []
+    assert markers["npcs"] == []
+
     assert markers["traps"] == []
     assert markers["shrines"] == []
     assert markers["ward_shrines"] == []
+    assert markers["features"] == []  # Stone Crypt has none
+
+    assert markers["god_shrines"] == []
+
+    # No seasonal event by default: no offering marker.
+    assert markers["seasonal"] == []
 
 
 def test_boss_marker_rules():

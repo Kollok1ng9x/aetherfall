@@ -62,17 +62,17 @@ def test_overlay_defaults_keep_classic_heal_key():
 
 def test_overlay_actions_are_remappable_and_duplicates_rejected():
     bindings, errors = apply_keybinding_overrides(
-        {"inventory": "u", "help": "y"}
+        {"inventory": "n", "help": "y"}
     )
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
     handle_key(pygame.K_i, game)  # old key no longer opens it
     assert game.overlay is None
-    handle_key(pygame.K_u, game)
+    handle_key(pygame.K_n, game)
     assert game.overlay == "inventory"
     handle_key(pygame.K_y, game)  # switch to help
     assert game.overlay == "help"
-    assert any("Inventory U" in line for line in game.help_lines())
+    assert any("Inventory N" in line for line in game.help_lines())
     assert any("help Y" in line for line in game.help_lines())
     # Binding another action onto I/F1 now reports the duplicate and
     # keeps that action's default, like any duplicate.
@@ -149,19 +149,23 @@ def test_help_lines_list_controls_and_core_rules():
     for expected in (
         "Move Arrows/WASD",
         "Target Tab; shoot F; stun bomb G; frost bomb X; smoke bomb V.",
-        "Heal Q/H; regeneration E; blink scroll B; descend >.",
-        "Inventory I; help F1; palette C; large text T.",
+        "Heal Q/H; regen E; antidote [; blink B; use U consumables; descend >.",
+        "Inventory I; help F1; palette C; text T. Sound M; music F8;",
+
+
         "Cancel Esc; save F5; load F9; restart R.",
         "Menu keys are fixed: 1/2/3 difficulty, S seed",
         "stairs (>) and descend",
         "ward seals the stairs",
-        "brass key opens",
+        "brass key",
+            "secret caches",
         "Traps hide until you step beside one",
-        "Health potions cure poison.",
+        "Health potions and antidotes cure poison.",
         "any damage shatters frozen",
         "neither can lock you out",
         "aim for a turn first",
-        "elites (level 3+)",
+        "elites (3+)",
+        "relics",
         "F1 or Esc closes",
     ):
         assert expected in text, expected
@@ -229,7 +233,7 @@ def test_overlay_is_transient_and_not_saved():
 def test_overlays_on_menu_cannot_soft_lock_run_start():
     game = Game(seed=42, choosing_difficulty=True)
     assert any(
-        "I inventory. L inspect. P past runs. F1 help." in l
+        "I inventory. L inspect. P past runs. , achievements. F1 help." in l
         for l in game.difficulty_menu_lines()
     )
     handle_key(pygame.K_F1, game)
@@ -277,10 +281,10 @@ def test_menu_fixed_keys_win_over_colliding_remaps():
     handle_key(pygame.K_1, game)  # fixed menu key wins over the remap
     assert not game.choosing_difficulty and game.difficulty == "story"
     # A non-colliding remapped inventory key opens on the menu too.
-    bindings, errors = apply_keybinding_overrides({"inventory": "u"})
+    bindings, errors = apply_keybinding_overrides({"inventory": "n"})
     assert errors == []
     game = Game(seed=42, keybindings=bindings, choosing_difficulty=True)
-    handle_key(pygame.K_u, game)
+    handle_key(pygame.K_n, game)
     assert game.overlay == "inventory" and game.choosing_difficulty
 
 
@@ -337,10 +341,14 @@ def test_hud_and_opening_log_advertise_overlays():
     assert "I inventory" not in "\n".join(game.hud_lines())
     assert any("inspect your inventory" in m for m in game.log)
     large = Game(seed=42, large_text=True)
-    assert "F1 help" in large.hud_lines()[1]
+    # Large text uses the verbose HUD layout: the F1 hint rides the
+    # controls row instead of the supplies row.
+    assert any("F1 help" in line for line in large.hud_lines())
     # The inventory names the active heal key, not a fixed Q.
-    bindings, errors = apply_keybinding_overrides({"heal": "u"})
+    # (U itself now belongs to use_item, so heal takes a free key.)
+    bindings, errors = apply_keybinding_overrides({"heal": "backspace"})
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
     apply_status(game.player, status_template("poison"))
-    assert any("U drink" in line for line in game.inventory_lines())
+    assert any("Backspace drink" in line for line in game.inventory_lines())
+

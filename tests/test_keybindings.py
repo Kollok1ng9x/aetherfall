@@ -60,21 +60,23 @@ def test_missing_config_file_means_defaults(tmp_path):
 
 def test_env_override_path(tmp_path, monkeypatch):
     config = tmp_path / "keys.json"
-    config.write_text(json.dumps({"shoot": "j"}), encoding="utf-8")
+    config.write_text(json.dumps({"shoot": "z"}), encoding="utf-8")
     monkeypatch.setenv("AETHERFALL_KEYBINDINGS", str(config))
     bindings, errors = load_keybindings()
     assert errors == []
-    assert bindings["shoot"] == (pygame.K_j,)
+    assert bindings["shoot"] == (pygame.K_z,)
 
 
 def test_override_string_and_list_forms():
     bindings, errors = apply_keybinding_overrides(
-        {"shoot": "j", "heal": ["u", "h"], "move_up": ["up", "k"]}
+        {"shoot": "y", "heal": ["z", "h"], "move_up": ["up", "n"]}
     )
     assert errors == []
-    assert bindings["shoot"] == (pygame.K_j,)
-    assert bindings["heal"] == (pygame.K_u, pygame.K_h)
-    assert bindings["move_up"] == (pygame.K_UP, pygame.K_k)
+    assert bindings["shoot"] == (pygame.K_y,)
+    assert bindings["heal"] == (pygame.K_z, pygame.K_h)
+    assert bindings["move_up"] == (pygame.K_UP, pygame.K_n)
+
+
     # Untouched actions keep defaults.
     assert bindings["stun"] == DEFAULT_KEYBINDINGS["stun"]
 
@@ -135,10 +137,10 @@ def test_duplicate_against_default_is_rejected():
 
 
 def test_duplicate_between_overrides_first_wins():
-    # Canonical order: shoot is applied before stun, so shoot keeps J
+    # Canonical order: shoot is applied before stun, so shoot keeps Z
     # and the stun override is rejected, keeping its default.
-    bindings, errors = apply_keybinding_overrides({"shoot": "j", "stun": "j"})
-    assert bindings["shoot"] == (pygame.K_j,)
+    bindings, errors = apply_keybinding_overrides({"shoot": "z", "stun": "z"})
+    assert bindings["shoot"] == (pygame.K_z,)
     assert bindings["stun"] == DEFAULT_KEYBINDINGS["stun"]
     assert len(errors) == 1
 
@@ -159,7 +161,7 @@ def test_controls_text_uses_active_bindings():
     default_text = controls_text(dict(DEFAULT_KEYBINDINGS))
     # Compact line (fits beside the minimap); help spells it out.
     assert "Arrows/WASD" in default_text
-    assert "Tab target" in default_text
+    assert "Tab aim" in default_text
     assert "F shoot" in default_text
     assert "V smoke" in default_text
     assert "Q heal" in default_text
@@ -167,29 +169,30 @@ def test_controls_text_uses_active_bindings():
     assert "> down" in default_text
     assert "F5/F9 save/load" in default_text
 
-    bindings, errors = apply_keybinding_overrides({"shoot": "j", "wait": "z"})
+    bindings, errors = apply_keybinding_overrides({"shoot": "z", "wait": "n"})
     assert errors == []
     text = controls_text(bindings)
-    assert "J shoot" in text
-    assert "Z > down" in text  # remapped wait key, compact label
+    assert "Z shoot" in text
+    assert "N > down" in text  # remapped wait key, compact label
     assert "Space" not in text
     assert "F shoot" not in text
 
 
 def test_hud_and_log_use_active_bindings():
-    bindings, _ = apply_keybinding_overrides({"shoot": "j"})
+    bindings, _ = apply_keybinding_overrides({"shoot": "z"})
     game = Game(seed=42, keybindings=bindings)
-    assert any("shoot J" in line for line in game.help_lines())
-    assert any("J shoots" in message for message in game.log)
+    assert any("shoot Z" in line for line in game.help_lines())
+    assert any("Z shoots" in message for message in game.log)
+
 
 
 def test_handle_key_dispatches_through_bindings():
-    bindings, _ = apply_keybinding_overrides({"wait": "z", "shoot": "j"})
+    bindings, _ = apply_keybinding_overrides({"wait": "n", "shoot": "z"})
     game = Game(seed=42, keybindings=bindings)
     # Old wait key no longer waits; new one does.
     assert handle_key(pygame.K_SPACE, game) is game
     assert game.turn_count == 0
-    handle_key(pygame.K_z, game)
+    handle_key(pygame.K_n, game)
     assert game.turn_count == 1
     # Movement still works through defaults.
     start = game.player.position

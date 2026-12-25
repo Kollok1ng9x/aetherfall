@@ -130,10 +130,10 @@ def test_lore_overlay_f7_menu_and_game_free_and_remappable():
     assert game.overlay == "lore" and game.turn_count == 0
     handle_key(pygame.K_a, game)  # any key closes, no turn spent
     assert game.overlay is None and game.turn_count == 0
-    bindings, errors = apply_keybinding_overrides({"lore": "j"})
+    bindings, errors = apply_keybinding_overrides({"lore": "z"})
     assert errors == []
     remapped = Game(seed=42, keybindings=bindings)
-    handle_key(pygame.K_j, remapped)
+    handle_key(pygame.K_z, remapped)
     assert remapped.overlay == "lore"
 
 

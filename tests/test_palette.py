@@ -258,6 +258,8 @@ def test_palette_toggle_reachable_from_menu_and_in_game():
     )
     assert "Palette:" not in "\n".join(game.hud_lines())
 
+    assert "QUEST 1/5" in game.hud_lines()[2]  # main-quest tracker
+
 
 def test_palette_action_is_remappable():
     bindings, errors = apply_keybinding_overrides({"palette": "n"})
@@ -271,6 +273,7 @@ def test_palette_action_is_remappable():
     assert "Palette: Colorblind-friendly (C toggles)" in "\n".join(
         game.difficulty_menu_lines()
     )
+
 
 
 def test_palette_survives_restart_and_load(tmp_path, monkeypatch):
