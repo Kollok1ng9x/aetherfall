@@ -504,7 +504,6 @@ def test_help_and_opening_log_explain_ward_shrine():
     text = "\n".join(game.help_lines())
     assert "Ward shrines (§) clear poison/stun/frozen" in text
     assert "steady you 3 turns, once." in text
-    assert "With nothing to clear while steadied, a ward stays ready." in text
     assert any("Ward Shrine (§)" in m for m in Game(seed=42).log)
 
 

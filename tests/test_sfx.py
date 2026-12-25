@@ -3,7 +3,14 @@
 import wave
 from pathlib import Path
 
-from aetherfall.sound import SOUND_NAMES, SOUND_VOLUMES
+from aetherfall.sound import (
+    BOSS_ROAR_CUES,
+    ENEMY_VOICE_CUES,
+    FOOTSTEP_CUES,
+    SOUND_NAMES,
+    SOUND_VOLUMES,
+    UI_CUES,
+)
 
 SFX_DIR = Path(__file__).resolve().parents[1] / "assets" / "sfx"
 EXPECTED = {
@@ -23,7 +30,9 @@ EXPECTED = {
     "shrine",
     "boss_seal",
     "low_hp",
-}
+} | set(ENEMY_VOICE_CUES.values()) | set(BOSS_ROAR_CUES.values()) | set(
+    FOOTSTEP_CUES.values()
+) | set(UI_CUES)
 
 
 def test_all_sound_effects_present_and_valid():

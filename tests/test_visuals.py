@@ -257,11 +257,11 @@ def test_lighting_actions_are_remappable():
     assert DEFAULT_KEYBINDINGS["lighting"] == (pygame.K_F2,)
     assert DEFAULT_KEYBINDINGS["reduced_motion"] == (pygame.K_F3,)
     bindings, errors = apply_keybinding_overrides(
-        {"lighting": "j", "reduced_motion": "n"}
+        {"lighting": "z", "reduced_motion": "n"}
     )
     assert errors == []
     game = Game(seed=42, keybindings=bindings)
-    handle_key(pygame.K_j, game)
+    handle_key(pygame.K_z, game)
     assert game.lighting is False
     handle_key(pygame.K_n, game)
     assert game.reduced_motion is True

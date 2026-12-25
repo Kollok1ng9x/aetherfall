@@ -36,10 +36,14 @@ class FakeSound:
     def __init__(self):
         self.channel = FakeChannel()
         self.plays = 0
+        self.volume = None
 
     def play(self):
         self.plays += 1
         return self.channel
+
+    def set_volume(self, volume):
+        self.volume = volume
 
 
 def bank_with(name, **kwargs):

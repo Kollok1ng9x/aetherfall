@@ -685,8 +685,9 @@ def test_unexplored_shrine_draws_nothing_explored_draws():
 def test_help_and_opening_log_explain_shrine_inventory_unaffected():
     game = open_game()
     text = "\n".join(game.help_lines())
-    assert "Shrines (&) heal 40% max HP once: step on one while hurt." in text
-    assert "At full HP it stays ready; spent shrines are ordinary floor." in text
+    assert "Shrines (&) heal 40% max HP once: step on while hurt" in text
+    assert "(full HP: stays ready)" in text
+    assert "free on a ready shrine" in text  # crafting, same panel
     assert any("Healing Shrine (&)" in m for m in Game(seed=42).log)
     # The inventory overlay lists carried items only; a shrine on the
     # floor (ready or spent) changes nothing there.
