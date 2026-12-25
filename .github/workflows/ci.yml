@@ -34,8 +34,7 @@ jobs:
           pip install -e ".[dev]"
       - name: Lint
         run: ruff check src tests tools
-      - name: Type check (advisory, see docs/CI.md)
-        continue-on-error: true
+      - name: Type check
         run: mypy src/aetherfall
       - name: Test
         if: matrix.python-version != '3.12'
