@@ -103,18 +103,16 @@ from functools import lru_cache
 
 import pygame
 
+from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
 from aetherfall.core.bloom import VIGNETTE_FEATHER_START, vignette_alpha
+from aetherfall.core.campfire import CAMPFIRE_GLYPH, Campfire
 from aetherfall.core.class_sprites import (
     hero_sprite_colors,
     hero_sprite_profile,
     hero_weapon_variant,
 )
-
-from aetherfall.core.campfire import CAMPFIRE_GLYPH, Campfire
-
 from aetherfall.core.cloak import cloak_colors
-from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.combat import Fighter
 from aetherfall.core.companion import COMPANION_GLYPH
 from aetherfall.core.death_dissolve import (
@@ -125,14 +123,12 @@ from aetherfall.core.death_dissolve import (
 )
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.elites import affix_marker_shapes
-from aetherfall.core.forge import FORGE_GLYPH, Forge
-
-from aetherfall.core.gods import GodShrine
-
 from aetherfall.core.endgame import crown_marker_shapes
-
+from aetherfall.core.forge import FORGE_GLYPH, Forge
+from aetherfall.core.gods import GodShrine
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, grid_fingerprint
+from aetherfall.core.merchant import Merchant
 from aetherfall.core.minimap import COLOR_BORDER as _MINIMAP_BORDER
 from aetherfall.core.minimap import COLOR_FLOOR as _MINIMAP_FLOOR
 from aetherfall.core.minimap import COLOR_PANEL as _MINIMAP_PANEL
@@ -150,12 +146,7 @@ from aetherfall.core.minimap import (
     tile_color,
 )
 from aetherfall.core.minimap import layout as minimap_layout
-
-from aetherfall.core.merchant import Merchant
-
-
 from aetherfall.core.npcs import Npc
-
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
     PALETTE_HIGH_CONTRAST,
@@ -2684,60 +2675,6 @@ def draw_vault_trim(
         )
 
 
-def draw_chest(
-    screen: pygame.Surface,
-    position: tuple[int, int],
-    font: pygame.font.Font,
-    *,
-    tile: int,
-    mode: str,
-    dimmed: bool = False,
-    palette: str = PALETTE_DEFAULT,
-    offset: tuple[int, int] = (0, 0),
-) -> None:
-    """A boss chest: a banded, clasped strongbox (``%`` in shapes).
-
-    Distinct silhouette in both renderers — a wide box with a domed
-    lid band, two iron straps, and a bright clasp — so it never
-    reads as an item, shrine, or door. Color follows the palette's
-    ``chest`` semantic; the straps/clasp/glyph carry the identity
-    without color. Only explored chests are ever passed here.
-    """
-    draw_shadow(screen, position, tile=tile, mode=mode, scale=0.9)
-    left = position[0] * tile + offset[0]
-    top = position[1] * tile + offset[1]
-    center = (
-        _center(position, tile)[0] + offset[0],
-        _center(position, tile)[1] + offset[1],
-    )
-    base = semantic_color(palette, "chest")
-    color = dim(base, 2) if dimmed else base
-    dark = dim(color, 2)
-    if mode == RENDERER_SPRITES:
-        # Domed lid, body, straps, clasp.
-        pygame.draw.rect(screen, dark, (left + 3, top + 7, tile - 6, 5))
-        pygame.draw.rect(screen, color, (left + 3, top + 7, tile - 6, 5), 1)
-        pygame.draw.rect(screen, color, (left + 2, top + 11, tile - 4, tile - 14))
-        pygame.draw.rect(
-            screen, COLOR_OUTLINE, (left + 2, top + 11, tile - 4, tile - 14), 1
-        )
-        for strap_x in (left + 6, left + tile - 8):
-            pygame.draw.rect(screen, dark, (strap_x, top + 7, 2, tile - 10))
-        pygame.draw.rect(screen, (250, 240, 200), (center[0] - 2, top + 10, 4, 5))
-        pygame.draw.rect(
-            screen, COLOR_OUTLINE, (center[0] - 2, top + 10, 4, 5), 1
-        )
-        return
-    rect = (left + 3, top + 6, tile - 6, tile - 10)
-    pygame.draw.rect(screen, color, rect)
-    pygame.draw.line(
-        screen, COLOR_OUTLINE, (left + 3, top + 11), (left + tile - 3, top + 11), 2
-    )
-    glyph = font.render("%", True, COLOR_OUTLINE)
-    screen.blit(
-        glyph,
-        (center[0] - glyph.get_width() // 2, center[1] - glyph.get_height() // 2),
-    )
 
 
 def draw_xp_bar(
@@ -3384,96 +3321,6 @@ def draw_god_shrine(
 
 
 # -- items ---------------------------------------------------------------
-def draw_merchant(
-    screen: pygame.Surface,
-    merchant: Merchant,
-    font: pygame.font.Font,
-    *,
-    tile: int,
-    mode: str,
-    dimmed: bool = False,
-    palette: str = PALETTE_DEFAULT,
-    offset: tuple[int, int] = (0, 0),
-) -> None:
-    """The merchant: a market stall with awning, keeper, and coin.
-
-    Silhouette (striped awning over a counter) plus the ``$`` glyph
-    distinguish the merchant from enemies, shrines, and items in
-    both modes and palettes; memory draws are dimmed like shrines.
-    Only explored merchants are ever passed here.
-    """
-    draw_shadow(screen, merchant.position, tile=tile, mode=mode, scale=1.1)
-    left = merchant.position[0] * tile + offset[0]
-    top = merchant.position[1] * tile + offset[1]
-    center = (
-        _center(merchant.position, tile)[0] + offset[0],
-        _center(merchant.position, tile)[1] + offset[1],
-    )
-    base = semantic_color(palette, "merchant")
-    color = dim(base, 2) if dimmed else base
-    wood = dim(COLOR_WOOD, 2) if dimmed else COLOR_WOOD
-    if mode == RENDERER_SPRITES:
-        try:
-            # Counter and posts.
-            pygame.draw.rect(
-                screen, wood, (left + 3, top + tile - 9, tile - 6, 6)
-            )
-            pygame.draw.rect(
-                screen, COLOR_OUTLINE,
-                (left + 3, top + tile - 9, tile - 6, 6), 1,
-            )
-            for post in (4, tile - 6):
-                pygame.draw.rect(screen, wood, (left + post, top + 7, 2, tile - 16))
-            # Striped awning: alternating merchant-color / pale bands.
-            awning = [
-                (left + 2, top + 8), (left + 5, top + 3),
-                (left + tile - 5, top + 3), (left + tile - 2, top + 8),
-            ]
-            pygame.draw.polygon(screen, color, awning)
-            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
-            for band in range(3):
-                x0 = left + 6 + band * 6
-                pygame.draw.polygon(
-                    screen, pale,
-                    [(x0, top + 8), (x0 + 2, top + 3),
-                     (x0 + 5, top + 3), (x0 + 4, top + 8)],
-                )
-            pygame.draw.polygon(screen, COLOR_OUTLINE, awning, 1)
-            # Keeper behind the counter: head and shoulders.
-            pygame.draw.circle(screen, pale, (center[0], top + 11), 3)
-            pygame.draw.circle(screen, COLOR_OUTLINE, (center[0], top + 11), 3, 1)
-            pygame.draw.rect(
-                screen, dim(color, 2),
-                (center[0] - 4, top + 14, 8, tile - 23),
-            )
-            # Gold coin on the counter.
-            pygame.draw.circle(
-                screen, color, (left + tile - 7, top + tile - 11), 3
-            )
-            pygame.draw.circle(
-                screen, COLOR_OUTLINE, (left + tile - 7, top + tile - 11), 3, 1
-            )
-        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
-            pass
-    else:
-        # Shapes: square stall backing, distinct from shrine square
-        # by the $ glyph and coin dot.
-        rect = (center[0] - tile // 4, center[1] - tile // 4, tile // 2, tile // 2)
-        pygame.draw.rect(screen, dim(color, 2), rect)
-        pygame.draw.rect(screen, color, rect, 2)
-    glyph = font.render(merchant.glyph, True, color)
-    if mode == RENDERER_SPRITES:
-        screen.blit(
-            glyph,
-            (left + tile - glyph.get_width() - 1,
-             top + tile - glyph.get_height()),
-        )
-    else:
-        screen.blit(
-            glyph,
-            (center[0] - glyph.get_width() // 2,
-             center[1] - glyph.get_height() // 2),
-        )
 
 
 # -- items ---------------------------------------------------------------

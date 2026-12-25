@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import functools
-
 import asyncio
+import functools
 import json
 import os
 import random
-import textwrap
-from dataclasses import replace
-import time
-from types import SimpleNamespace
 import sys
+import textwrap
+import time
+from dataclasses import replace
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 import pygame
 
@@ -24,13 +23,6 @@ from aetherfall import __version__
 from aetherfall.ambient_render import (
     draw_ambient_particles,
     draw_color_grade,
-)
-from aetherfall.core.achievements import (
-    ACHIEVEMENTS,
-    AchievementState,
-    load_achievements,
-    save_achievements,
-    unlock_message,
 )
 from aetherfall.bloom_render import draw_bloom
 from aetherfall.boss_bar_render import draw_boss_bar
@@ -54,6 +46,18 @@ from aetherfall.core.accessibility import (
     normalize_animation_speed,
     text_spacing_metrics,
 )
+from aetherfall.core.achievement_platform import (
+    export_json,
+    load_achievement_state,
+    write_export,
+)
+from aetherfall.core.achievements import (
+    ACHIEVEMENTS,
+    AchievementState,
+    load_achievements,
+    save_achievements,
+    unlock_message,
+)
 from aetherfall.core.achievements_wave2 import (
     ACHIEVEMENTS_WAVE2,
     Wave2State,
@@ -63,35 +67,7 @@ from aetherfall.core.achievements_wave2 import (
 from aetherfall.core.achievements_wave2 import (
     unlock_message as wave2_unlock_message,
 )
-from aetherfall.core.achievement_platform import (
-    export_json,
-    load_achievement_state,
-    write_export,
-)
 from aetherfall.core.ambient import ambient_particles, color_grade
-from aetherfall.core.ascension import (
-    MAX_ASCENSION,
-    ascension_label,
-    ascension_modifiers,
-    ascension_short_text,
-    ascension_stack_text,
-    effective_settings,
-    next_unlock_text,
-    normalize_ascension,
-    unlocked_ascension,
-)
-from aetherfall.core.biome_mechanics import (
-    FEATURE_KINDS,
-    FEATURE_RULES,
-    MOSS_CHARGES,
-    MOSS_HEAL,
-    VENT_CYCLE_TURNS,
-    VENT_DAMAGE,
-    BiomeFeature,
-    feature_at,
-    place_biome_features,
-    rift_pair,
-)
 from aetherfall.core.arena import (
     ARENA_CHOICES,
     ArenaBest,
@@ -117,6 +93,29 @@ from aetherfall.core.arena import ROOM_X as ARENA_ROOM_X
 from aetherfall.core.arena import ROOM_Y as ARENA_ROOM_Y
 from aetherfall.core.arena import SPAWN_POINTS as ARENA_SPAWN_POINTS
 from aetherfall.core.arena import SUPPLY_ARROWS as ARENA_SUPPLY_ARROWS
+from aetherfall.core.ascension import (
+    MAX_ASCENSION,
+    ascension_label,
+    ascension_modifiers,
+    ascension_short_text,
+    ascension_stack_text,
+    effective_settings,
+    next_unlock_text,
+    normalize_ascension,
+    unlocked_ascension,
+)
+from aetherfall.core.biome_mechanics import (
+    FEATURE_KINDS,
+    FEATURE_RULES,
+    MOSS_CHARGES,
+    MOSS_HEAL,
+    VENT_CYCLE_TURNS,
+    VENT_DAMAGE,
+    BiomeFeature,
+    feature_at,
+    place_biome_features,
+    rift_pair,
+)
 from aetherfall.core.biomes import biome_for_depth
 from aetherfall.core.blink import choose_blink_destination
 from aetherfall.core.bloom import (
@@ -198,7 +197,6 @@ from aetherfall.core.consumables import (
     validate_counter,
 )
 from aetherfall.core.consumables import spawn_keys as consumable_spawn_keys
-
 from aetherfall.core.crafting import (
     RECIPES,
     Recipe,
@@ -207,7 +205,6 @@ from aetherfall.core.crafting import (
     missing_ingredients,
     recipe_for_key,
 )
-
 from aetherfall.core.daily_challenges import (
     DailyModifier,
     date_from_daily_seed,
@@ -257,6 +254,32 @@ from aetherfall.core.elites import (
     roll_affix,
     should_spawn_elite,
 )
+from aetherfall.core.enchantments import (
+    EnchantDropSettings,
+    Enchantment,
+    apply_enchantment,
+    choose_enchantment,
+    drop_settings_from_template,
+    enchantment_by_key,
+    enchantments_from_templates,
+    gear_base_key,
+)
+from aetherfall.core.endgame import (
+    ENDGAME_DEPTH,
+    FINAL_BOSS_DEPTH,
+    FINAL_BOSS_KEY,
+    apply_champion,
+    is_final_boss_depth,
+    should_spawn_champion,
+)
+from aetherfall.core.enemy_ai import (
+    flank_step,
+    is_fleeing,
+    keeper_action,
+    normalize_behavior,
+    packmates,
+    retreat_step,
+)
 from aetherfall.core.enemy_wave2 import (
     BEHAVIOR_SPLITTER,
     BEHAVIOR_SUMMONER,
@@ -279,33 +302,12 @@ from aetherfall.core.entity_shadows import (
     shadow_scale,
     torch_light,
 )
-from aetherfall.core.enemy_ai import (
-    flank_step,
-    is_fleeing,
-    keeper_action,
-    normalize_behavior,
-    packmates,
-    retreat_step,
-)
 from aetherfall.core.floor_transition import (
     MODE_INSTANT,
     FloorTransition,
     transition_mode,
 )
 from aetherfall.core.floor_variety import floor_variety
-
-from aetherfall.core.enchantments import (
-    EnchantDropSettings,
-    Enchantment,
-    apply_enchantment,
-    choose_enchantment,
-    drop_settings_from_template,
-    enchantment_by_key,
-    enchantments_from_templates,
-    gear_base_key,
-)
-
-
 from aetherfall.core.forge import (
     FORGE_GLYPH,
     FORGE_MAX_TIER,
@@ -317,16 +319,6 @@ from aetherfall.core.forge import (
     plan_sacrifice,
     sacrifice_text,
 )
-
-from aetherfall.core.endgame import (
-    ENDGAME_DEPTH,
-    FINAL_BOSS_DEPTH,
-    FINAL_BOSS_KEY,
-    apply_champion,
-    is_final_boss_depth,
-    should_spawn_champion,
-)
-
 from aetherfall.core.fov import compute_fov
 from aetherfall.core.gods import (
     PATRONS,
@@ -343,11 +335,14 @@ from aetherfall.core.hero_classes import (
     hero_class_settings,
     normalize_hero_class,
 )
-from aetherfall.core.hud_polish import (
-    cooldown_pips,
-    damage_forecast,
-    enemy_hp_bar,
-    hero_chips,
+from aetherfall.core.hints import (
+    HINT_AIM_WARNING,
+    HINT_MOVE_ATTACK,
+    HINT_POTION,
+    HINT_STAIRS,
+    HintContext,
+    current_hint,
+    hint_text,
 )
 from aetherfall.core.hotseat import (
     PLAYER_COLORS,
@@ -358,17 +353,13 @@ from aetherfall.core.hotseat import (
     player_label,
     revive_hp,
 )
-from aetherfall.core.hints import (
-    HINT_AIM_WARNING,
-    HINT_MOVE_ATTACK,
-    HINT_POTION,
-    HINT_STAIRS,
-    HintContext,
-    current_hint,
-    hint_text,
+from aetherfall.core.hud_polish import (
+    cooldown_pips,
+    damage_forecast,
+    enemy_hp_bar,
+    hero_chips,
 )
 from aetherfall.core.i18n import (
-    LANGUAGE_LABELS,
     translate,
 )
 from aetherfall.core.i18n import translate as ui_text
@@ -378,6 +369,21 @@ from aetherfall.core.items import (
     equip_weapon,
     item_from_template,
     use_item,
+)
+from aetherfall.core.leaderboard import (
+    LEADERBOARD_DISPLAY_LIMIT,
+    LEADERBOARD_FILTERS,
+    NAME_MAX_LENGTH,
+    LeaderboardEntry,
+    add_entry,
+    default_leaderboard_path,
+    export_leaderboard,
+    filter_entries,
+    filter_label,
+    import_leaderboard,
+    load_leaderboard_state,
+    qualifies,
+    sanitize_name,
 )
 from aetherfall.core.level_banner import (
     banner_alpha,
@@ -398,21 +404,6 @@ from aetherfall.core.light_shafts import (
     resolve_light_shafts,
 )
 from aetherfall.core.loot_beams import resolve_loot_beams
-from aetherfall.core.leaderboard import (
-    LEADERBOARD_DISPLAY_LIMIT,
-    LEADERBOARD_FILTERS,
-    NAME_MAX_LENGTH,
-    LeaderboardEntry,
-    add_entry,
-    default_leaderboard_path,
-    export_leaderboard,
-    filter_entries,
-    filter_label,
-    import_leaderboard,
-    load_leaderboard_state,
-    qualifies,
-    sanitize_name,
-)
 from aetherfall.core.lore import (
     LANGUAGE_NAMES,
     LANGUAGES,
@@ -448,6 +439,15 @@ from aetherfall.core.map_gen import (
     is_walkable,
     layout_for_level,
 )
+from aetherfall.core.menu import menu_layout, row_rect, text_max_width, wrap_line
+from aetherfall.core.merchant import (
+    Merchant,
+    MerchantSettings,
+    buy,
+    gold_drop,
+    merchant_settings_from_template,
+    place_merchant,
+)
 from aetherfall.core.meta import (
     PERK_ORDER,
     PERKS,
@@ -465,15 +465,12 @@ from aetherfall.core.meta import (
     unlocked_perks,
     with_run,
 )
-from aetherfall.core.map_gen import FLOOR, WALL, generate_dungeon, is_walkable
-from aetherfall.core.merchant import (
-    Merchant,
-    MerchantSettings,
-    buy,
-    gold_drop,
-    merchant_settings_from_template,
-    place_merchant,
-
+from aetherfall.core.minimap import MINIMAP_LEGEND_LINES
+from aetherfall.core.modding import (
+    bundled_data_dir,
+    load_data_file,
+    resolve_data_dir,
+    validate_data_dir,
 )
 from aetherfall.core.npcs import (
     Npc,
@@ -483,15 +480,6 @@ from aetherfall.core.npcs import (
     npc_candidates,
     roll_wanderer,
     wander_step,
-
-)
-from aetherfall.core.menu import menu_layout, row_rect, text_max_width, wrap_line
-
-from aetherfall.core.modding import (
-    bundled_data_dir,
-    load_data_file,
-    resolve_data_dir,
-    validate_data_dir,
 )
 from aetherfall.core.palette import (
     PALETTE_DEFAULT,
@@ -506,8 +494,8 @@ from aetherfall.core.palette import (
     load_companion_preference,
     load_effects_intensity_preference,
     load_fullscreen_preference,
-    load_language_preference,
     load_hint_preferences,
+    load_language_preference,
     load_large_text_preference,
     load_lighting_preference,
     load_lore_preference,
@@ -516,24 +504,23 @@ from aetherfall.core.palette import (
     load_muted_preference,
     load_palette_preference,
     load_reduced_motion_preference,
-    load_speedrun_preference,
+    load_save_slot_preference,
     load_seasonal_events_preference,
+    load_speedrun_preference,
     load_text_spacing_preference,
     load_tutorial_seen_preference,
     load_ui_scale_preference,
-    load_save_slot_preference,
     next_palette,
     normalize_music_volume,
     normalize_palette,
-    palette_label,
     save_animation_speed_preference,
     save_brightness_preference,
     save_chromatic_flash_preference,
     save_companion_preference,
     save_effects_intensity_preference,
     save_fullscreen_preference,
-    save_language_preference,
     save_hint_preferences,
+    save_language_preference,
     save_large_text_preference,
     save_lighting_preference,
     save_lore_preference,
@@ -542,32 +529,18 @@ from aetherfall.core.palette import (
     save_muted_preference,
     save_palette_preference,
     save_reduced_motion_preference,
-    save_speedrun_preference,
+    save_save_slot_preference,
     save_seasonal_events_preference,
+    save_speedrun_preference,
     save_text_spacing_preference,
     save_tutorial_seen_preference,
     save_ui_scale_preference,
-    save_save_slot_preference,
     semantic_color,
     shrine_color,
 )
 from aetherfall.core.parallax import resolve_parallax
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.pickup_fly import PickupFlyTracker, hud_target_px
-from aetherfall.core.puddle_ripples import (
-    resolve_puddle_ripples,
-)
-from aetherfall.core.puddle_ripples import wet_tiles as puddle_wet_tiles
-
-from aetherfall.core.quests import (
-    REWARD_GOLD,
-    REWARD_ITEM,
-    FloorQuest,
-    choose_quest,
-    quest_from_dict as floor_quest_from_dict,
-    quest_to_dict as floor_quest_to_dict,
-)
-
 from aetherfall.core.profile_bundle import (
     ProfileBundleError,
     default_bundle_path,
@@ -576,6 +549,18 @@ from aetherfall.core.profile_bundle import (
     import_profile_bundle,
     verify_profile_bundle,
 )
+from aetherfall.core.puddle_ripples import (
+    resolve_puddle_ripples,
+)
+from aetherfall.core.puddle_ripples import wet_tiles as puddle_wet_tiles
+from aetherfall.core.quests import (
+    REWARD_GOLD,
+    REWARD_ITEM,
+    FloorQuest,
+    choose_quest,
+)
+from aetherfall.core.quests import quest_from_dict as floor_quest_from_dict
+from aetherfall.core.quests import quest_to_dict as floor_quest_to_dict
 from aetherfall.core.ranged import can_ranged_attack, distance
 from aetherfall.core.records import (
     BestRecord,
@@ -607,6 +592,15 @@ from aetherfall.core.relics import (
     relics_from_template,
     roll_relic,
 )
+from aetherfall.core.replay import (
+    Replay,
+    ReplayError,
+    ReplayRecorder,
+    ReplayResult,
+    default_replay_dir,
+    load_replay,
+    save_replay,
+)
 from aetherfall.core.room_decor import room_decor
 from aetherfall.core.room_features import (
     DECOR_KINDS,
@@ -621,22 +615,18 @@ from aetherfall.core.run_modes import (
     next_run_mode,
     normalize_run_mode,
     run_mode_settings,
-    run_score,)
+    run_score,
+)
 from aetherfall.core.run_stats import (
     RunStats,
     mini_summary,
     stats_from_data,
     stats_lines,
-
 )
-from aetherfall.core.replay import (
-    Replay,
-    ReplayError,
-    ReplayRecorder,
-    ReplayResult,
-    default_replay_dir,
-    load_replay,
-    save_replay,
+from aetherfall.core.save_migration import (
+    build_save_recovery_prompt,
+    migrate_save_data,
+    rotate_save_backups,
 )
 from aetherfall.core.save_slots import (
     DEFAULT_SAVE_SLOT,
@@ -647,11 +637,6 @@ from aetherfall.core.save_slots import (
     normalize_save_slot,
     save_slot_path,
     slot_from_path,
-)
-from aetherfall.core.save_migration import (
-    build_save_recovery_prompt,
-    migrate_save_data,
-    rotate_save_backups,
 )
 from aetherfall.core.savegame import (
     SAVE_FORMAT,
@@ -665,22 +650,18 @@ from aetherfall.core.savegame import (
     fighter_to_dict,
     forge_from_dict,
     forge_to_dict,
-
     god_shrine_from_dict,
     god_shrine_to_dict,
-
     grid_from_rows,
     grid_to_rows,
     item_from_dict,
     item_to_dict,
     merchant_from_dict,
     merchant_to_dict,
-
     npc_from_dict,
     npc_to_dict,
     quest_from_dict,
     quest_to_dict,
-
     require_floor,
     require_in_bounds,
     rooms_from_data,
@@ -690,16 +671,6 @@ from aetherfall.core.savegame import (
     shrine_to_dict,
     trap_from_dict,
     trap_to_dict,
-)
-from aetherfall.core.secret_rooms import (
-    SecretRoom,
-    cache_loot_keys,
-    mimic_stats,
-    open_secret_door,
-    place_secret_room,
-    reveal_secret,
-    secret_at_chest,
-    secret_at_door,
 )
 from aetherfall.core.seasonal import (
     OFFERING_HEAL,
@@ -712,6 +683,16 @@ from aetherfall.core.seasonal import (
     seasonal_particles,
 )
 from aetherfall.core.seasonal import event_for_key as seasonal_event_for_key
+from aetherfall.core.secret_rooms import (
+    SecretRoom,
+    cache_loot_keys,
+    mimic_stats,
+    open_secret_door,
+    place_secret_room,
+    reveal_secret,
+    secret_at_chest,
+    secret_at_door,
+)
 from aetherfall.core.seeds import daily_seed, random_seed, resolve_seed
 from aetherfall.core.settings_screen import SettingRow, on_off
 from aetherfall.core.settings_screen import (
@@ -754,6 +735,12 @@ from aetherfall.core.status_display import (
     pip_text,
     status_label,
 )
+from aetherfall.core.talents import (
+    offer_talents,
+    talent_settings,
+    validate_talent_state,
+)
+from aetherfall.core.torch_smoke import resolve_torch_smoke
 from aetherfall.core.touch import (
     STEP_INTERVAL_MS as TOUCH_STEP_INTERVAL_MS,
 )
@@ -762,12 +749,6 @@ from aetherfall.core.touch import (
     button_layout,
     explored_path,
     tile_at_pixel,
-)
-from aetherfall.core.torch_smoke import resolve_torch_smoke
-from aetherfall.core.talents import (
-    offer_talents,
-    talent_settings,
-    validate_talent_state,
 )
 from aetherfall.core.traps import (
     Trap,
@@ -814,11 +795,10 @@ from aetherfall.core.visuals import (
     torch_warmth,
     wall_torch_positions,
 )
-from aetherfall.gamepad import GamepadIntent, GamepadState
-from aetherfall.core.weather import weather_marks
 from aetherfall.core.wall_variety import resolve_wall_dressing
+from aetherfall.core.weather import weather_marks
+from aetherfall.core.web_platform import is_web_platform
 from aetherfall.core.wet_floor import reflection_streaks, wet_tiles
-from aetherfall.crit_pop_render import draw_crit_floater
 from aetherfall.core.wild_magic import (
     is_wild_depth,
     roll_surge,
@@ -826,28 +806,26 @@ from aetherfall.core.wild_magic import (
     surge_percent,
     wild_warning,
 )
-from aetherfall.death_dissolve_render import draw_death_dissolve_motes
+from aetherfall.crit_pop_render import draw_crit_floater
 from aetherfall.elite_aura_render import draw_elite_auras
 from aetherfall.entity_shadows_render import draw_entity_shadow
 from aetherfall.floor_transition_render import draw_floor_transition
 from aetherfall.floor_variety_render import draw_floor_variety
 from aetherfall.footprints_render import draw_footprints
+from aetherfall.gamepad import GamepadIntent, GamepadState
 from aetherfall.hud_polish_render import (
     draw_enemy_hp_bar,
     draw_forecast_plate,
     draw_status_panel,
     status_panel_rect,
 )
-
-from aetherfall.core.web_platform import is_web_platform
 from aetherfall.keybindings import (
     DEFAULT_KEYBINDINGS,
     MOVE_DELTAS,
     action_for_key,
     action_keys_text,
-    controls_text,
-    fixed_menu_key_warnings,
     default_keybindings_path,
+    fixed_menu_key_warnings,
     load_keybindings,
     move_keys_text,
 )
@@ -875,10 +853,8 @@ from aetherfall.seasonal_render import (
     draw_seasonal_particles,
     seasonal_colors,
 )
-
-from aetherfall.resources import resource_root
-from aetherfall.sound import SoundBank
 from aetherfall.sound import (
+    SoundBank,
     boss_roar_cue,
     enemy_voice_cue,
     footstep_cue,
@@ -886,14 +862,9 @@ from aetherfall.sound import (
 from aetherfall.sprites import (
     RENDERER_SPRITES,
     cached_sys_font,
-    draw_attack_arc,
-    draw_boss_intro,
-    draw_chest,
     draw_biome_feature,
-
-
     draw_campfire,
-
+    draw_chest,
     draw_companion,
     draw_damage_direction,
     draw_death_dissolve,
@@ -5768,13 +5739,15 @@ class Game:
         status_templates = load_status_templates()
         lines = [
             f"{self.active_label} inventory — inspecting is free "
-            "(no turn spent)"
+            f"(no turn spent)"
             if self.coop
             else self.t("inventory_title"),
             f"Gold: {self.gold} (spend it at a Merchant ($))",
-            f"Aether sprite (@): "
-            f"{'dismissed' if not self.companion_enabled else 'zap ready' if self.companion.cooldown == 0 else 'zap in ' + str(self.companion.cooldown)} "
-            f"({self._key_text('companion')} toggles).",
+            (
+                f"Aether sprite (@): "
+                f"{'dismissed' if not self.companion_enabled else 'zap ready' if self.companion.cooldown == 0 else 'zap in ' + str(self.companion.cooldown)} "
+                f"({self._key_text('companion')} toggles)."
+            ),
         ]
         carried = [
             key for key in templates if self.inventory.get(key, 0) > 0
@@ -6206,6 +6179,7 @@ class Game:
                 "Merchants ($) sell supplies (level 2+): bump or "
                 f"press {self._key_text('shop')} beside one."
             ),
+            *MINIMAP_LEGEND_LINES,
             *(
                 f"Keybindings: {warning}"
                 for warning in self.keybinding_warnings[:3]

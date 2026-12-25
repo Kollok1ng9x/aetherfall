@@ -202,7 +202,6 @@ class SoundBank:
         self._music_channels: list[pygame.mixer.Channel] = []
         self._active_music_channel = 0
         self._music_started = False
-        assets = Path(__file__).resolve().parents[2] / "assets"
         if sfx_dir is None:
             sfx_dir = resource_root() / "assets" / "sfx"
         if music_dir is None:
