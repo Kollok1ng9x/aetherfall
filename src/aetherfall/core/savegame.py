@@ -54,33 +54,23 @@ on load, which keeps the save honest if view rules ever change.
 from __future__ import annotations
 
 from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
-
 from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
-
 from aetherfall.core.combat import Fighter
 from aetherfall.core.doors import LockedDoor
 from aetherfall.core.enemy_ai import AI_STATES, BEHAVIORS
 from aetherfall.core.enemy_wave2 import BEHAVIORS as WAVE2_BEHAVIORS
-
 from aetherfall.core.forge import FORGE_CHOICES, FORGE_MAX_TIER, Forge
-
-
 from aetherfall.core.gods import GodShrine, validate_offered
-
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
-from aetherfall.core.secret_rooms import SecretRoom
-
 from aetherfall.core.merchant import Merchant, StockEntry
-
-
 from aetherfall.core.npcs import (
     PERSONAS_BY_KEY,
     QUEST_KINDS,
     Npc,
     NpcQuest,
 )
-
+from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
 from aetherfall.core.traps import Trap

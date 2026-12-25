@@ -16,7 +16,9 @@ Design rules the math enforces:
   live trap = X, spent trap/shrine = dot / thin hollow triangle,
   revealed secret door = hollow diamond (never before discovery).
   Marker colors still come from ``core/palette.py`` (default and
-  colorblind sets), so shape and hue+brightness agree.
+  colorblind sets), so shape and hue+brightness agree. The help
+  overlay's legend (``MINIMAP_LEGEND_LINES``) names these same
+  shapes, never colors, for the same reason.
 * The panel is a framed plate: a biome-tinted outer border, a
   darker inner hairline, and bright corner ticks. The tint is a
   blend toward the biome accent, luminance-normalised so every
@@ -102,6 +104,23 @@ MARKER_SHAPES: dict[str, str] = {
     "campfire": "kite_outline",
     "seasonal": "octagon_outline",
 }
+
+# Help-overlay legend for the panel, ported from
+# feat/minimap-polish-2 and rewritten for the framed-panel
+# generation's shapes (the branch's text described the old
+# renderer: ring hero, ``+`` stairs, diamond boss). Shape-first,
+# like the markers themselves: every line names silhouettes, not
+# colors, so it stays true in the colorblind palette; the one
+# state word is "gray" because spent markers are drawn gray/thin
+# in every palette. A test pins each shape word against
+# ``MARKER_SHAPES`` so the legend cannot drift from the renderer.
+MINIMAP_LEGEND_LINES = (
+    "Map (explored only): diamond = you, > = stairs, star = boss,",
+    "square = door, filled = chest, X = trap, dot = spent trap,",
+    "ring = merchant, circle = wanderer, hollow diamond = secret.",
+    "Triangles: heal up, ward down; pentagon = god shrine,",
+    "hexagon = forge, kite = campfire, octagon = offering; gray = spent.",
+)
 
 # Short biome tags for the panel label ("MAP·EMBER"): the full
 # biome name already appears in the log/help, and the short tag

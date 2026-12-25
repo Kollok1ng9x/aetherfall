@@ -54,8 +54,8 @@ from aetherfall.core.accessibility import normalize_animation_speed
 from aetherfall.core.brightness import normalize_brightness
 from aetherfall.core.effects import normalize_effects_intensity
 from aetherfall.core.lore import normalize_language
-from aetherfall.core.ui_scale import normalize_ui_scale
 from aetherfall.core.save_slots import normalize_save_slot
+from aetherfall.core.ui_scale import normalize_ui_scale
 
 PALETTE_DEFAULT = "default"
 PALETTE_COLORBLIND = "colorblind"

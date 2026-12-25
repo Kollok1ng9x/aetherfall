@@ -102,18 +102,20 @@ class Fighter:
     weapon_bonus: int = 0
     weapon_key: str = ""
     weapon_name: str = ""
-    # Enemy movement behavior from data/enemies.json ("pack",
-    # "coward", "keeper"; see core/enemy_ai.py). Empty = plain chase.
-    # ``ai_state`` remembers a logged transition ("fleeing"/"holding")
-    # so the log announces it once, and survives save/load.
+    # Enemy behavior from data/enemies.json: one shared field, two
+    # vocabularies — movement behaviors ("pack", "coward", "keeper";
+    # see core/enemy_ai.py) and wave-2 behaviors ("splitter",
+    # "shield", "summoner"; see core/enemy_wave2.py). Empty = plain
+    # chase. ``ai_state`` remembers a logged transition
+    # ("fleeing"/"holding") so the log announces it once, and
+    # survives save/load.
     behavior: str = ""
     ai_state: str = ""
-    # Enemy wave 2 behaviors (core/enemy_wave2.py), snapshotted from
+    # Enemy wave 2 fields (core/enemy_wave2.py), snapshotted from
     # the data template at spawn; all inert for plain fighters/hero.
     # ``uid`` is a per-floor identity so summons can name their caller
     # across save/load; 0 means unassigned (hero, hand-built tests).
     uid: int = 0
-    behavior: str = ""  # "", "splitter", "shield", or "summoner"
     shield_hp: int = 0
     shield_max: int = 0
     shield_regen_delay: int = 0

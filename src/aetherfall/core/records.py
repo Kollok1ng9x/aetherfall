@@ -56,12 +56,12 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from aetherfall.core.difficulty import DIFFICULTIES
-from aetherfall.core.hero_classes import DEFAULT_HERO_CLASS, HERO_CLASSES
 from aetherfall.core.daily_challenges import (
     DAILY_MODIFIER_KEYS,
     modifier_for_key,
 )
+from aetherfall.core.difficulty import DIFFICULTIES
+from aetherfall.core.hero_classes import DEFAULT_HERO_CLASS, HERO_CLASSES
 from aetherfall.core.run_modes import DEFAULT_RUN_MODE, RUN_MODES
 
 RECORDS_FORMAT = "aetherfall-records"
