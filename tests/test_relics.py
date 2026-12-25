@@ -393,3 +393,28 @@ def test_help_and_inventory_advertise_relics_and_draw():
         PALETTE_COLORBLIND, key="ember_heart", kind="relic",
         default_color=(1, 2, 3),
     ) != (1, 2, 3)
+
+
+def test_choose_relic_reports_true_for_take_and_keep():
+    """choose_relic returns True whenever a choice was pending.
+
+    Regression: the take path once fell off the end and returned
+    None despite the documented ``-> bool`` contract.
+    """
+    game = open_game()
+    equip(game, "ember_heart")
+    game.items = [relic_item(RELIC_BY_KEY["stone_aegis"], (6, 5))]
+    game.player_move(1, 0)
+    assert game.overlay == "relic"
+    assert game.choose_relic(take=True) is True
+    assert game.relic_key == "stone_aegis"
+
+    game = open_game()
+    equip(game, "ember_heart")
+    game.items = [relic_item(RELIC_BY_KEY["stone_aegis"], (6, 5))]
+    game.player_move(1, 0)
+    assert game.choose_relic(take=False) is True
+    assert game.relic_key == "ember_heart"
+
+    game = open_game()
+    assert game.choose_relic(take=True) is False

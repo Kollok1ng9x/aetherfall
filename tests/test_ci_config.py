@@ -14,8 +14,9 @@ def test_ci_matrix_and_gates():
     assert "ruff check src tests tools" in ci
     assert "--cov" in ci
     assert "mypy src/aetherfall" in ci
-    # Advisory only until the documented baseline reaches zero.
-    assert "continue-on-error: true" in ci
+    # The mypy baseline reached zero in phase 2: the type check is
+    # blocking now, so no step may opt out with continue-on-error.
+    assert "continue-on-error" not in ci
 
 
 def test_dependabot_covers_pip_and_actions():

@@ -508,3 +508,54 @@ def test_large_text_minimap_frame_and_full_draw_fit_hud():
     draw(screen, game, font, renderer="sprites", now_ms=400)
     border = biome_border_color(game.biome, large_text=True)
     assert screen.get_at((rect[0] + rect[2] // 2, rect[1] + 2))[:3] == border
+
+
+def test_seasonal_markers_render_ready_and_claimed():
+    """Seasonal offering markers draw in both states.
+
+    Regression: the claimed branch once passed six arguments to
+    pygame.draw.polygon (a TypeError at draw time) and the ready
+    branch did not exist, so a ready offering drew nothing.
+    """
+    grid = [[0] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
+    font = pygame.font.SysFont(None, 20)
+    rect = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+    )
+    markers = _synthetic_markers()
+    ready_position = (40, 5)
+    claimed_position = (40, 14)
+    markers["seasonal"] = [(ready_position, False), (claimed_position, True)]
+
+    def region_has_color(screen, position, color):
+        cx, cy = _center(rect, position)
+        return any(
+            screen.get_at((cx + dx, cy + dy))[:3] == color
+            for dx in range(-6, 7)
+            for dy in range(-6, 7)
+        )
+
+    for palette in ("default", "colorblind"):
+        for mode in ("sprites", "shapes"):
+            screen = make_screen()
+            draw_minimap(
+                screen,
+                grid,
+                markers,
+                font,
+                rect=rect,
+                mode=mode,
+                palette=palette,
+                biome=biome_for_depth(5),
+                now_ms=400,
+            )
+            assert region_has_color(
+                screen,
+                ready_position,
+                semantic_color(palette, "minimap_seasonal"),
+            )
+            assert region_has_color(
+                screen,
+                claimed_position,
+                semantic_color(palette, "minimap_seasonal_spent"),
+            )
