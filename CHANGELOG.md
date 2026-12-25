@@ -6,6 +6,21 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-25
+
+### Fixed
+
+- Seasonal minimap markers crashed the renderer (a polygon call
+  with too many arguments) and unclaimed seasonal offerings drew
+  nothing; both states now render correctly.
+- `choose_relic` now returns True on the take path, as documented.
+
+### Changed
+
+- The whole tree now type-checks clean: mypy went from 414 errors
+  to zero across two annotation-only phases, and CI's type check
+  is blocking instead of advisory.
+
 ## [0.37.0] - 2026-12-25
 
 ### Added
