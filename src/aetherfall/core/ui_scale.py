@@ -22,7 +22,9 @@ from the HUD (the help overlay still spells every binding out)
 so status/counts/effects/target/log all stay visible. Menu,
 overlay, and death panels word-wrap to near window width and
 shrink their font only as far as needed to fit the window
-height, so no line is truncated. In fullscreen (SCALED) the
+height, so no line is truncated; a panel that would have to
+shrink below a readable size to fit (the merged help text)
+is set in two columns instead of shrinking further. In fullscreen (SCALED) the
 taller logical window letterboxes: text is larger relative to
 the board, and the board renders smaller — windowed mode is
 where the scale is a pure size increase.
