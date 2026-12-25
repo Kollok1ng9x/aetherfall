@@ -39,8 +39,10 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+from functools import lru_cache
 
 from aetherfall.core.effects import normalize_effects_intensity
+from aetherfall.core.map_gen import grid_fingerprint
 
 Point = tuple[int, int]
 FloatPoint = tuple[float, float]
@@ -111,6 +113,14 @@ def grate_positions(
     *,
     exclude=(),
 ) -> tuple[Point, ...]:
+    """Cached wrapper; see :func:`_grate_positions`."""
+    return _grate_positions(
+        grid_fingerprint(grid), level_seed, frozenset(exclude)
+    )
+
+
+@lru_cache(maxsize=32)
+def _grate_positions(grid, level_seed: int, exclude) -> tuple[Point, ...]:
     """Decorative wall-grate tiles for one floor, deterministically.
 
     Candidates are wall tiles with a floor tile directly below

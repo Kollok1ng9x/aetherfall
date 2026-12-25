@@ -140,6 +140,6 @@ def difficulty_settings(key: str | None) -> DifficultySettings:
     Save loading validates the stored value separately, so this
     fallback only guards in-memory callers.
     """
-    if key in DIFFICULTIES:
-        return DIFFICULTIES[key]  # type: ignore[index]
+    if isinstance(key, str) and key in DIFFICULTIES:
+        return DIFFICULTIES[key]
     return DIFFICULTIES[DEFAULT_DIFFICULTY]

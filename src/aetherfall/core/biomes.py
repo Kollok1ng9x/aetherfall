@@ -12,6 +12,12 @@ and marker colors are never tinted, so their palettes (including
 the colorblind-friendly one) keep their tested distinctness; the
 tints below are mild multipliers chosen to keep wall tiles plainly
 brighter than floor tiles in both palettes.
+
+Past the victory depth (16+, ``core/endgame.py``) the same cycle
+returns as its endgame variant: same key (so ambient particles and
+biome lore carry over), a deeper name/tagline, and stronger tints.
+The variant is still derived from depth alone, so it needs no save
+field and never shifts a seed.
 """
 
 from __future__ import annotations
@@ -36,6 +42,8 @@ class Biome:
     # Stone Crypt's tint is the identity; its cracks/rubble come
     # from the decal layer in core/tile_texture.py).
     accent: Color | None = None
+    # True for the depth-16+ variant of a band (see ENDGAME_BIOMES).
+    endgame: bool = False
 
 
 # Two floors per biome, cycling every ten depths: the descent reads
@@ -84,12 +92,71 @@ BIOMES: tuple[Biome, ...] = (
 
 FLOORS_PER_BIOME = 2
 
+# The endgame cycle (depth 16+): the same five bands in the same
+# order, renamed and re-tinted deeper. Keys match BIOMES exactly so
+# key-driven presentation (ambient particles, biome lore, decor)
+# needs no endgame special case; only name/tagline/tints/accent and
+# the ``endgame`` flag differ. Tints stay inside the mild 0.7-1.35
+# band and keep walls plainly brighter than floors.
+ENDGAME_BIOMES: tuple[Biome, ...] = (
+    Biome(
+        key="stone_crypt",
+        name="Shattered Crypt",
+        tagline="The first stones, broken open and listening.",
+        floor_tint=(0.85, 0.85, 1.05),
+        wall_tint=(0.9, 0.9, 1.1),
+        accent=(150, 160, 200),
+        endgame=True,
+    ),
+    Biome(
+        key="mossy_depths",
+        name="Thornwild Depths",
+        tagline="The moss has grown thorns, and opinions.",
+        floor_tint=(0.7, 1.2, 0.7),
+        wall_tint=(0.72, 1.15, 0.75),
+        accent=(60, 170, 90),
+        endgame=True,
+    ),
+    Biome(
+        key="ember_halls",
+        name="Pyreheart Halls",
+        tagline="The coals have stopped pretending to sleep.",
+        floor_tint=(1.35, 0.7, 0.7),
+        wall_tint=(1.3, 0.75, 0.72),
+        accent=(240, 120, 50),
+        endgame=True,
+    ),
+    Biome(
+        key="frost_vault",
+        name="Rimebound Vault",
+        tagline="The cold has a grip now, and it is patient.",
+        floor_tint=(0.7, 0.95, 1.35),
+        wall_tint=(0.7, 1.0, 1.3),
+        accent=(170, 225, 255),
+        endgame=True,
+    ),
+    Biome(
+        key="aether_deep",
+        name="Unbound Aether",
+        tagline="Nothing down here is sealed anymore. Nothing.",
+        floor_tint=(1.2, 0.7, 1.35),
+        wall_tint=(1.15, 0.7, 1.3),
+        accent=(200, 130, 255),
+        endgame=True,
+    ),
+)
+
+# First depth of the endgame cycle; mirrors core.endgame.ENDGAME_DEPTH
+# (kept local so this module stays dependency-free).
+ENDGAME_DEPTH = 16
+
 
 @cache
 def biome_for_depth(depth: int) -> Biome:
     """The biome for a 1-based dungeon depth (clamped below at 1)."""
     band = (max(1, depth) - 1) // FLOORS_PER_BIOME
-    return BIOMES[band % len(BIOMES)]
+    table = ENDGAME_BIOMES if depth >= ENDGAME_DEPTH else BIOMES
+    return table[band % len(table)]
 
 
 @lru_cache(maxsize=1024)
@@ -108,4 +175,7 @@ def biome_summary() -> str:
         first = index * FLOORS_PER_BIOME + 1
         last = first + FLOORS_PER_BIOME - 1
         parts.append(f"{biome.name} {first}-{last}")
-    return ", ".join(parts) + ", then deeper still"
+    return (
+        ", ".join(parts)
+        + f", then endgame variants from depth {ENDGAME_DEPTH}"
+    )

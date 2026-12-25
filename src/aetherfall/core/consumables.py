@@ -1,0 +1,245 @@
+"""Item wave 2: six tradeoff consumables (haste, stone skin, reveal,
+poison arrows, ward, feast).
+
+Pure rules only: the catalog, the numbers, the spawn rotation, and
+the attack/defense modifier math. The game layer owns the counters
+(``haste_turns`` and friends, like ``smoke_turns``), the inventory,
+and every log line; this module never touches the map or pygame.
+
+Every item pairs a real benefit with a real cost, stated wherever
+the item is described so the trade is never a silent number change:
+
+* **Haste Draught** — enemies act only every other hero turn for
+  ``HASTE_TURNS`` hero turns, but reckless speed costs
+  ``HASTE_DEFENSE_PENALTY`` defense while it lasts.
+* **Stone Skin Elixir** — ``+STONE_SKIN_DEFENSE`` defense for
+  ``STONE_SKIN_TURNS`` turns, but heavy limbs cost
+  ``STONE_SKIN_ATTACK_PENALTY`` melee attack (bow shots unaffected).
+* **Scroll of Reveal** — the whole floor joins explored memory
+  (stairs/shrines/doors mark on the minimap), but the flash alerts
+  every living enemy for ``REVEAL_ALERT_TURNS`` turns. Hidden traps
+  stay hidden and enemies still only show while visible.
+* **Poison Arrows** — a bundle of coated arrows spent before plain
+  ones; hits inflict venom (stronger than the bow's usual poison)
+  but the coating costs ``POISON_ARROW_DAMAGE_PENALTY`` direct
+  damage per shot.
+* **Ward Charm** — clears negative statuses and turns aside every
+  status for ``WARD_TURNS`` turns, regeneration included: the ward
+  does not distinguish friend from foe.
+* **Hearty Feast** — heals ``FEAST_HEAL`` HP and cures poison, then
+  drowsiness costs ``FEAST_PENALTY`` attack and defense for
+  ``FEAST_TURNS`` turns. Refused at full health with no poison, so
+  it is never wasted by accident.
+
+Buff counters tick once per finished hero turn (after the enemy
+phase they covered) and persist across floors; re-using an item
+refreshes its counter to full, never stacks. Modifiers from
+different buffs do stack (haste + stone skin net out), computed in
+one place here so HUD, combat, and tests can never disagree.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# Catalog order is the use-item overlay's numbering (1-6); it is
+# stable so muscle memory survives balance tweaks.
+CONSUMABLE_ORDER = (
+    "haste_draught",
+    "stone_skin_elixir",
+    "reveal_scroll",
+    "poison_arrows",
+    "ward_charm",
+    "hearty_feast",
+)
+
+# Items used from the overlay. Poison arrows are ammunition: they
+# are spent by shooting, never "used" directly.
+USABLE_CONSUMABLES = tuple(
+    key for key in CONSUMABLE_ORDER if key != "poison_arrows"
+)
+
+HASTE_TURNS = 6
+HASTE_DEFENSE_PENALTY = 2
+STONE_SKIN_TURNS = 8
+STONE_SKIN_DEFENSE = 3
+STONE_SKIN_ATTACK_PENALTY = 2
+REVEAL_ALERT_TURNS = 8
+POISON_ARROW_BUNDLE = 6
+POISON_ARROW_DAMAGE_PENALTY = 1
+POISON_ARROW_STATUS = "venom"
+WARD_TURNS = 10
+FEAST_HEAL = 18
+FEAST_TURNS = 6
+FEAST_PENALTY = 1
+
+# Counter attribute names on the game object, by item key. Reveal
+# and poison arrows have no counter (instant / ammunition).
+COUNTER_FIELDS = {
+    "haste_draught": "haste_turns",
+    "stone_skin_elixir": "stone_skin_turns",
+    "ward_charm": "ward_turns",
+    "hearty_feast": "feast_turns",
+}
+
+COUNTER_DURATIONS = {
+    "haste_draught": HASTE_TURNS,
+    "stone_skin_elixir": STONE_SKIN_TURNS,
+    "ward_charm": WARD_TURNS,
+    "hearty_feast": FEAST_TURNS,
+}
+
+EXPIRY_LINES = {
+    "haste_turns": "The haste fades; your guard returns.",
+    "stone_skin_turns": "The stone skin softens and flakes away.",
+    "ward_turns": "The ward charm crumbles to dust.",
+    "feast_turns": "The feast drowsiness lifts.",
+}
+
+
+@dataclass(frozen=True)
+class ConsumableSpec:
+    """One catalog entry: identity plus its honest one-line trade."""
+
+    key: str
+    name: str
+    kind: str
+    effect: str
+    summary: str
+
+
+CONSUMABLES: dict[str, ConsumableSpec] = {
+    "haste_draught": ConsumableSpec(
+        key="haste_draught",
+        name="Haste Draught",
+        kind="consumable",
+        effect="haste",
+        summary=(
+            f"foes act every other turn for {HASTE_TURNS} turns; "
+            f"-{HASTE_DEFENSE_PENALTY} defense while hasted"
+        ),
+    ),
+    "stone_skin_elixir": ConsumableSpec(
+        key="stone_skin_elixir",
+        name="Stone Skin Elixir",
+        kind="consumable",
+        effect="stone_skin",
+        summary=(
+            f"+{STONE_SKIN_DEFENSE} defense for {STONE_SKIN_TURNS} "
+            f"turns; -{STONE_SKIN_ATTACK_PENALTY} melee attack"
+        ),
+    ),
+    "reveal_scroll": ConsumableSpec(
+        key="reveal_scroll",
+        name="Scroll of Reveal",
+        kind="scroll",
+        effect="reveal",
+        summary=(
+            "map the whole floor; every foe is alerted "
+            f"for {REVEAL_ALERT_TURNS} turns"
+        ),
+    ),
+    "poison_arrows": ConsumableSpec(
+        key="poison_arrows",
+        name="Poison Arrows",
+        kind="ammo",
+        effect="venom_arrows",
+        summary=(
+            f"{POISON_ARROW_BUNDLE} coated arrows, spent first: "
+            f"venom on hit, -{POISON_ARROW_DAMAGE_PENALTY} damage"
+        ),
+    ),
+    "ward_charm": ConsumableSpec(
+        key="ward_charm",
+        name="Ward Charm",
+        kind="consumable",
+        effect="ward",
+        summary=(
+            f"clear and block all statuses for {WARD_TURNS} turns, "
+            "regeneration included"
+        ),
+    ),
+    "hearty_feast": ConsumableSpec(
+        key="hearty_feast",
+        name="Hearty Feast",
+        kind="consumable",
+        effect="feast",
+        summary=(
+            f"heal {FEAST_HEAL} HP and cure poison; drowsy "
+            f"-{FEAST_PENALTY} attack/defense for {FEAST_TURNS} turns"
+        ),
+    ),
+}
+
+
+def consumable_spec(key: str) -> ConsumableSpec | None:
+    return CONSUMABLES.get(key)
+
+
+def spawn_keys(seed: int, level: int) -> list[str]:
+    """Wave-2 consumables guaranteed on a floor, in plan order.
+
+    None on level 1 (the opening floor stays classic), one rotating
+    pick from level 2, and a second, different pick from level 4.
+    Rotation is pure arithmetic on seed+level — no RNG stream is
+    claimed, so no other system's tiles move when this list grows.
+    Over a run every item recurs; a single floor never floods.
+    """
+    if level < 2:
+        return []
+    first = CONSUMABLE_ORDER[(seed + level) % len(CONSUMABLE_ORDER)]
+    keys = [first]
+    if level >= 4:
+        second = CONSUMABLE_ORDER[
+            (seed + level + 3) % len(CONSUMABLE_ORDER)
+        ]
+        if second != first:
+            keys.append(second)
+    return keys
+
+
+def attack_modifier(
+    *, stone_skin_turns: int = 0, feast_turns: int = 0
+) -> int:
+    """Melee attack delta from active buffs (bow shots never see it)."""
+    modifier = 0
+    if stone_skin_turns > 0:
+        modifier -= STONE_SKIN_ATTACK_PENALTY
+    if feast_turns > 0:
+        modifier -= FEAST_PENALTY
+    return modifier
+
+
+def defense_modifier(
+    *,
+    haste_turns: int = 0,
+    stone_skin_turns: int = 0,
+    feast_turns: int = 0,
+) -> int:
+    """Defense delta from active buffs; buffs stack, netting out."""
+    modifier = 0
+    if haste_turns > 0:
+        modifier -= HASTE_DEFENSE_PENALTY
+    if stone_skin_turns > 0:
+        modifier += STONE_SKIN_DEFENSE
+    if feast_turns > 0:
+        modifier -= FEAST_PENALTY
+    return modifier
+
+
+def validate_counter(value: object, field: str) -> int:
+    """A saved buff counter: non-negative int or ``ValueError``.
+
+    Booleans are rejected (they are ints in Python but never a
+    duration a real save wrote). The game layer wraps the error in
+    its ``SaveError``; older saves simply omit the field.
+    """
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or value < 0
+    ):
+        raise ValueError(
+            f"Save field '{field}' must be a non-negative integer."
+        )
+    return value

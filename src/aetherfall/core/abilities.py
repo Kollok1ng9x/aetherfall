@@ -81,6 +81,7 @@ ABILITIES: dict[str, Ability] = {
             ("wanderer", "Road Dash"),
             ("warden", "Bulwark Rush"),
             ("pyromancer", "Ember Step"),
+            ("shadow", "Shadow Step"),
         ),
     ),
     "whirlwind": Ability(
@@ -91,6 +92,7 @@ ABILITIES: dict[str, Ability] = {
             ("wanderer", "Trail Whirl"),
             ("warden", "Warden Sweep"),
             ("pyromancer", "Cinder Cyclone"),
+            ("shadow", "Umbral Cyclone"),
         ),
     ),
 }

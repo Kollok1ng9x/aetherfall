@@ -48,9 +48,11 @@ def bar_label(name: str, hp: int, max_hp: int) -> str:
     return f"BOSS — {name}   HP {max(0, hp)}/{max(0, max_hp)}"
 
 
-def banner_lines(name: str) -> tuple[str, str]:
+def banner_lines(
+    name: str, subtitle: str = "Stairs sealed until it falls."
+) -> tuple[str, str]:
     """Intro banner title + subtitle for a first sighting."""
-    return (f"BOSS — {name}", "Stairs sealed until it falls.")
+    return (f"BOSS — {name}", subtitle)
 
 
 def filled_px(inner_width: int, hp: int, max_hp: int) -> int:
@@ -181,6 +183,7 @@ class BossBarTracker:
         boss_visible: bool,
         now_ms: int,
         reduced_motion: bool = False,
+        banner_subtitle: str = "Stairs sealed until it falls.",
     ) -> BossBarView:
         """Fold one frame's boss facts into the view to draw.
 
@@ -212,7 +215,7 @@ class BossBarTracker:
                 now_ms - self._banner_started_ms,
                 reduced_motion=reduced_motion,
             )
-        title, subtitle = banner_lines(boss_name)
+        title, subtitle = banner_lines(boss_name, banner_subtitle)
         return BossBarView(
             visible=True,
             name=boss_name,

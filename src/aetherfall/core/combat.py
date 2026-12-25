@@ -32,11 +32,30 @@ class Fighter:
     # Ranged telegraph: an archer spends one turn aiming (visible to the
     # player) before it may fire, so the shot can be answered.
     aiming: bool = False
+    # Hotseat co-op: which hero the aim is held on (0 solo/P1). If
+    # the nearest hero changes, the telegraph restarts on them.
+    aiming_at: int = 0
     # Alarm-trap alert: turns left hunting the hero beyond aggro range.
     alerted_turns: int = 0
     # Bosses guard the stairs on every fifth level; identity is saved so
     # stair blocking and the one-time reward survive save/load.
     is_boss: bool = False
+    # Boss mechanics (see core/boss_mechanics.py): fight phase 1-3,
+    # a pending telegraphed special ("slam"/"charge") and its marked
+    # hero tile, turns until the next wind-up, engaged-turn count
+    # driving the soft enrage, and enrage stacks already applied to
+    # attack/ranged (so they are never applied twice). All default
+    # for non-bosses; saved additively.
+    boss_phase: int = 1
+    boss_telegraph_kind: str = ""
+    boss_telegraph_target: tuple[int, int] = (-1, -1)
+    boss_special_cooldown: int = 3
+    boss_fight_turns: int = 0
+    boss_enrage: int = 0
+    # One-time boss phase (the Rime Revenant's gravefrost shell,
+    # core/bosses.py): set when it triggers so it can never repeat,
+    # including across save/load. Always False for non-bosses.
+    boss_phase_triggered: bool = False
     # Elite variant (see core/elites.py): scaled stats, prefixed name,
     # star marker, and a guaranteed drop. ``elite_drop`` names the item
     # key dropped on death; ``elite_drop_claimed`` makes the drop
@@ -62,6 +81,14 @@ class Fighter:
     affix_fuse_turns: int = 0
     affix_fuse: int = 0
     affix_primed_turn: int = 0
+    # Champion variant (see core/endgame.py): the depth-16+ tier
+    # above elites — scaled stats, prefixed name, crown marker, and
+    # a guaranteed Greater Health Potion drop, exactly once via
+    # ``champion_drop_claimed`` (saved). A fighter is never boss,
+    # elite, and champion at once; champions never carry an affix.
+    is_champion: bool = False
+    champion_drop: str = ""
+    champion_drop_claimed: bool = False
     # Turns of stun immunity left after recovering from stun; prevents
     # repeated stuns from locking a fighter out of the game.
     stun_immunity: int = 0
@@ -75,16 +102,89 @@ class Fighter:
     weapon_bonus: int = 0
     weapon_key: str = ""
     weapon_name: str = ""
+    # Enemy movement behavior from data/enemies.json ("pack",
+    # "coward", "keeper"; see core/enemy_ai.py). Empty = plain chase.
+    # ``ai_state`` remembers a logged transition ("fleeing"/"holding")
+    # so the log announces it once, and survives save/load.
+    behavior: str = ""
+    ai_state: str = ""
+    # Enemy wave 2 behaviors (core/enemy_wave2.py), snapshotted from
+    # the data template at spawn; all inert for plain fighters/hero.
+    # ``uid`` is a per-floor identity so summons can name their caller
+    # across save/load; 0 means unassigned (hero, hand-built tests).
+    uid: int = 0
+    behavior: str = ""  # "", "splitter", "shield", or "summoner"
+    shield_hp: int = 0
+    shield_max: int = 0
+    shield_regen_delay: int = 0
+    split_generation: int = 0
+    summon_cooldown: int = 0
+    summons_made: int = 0
+    is_summoned: bool = False
+    summon_owner_uid: int = 0
+    # Split/summoned newcomers sit out this many enemy phases.
+    arrival_delay_turns: int = 0
+
+    # Enchantments on the equipped gear (see core/enchantments.py):
+    # key into data/enchantments.json ("" when unenchanted), the
+    # trait's auto-equip score beyond the bonus, and the trait
+    # amounts the game layer applies (lifesteal heals on a melee
+    # kill; thorns reflects to a melee attacker).
+    armor_enchant: str = ""
+    armor_enchant_score: int = 0
+    armor_thorns: int = 0
+    weapon_enchant: str = ""
+    weapon_enchant_score: int = 0
+    weapon_lifesteal: int = 0
+
+
+    # Temporary consumable-buff deltas (core/consumables.py): haste
+    # and feast drowsiness lower defense, stone skin raises it and
+    # lowers melee attack. Derived from the game layer's buff
+    # counters and recomputed on use/tick/load — never saved on the
+    # fighter, so a save can never disagree with its counters.
+    attack_modifier: int = 0
+    defense_modifier: int = 0
+    # Ward charm active: apply_status turns aside every status,
+    # regeneration included. Derived from the ward counter.
+    warded: bool = False
+
+
+    # Campfire bonuses (core/campfire.py): permanent run-long +1s
+    # from sharpening / fletching, capped at +3 each. They ride on
+    # the fighter (not the equipped weapon) so equipping a better
+    # weapon never loses them; saved additively, hero-only in play.
+    sharpen_bonus: int = 0
+    arrow_bonus: int = 0
+
 
     @property
     def effective_defense(self) -> int:
-        """Base defense plus equipped armor bonus."""
-        return self.defense + self.armor_bonus
+        """Base defense plus armor, forge-armor, and modifier."""
+        return (
+            self.defense
+            + self.armor_bonus
+            + self.forge_armor_bonus
+            + self.defense_modifier
+        )
 
     @property
     def effective_attack(self) -> int:
-        """Base attack plus equipped melee weapon bonus."""
-        return self.attack + self.weapon_bonus
+        """Base attack plus weapon, forge-weapon, and modifier."""
+        return (
+            self.attack
+            + self.weapon_bonus
+            + self.forge_weapon_bonus
+            + self.sharpen_bonus
+            + self.attack_modifier
+        )
+
+    # Forge tiers (core/forge.py): permanent tempering bought at
+    # rare forge rooms, +1 per tier to tier 3. Separate from the
+    # equipment bonuses so swapping gear never loses tempering.
+    forge_weapon_bonus: int = 0
+    forge_armor_bonus: int = 0
+
 
     @property
     def is_alive(self) -> bool:
@@ -102,6 +202,7 @@ def resolve_attack(
     damage_value: int | None = None,
     status_effect: StatusEffect | None = None,
     verb: str = "hits",
+    bonus_damage: int = 0,
 ) -> str:
     """Apply one attack from ``attacker`` to ``defender``.
 
@@ -114,13 +215,34 @@ def resolve_attack(
     item takes precedence over the attacker's innate ``inflicts_status``,
     and is only applied if the defender survives the hit. Returns a log
     message (which may contain a second sentence for the status).
+    ``bonus_damage`` adds to the attack value (the Shadow's first
+    strike) without turning a melee hit ranged: thorns still bite.
     """
     attack_value = (
         attacker.effective_attack if damage_value is None else damage_value
-    )
+    ) + max(0, bonus_damage)
     damage = max(1, attack_value - defender.effective_defense)
-    defender.hp = max(0, defender.hp - damage)
+    # Shield-bearer pool (core/enemy_wave2.py): absorbs post-defense
+    # damage before HP. Only damage that gets through can kill,
+    # shatter frozen, or carry a status; the log names the absorb so
+    # the shield is never a silent number change.
+    absorbed = min(defender.shield_hp, damage)
+    if absorbed:
+        defender.shield_hp -= absorbed
+        defender.shield_regen_delay = 2
+    hp_damage = damage - absorbed
+    defender.hp = max(0, defender.hp - hp_damage)
     message = f"{attacker.name} {verb} {defender.name} for {damage} damage."
+    if absorbed:
+        if defender.shield_hp > 0:
+            message += (
+                f" The shield absorbs {absorbed} "
+                f"({defender.shield_hp} left)."
+            )
+        else:
+            message += f" The shield absorbs {absorbed} and shatters!"
+        if hp_damage:
+            message += f" {hp_damage} gets through."
     if not defender.is_alive:
         message += f" {defender.name} is defeated!"
     # Elite affixes (core/elites.py), parameter-driven: a vampiric
@@ -130,10 +252,14 @@ def resolve_attack(
     # None exactly for melee), even if the blow killed it — ranged
     # attacks are the safe answer to thorns. Both are named in the
     # log so the affix is never a silent number change.
-    if attacker.affix_drain_fraction > 0 and attacker.is_alive:
+    if (
+        attacker.affix_drain_fraction > 0
+        and attacker.is_alive
+        and hp_damage > 0
+    ):
         drained = min(
             attacker.max_hp - attacker.hp,
-            max(1, int(damage * attacker.affix_drain_fraction)),
+            max(1, int(hp_damage * attacker.affix_drain_fraction)),
         )
         if drained > 0:
             attacker.hp += drained
@@ -150,7 +276,9 @@ def resolve_attack(
         )
         if not attacker.is_alive:
             message += f" {attacker.name} is defeated!"
-    if not defender.is_alive:
+    if not defender.is_alive or hp_damage == 0:
+        # A fully absorbed hit never reaches the body: no frozen
+        # shatter, no status. Break the shield first.
         return message
     # Damage shatters frozen before any new status from this hit is
     # applied, so a frost-inflicting hit could still freeze afresh.

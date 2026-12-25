@@ -22,16 +22,40 @@ Item kinds:
   ranged-weapon lookup can never mistake a sword for a bow.
 * ``bomb`` — throwable; ``range`` is its throw range and
   ``status_on_hit`` names the status it inflicts (stun/frost bombs).
+  A crafted tempest bomb also carries ``secondary_status_on_hit``
+  (frozen), applied after the primary status.
 * ``key`` — carried consumable that unlocks one locked door
   (``core/doors.py``); the game layer spends it on the bump-unlock.
 * ``scroll`` — readable consumable; ``effect`` names what reading it
   does (``blink`` teleports the hero — destination rules live in
   ``core/blink.py`` and the game layer applies them, since they need
   the map). Scrolls are carried and counted like potions/bombs.
+* ``relic`` — rare passive in the single relic slot (definitions in
+  ``core/relics.py`` / ``data/relics.json``, not items.json); the game
+  layer owns equip/swap, this module only carries the floor item.
+
+* ``consumable`` — item-wave-2 tradeoff consumables (haste, stone
+  skin, ward, feast; rules in ``core/consumables.py``); ``effect``
+  names the buff, ``duration`` its hero turns, and ``heal`` /
+  ``cures_status`` apply to the feast. Used from the use-item
+  overlay, never by the heal key, so a feast is never drunk by
+  accident. Coated ``ammo`` (poison arrows) carries
+  ``status_on_hit`` plus a ``damage_delta`` trade.
+
+
+  the map; the crafted ``vanish`` scroll also leaves smoke behind,
+  ``smoke_turns`` phases of it). Scrolls are carried and counted
+  like potions/bombs.
+
 * ``smoke`` — a smoke bomb; ``smoke_turns`` is how many enemy phases
   ranged aim stays suppressed after use (rules in ``core/smoke.py``;
   the game layer owns the counter). Carried and counted like bombs,
   but used on the hero's own tile, never thrown at a target.
+
+Armor and melee weapons may also carry an enchantment (``enchant``,
+from ``data/enchantments.json``; rules in ``core/enchantments.py``):
++1 bonus, lifesteal, or thorns. Enchanted variants are the same
+kinds with the trait baked into the item, never separate kinds.
 """
 
 from __future__ import annotations
@@ -57,6 +81,9 @@ class Item:
     range: int = 0
     amount: int = 1
     status_on_hit: str | None = None
+    # Crafted bombs only (tempest): second status, applied after
+    # the primary. None for every plain item.
+    secondary_status_on_hit: str | None = None
     cures_status: str | None = None
     grants_status: str | None = None
     defense_bonus: int = 0
@@ -65,6 +92,20 @@ class Item:
     effect: str = ""
     # Smoke duration in enemy phases; 0 for every other kind.
     smoke_turns: int = 0
+    # Enchantment (see core/enchantments.py): key into
+    # data/enchantments.json, empty when unenchanted. ``enchant_score``
+    # is the auto-equip value of the trait beyond the item bonus
+    # (lifesteal/thorns score 1; +1 needs none, it is in the bonus).
+    enchant: str = ""
+    enchant_score: int = 0
+    lifesteal: int = 0
+    thorns: int = 0
+
+    # Consumable buff duration in hero turns; 0 for other kinds.
+    duration: int = 0
+    # Coated-ammo direct-damage trade (poison arrows: -1).
+    damage_delta: int = 0
+
 
 
 def item_from_template(key: str, template: dict, position: tuple[int, int]) -> Item:
@@ -80,16 +121,26 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         range=template.get("range", 0),
         amount=template.get("amount", 1),
         status_on_hit=template.get("status_on_hit"),
+        secondary_status_on_hit=template.get("secondary_status_on_hit"),
         cures_status=template.get("cures_status"),
         grants_status=template.get("grants_status"),
         defense_bonus=template.get("defense_bonus", 0),
         attack_bonus=template.get("attack_bonus", 0),
         effect=template.get("effect", ""),
+        # Smoke bombs always carry a duration; a scroll only when
+        # its template says so (the vanishing scroll), so a plain
+        # blink scroll never gains smoke by default.
         smoke_turns=(
             smoke_turns_from_template(template)
             if template.get("kind") == "smoke"
+            or (
+                template.get("kind") == "scroll"
+                and "smoke_turns" in template
+            )
             else 0
         ),
+        duration=template.get("duration", 0),
+        damage_delta=template.get("damage_delta", 0),
     )
 
 
@@ -107,7 +158,9 @@ def use_item(
     A status-granting potion needs the resolved ``granted_status``
     template from the game layer, keeping data-file loading out of core.
     """
-    if item.kind == "potion" and (item.heal > 0 or item.grants_status):
+    if item.kind == "potion" and (
+        item.heal > 0 or item.grants_status or item.cures_status
+    ):
         healed = min(item.heal, fighter.max_hp - fighter.hp)
         fighter.hp += healed
         cured = None
@@ -118,9 +171,13 @@ def use_item(
         granted_message = None
         if item.grants_status and granted_status is not None:
             granted_message = apply_status(fighter, granted_status)
+        article = "an" if item.name[:1].lower() in "aeiou" else "a"
         if healed == 0 and cured is None and granted_message is None:
-            return f"{fighter.name} drinks a {item.name}, but is already at full health."
-        message = f"{fighter.name} drinks a {item.name}"
+            return (
+                f"{fighter.name} drinks {article} {item.name}, "
+                "but is already at full health."
+            )
+        message = f"{fighter.name} drinks {article} {item.name}"
         if healed:
             message += f" and recovers {healed} HP"
         if cured:
@@ -137,13 +194,20 @@ def equip_armor(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
 
     Only a strictly better armor replaces the current one, so a weaker
     or equal find is never silently swapped in and the better armor is
-    never destroyed. Returns ``(equipped, message, replaced_key)``;
-    ``replaced_key`` names the armor taken off ("" if none), which the
-    game layer drops back on the floor.
+    never destroyed. "Better" is the gear score (bonus + enchant
+    score, see core/enchantments.py), so Thorned Chainmail (+2,
+    score 3) replaces plain Chainmail (+2) but ties Plate Armor
+    (+3) and is left where it lies. Returns ``(equipped, message,
+    replaced_key)``; ``replaced_key`` names the armor taken off (""
+    if none), which the game layer drops back on the floor,
+    re-applying the replaced enchantment it snapshot before the swap.
     """
     if item.kind != "armor" or item.defense_bonus <= 0:
         return False, f"The {item.name} cannot be worn as armor.", ""
-    if item.defense_bonus <= fighter.armor_bonus:
+    if (
+        item.defense_bonus + item.enchant_score
+        <= fighter.armor_bonus + fighter.armor_enchant_score
+    ):
         worn = fighter.armor_name or "current armor"
         return (
             False,
@@ -158,6 +222,9 @@ def equip_armor(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.armor_bonus = item.defense_bonus
     fighter.armor_key = item.key
     fighter.armor_name = item.name
+    fighter.armor_enchant = item.enchant
+    fighter.armor_enchant_score = item.enchant_score
+    fighter.armor_thorns = item.thorns
     message = (
         f"You equip the {item.name} (+{item.defense_bonus} defense; "
         f"total defense {fighter.effective_defense})."
@@ -172,14 +239,19 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
 
     Mirrors :func:`equip_armor`: only a strictly better weapon replaces
     the current one, so a weaker or equal find is never silently swapped
-    in and the better weapon is never destroyed. Returns
+    in and the better weapon is never destroyed. Gear score (bonus +
+    enchant score) decides, so a Vampiric Sword (+2, score 3)
+    replaces a plain Sword but ties an Axe (+3). Returns
     ``(equipped, message, replaced_key)``; ``replaced_key`` names the
     weapon taken off ("" if none), which the game layer drops back on
     the floor. The bonus applies to melee attack only.
     """
     if item.kind != "melee_weapon" or item.attack_bonus <= 0:
         return False, f"The {item.name} cannot be wielded as a melee weapon.", ""
-    if item.attack_bonus <= fighter.weapon_bonus:
+    if (
+        item.attack_bonus + item.enchant_score
+        <= fighter.weapon_bonus + fighter.weapon_enchant_score
+    ):
         wielded = fighter.weapon_name or "current weapon"
         return (
             False,
@@ -194,6 +266,9 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_bonus = item.attack_bonus
     fighter.weapon_key = item.key
     fighter.weapon_name = item.name
+    fighter.weapon_enchant = item.enchant
+    fighter.weapon_enchant_score = item.enchant_score
+    fighter.weapon_lifesteal = item.lifesteal
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."

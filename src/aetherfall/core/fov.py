@@ -63,10 +63,18 @@ def _cast_light(
     yy: int,
     visible: set[Point],
 ) -> None:
-    """Scan one octant, recursing into the lit span behind each wall."""
+    """Scan one octant, recursing into the lit span behind each wall.
+
+    Bounds/opacity checks are inlined with hoisted locals (perf
+    pass 2): this runs on every hero/enemy move, and the helper
+    calls dominated its ~0.13 ms. The slope math is unchanged.
+    """
     if start_slope < end_slope:
         return
     radius_squared = radius * radius
+    height = len(grid)
+    origin_x, origin_y = origin
+    add_visible = visible.add
     for distance in range(row, radius + 1):
         dx = -distance - 1
         dy = -distance
@@ -74,23 +82,25 @@ def _cast_light(
         new_start_slope = start_slope
         while dx <= 0:
             dx += 1
-            x = origin[0] + dx * xx + dy * xy
-            y = origin[1] + dx * yx + dy * yy
+            x = origin_x + dx * xx + dy * xy
+            y = origin_y + dx * yx + dy * yy
             left_slope = (dx - 0.5) / (dy + 0.5)
             right_slope = (dx + 0.5) / (dy - 0.5)
             if start_slope < right_slope:
                 continue
             if end_slope > left_slope:
                 break
-            if dx * dx + dy * dy <= radius_squared and _in_bounds(grid, x, y):
-                visible.add((x, y))
+            in_bounds = 0 <= y < height and 0 <= x < len(grid[y])
+            if dx * dx + dy * dy <= radius_squared and in_bounds:
+                add_visible((x, y))
+            opaque = not in_bounds or grid[y][x] != FLOOR
             if blocked:
-                if _is_opaque(grid, x, y):
+                if opaque:
                     new_start_slope = right_slope
                     continue
                 blocked = False
                 start_slope = new_start_slope
-            elif _is_opaque(grid, x, y) and distance < radius:
+            elif opaque and distance < radius:
                 blocked = True
                 _cast_light(
                     grid,
@@ -108,7 +118,3 @@ def _cast_light(
                 new_start_slope = right_slope
         if blocked:
             break
-
-
-def _in_bounds(grid: Grid, x: int, y: int) -> bool:
-    return 0 <= y < len(grid) and 0 <= x < len(grid[y])

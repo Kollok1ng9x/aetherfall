@@ -1,0 +1,281 @@
+"""Enchanted gear: rare weapon/armor variants with a small magic trait.
+
+Definitions live in ``data/enchantments.json`` so the numbers are
+data, not code::
+
+    {"enchantments": {
+       "plus_one":  {"suffix": "+1", "bonus": 1, ...},
+       "lifesteal": {"prefix": "Vampiric", "lifesteal": 1, ...},
+       "thorns":    {"prefix": "Thorned", "thorns": 1, ...}},
+     "drops": {"elite_chance": 0.25, "elite_min_level": 3,
+               "vault_chance": 0.3, "vault_min_level": 5}}
+
+Rules (deliberately conservative — enchanted gear is a treat, not a
+new power curve):
+
+* Only the two equipment kinds can be enchanted: ``armor`` and
+  ``melee_weapon``. ``plus_one`` adds +1 to the item's attack/defense
+  bonus; ``lifesteal`` (weapons) heals 1 HP when a melee attack
+  defeats an enemy; ``thorns`` (armor) reflects 1 flat damage to a
+  melee attacker while the wearer survives the hit. Ranged attacks,
+  poison ticks, and traps never trigger either trait.
+* Enchanted gear never spawns as ordinary floor loot, so a seed's
+  layout and guaranteed items are unchanged. It drops from elites
+  (a chance roll on top of the guaranteed potion, from level 3),
+  from the boss (guaranteed, on its tile, with the usual reward),
+  and occasionally replaces a vault's consumable loot (level 5+).
+  The base item matches the floor's gear tier (dagger/leather early,
+  sword/chainmail mid, axe/plate deep), like the guaranteed floor
+  gear in ``_spawn_items``.
+* Auto-equip compares a *gear score*: bonus + ``score_bonus``.
+  ``plus_one`` needs no score bonus (its +1 is already in the item
+  bonus); lifesteal/thorns score +1, so a Vampiric Sword (score 3)
+  replaces a plain Sword (2) but ties an Axe (3) — sidegrades are
+  never auto-swapped away in either direction, first-found wins.
+* The enchantment is named in the item name everywhere (``Sword
+  +1``, ``Vampiric Sword``, ``Thorned Chainmail``) and marked with
+  a sparkle on the board in both renderers, so it never reads by
+  color alone. Item/fighter enchant fields are additive in saves;
+  older saves load as unenchanted.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+
+from aetherfall.core.items import Item
+
+GEAR_KINDS = ("armor", "melee_weapon")
+
+
+@dataclass(frozen=True)
+class Enchantment:
+    """One validated enchantment definition from the data file."""
+
+    key: str
+    prefix: str = ""
+    suffix: str = ""
+    kinds: tuple[str, ...] = GEAR_KINDS
+    bonus: int = 0
+    lifesteal: int = 0
+    thorns: int = 0
+    score_bonus: int = 0
+    weight: int = 1
+    min_level: int = 1
+    description: str = ""
+
+    def applies_to(self, kind: str, level: int) -> bool:
+        return kind in self.kinds and level >= self.min_level
+
+
+@dataclass(frozen=True)
+class EnchantDropSettings:
+    """Validated drop tuning from the data file's ``drops`` entry."""
+
+    elite_chance: float = 0.25
+    elite_min_level: int = 3
+    vault_chance: float = 0.3
+    vault_min_level: int = 5
+
+
+DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
+    Enchantment(
+        key="plus_one",
+        suffix="+1",
+        bonus=1,
+        weight=3,
+        min_level=3,
+        description="+1 attack/defense bonus",
+    ),
+    Enchantment(
+        key="lifesteal",
+        prefix="Vampiric",
+        kinds=("melee_weapon",),
+        lifesteal=1,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description="heals 1 HP on a melee kill",
+    ),
+    Enchantment(
+        key="thorns",
+        prefix="Thorned",
+        kinds=("armor",),
+        thorns=1,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description="reflects 1 damage to melee attackers",
+    ),
+)
+
+DEFAULT_DROP_SETTINGS = EnchantDropSettings()
+
+
+def _text(template: dict, key: str, fallback: str = "") -> str:
+    value = template.get(key, fallback)
+    return value if isinstance(value, str) else fallback
+
+
+def _int(template: dict, key: str, fallback: int, minimum: int) -> int:
+    value = template.get(key, fallback)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return fallback
+    return max(minimum, value)
+
+
+def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
+    """Build enchantments from the data file mapping, safely.
+
+    Missing or invalid entries fall back field by field (or to the
+    built-in defaults when nothing usable remains), so a hand-edited
+    ``data/enchantments.json`` can tune loot but never crash drops.
+    Numbers are clamped to small non-negative values: an enchantment
+    is a nudge, never a second character sheet.
+    """
+    if not isinstance(data, dict):
+        return DEFAULT_ENCHANTMENTS
+    entries = data.get("enchantments")
+    if not isinstance(entries, dict) or not entries:
+        return DEFAULT_ENCHANTMENTS
+    defaults = {enchant.key: enchant for enchant in DEFAULT_ENCHANTMENTS}
+    parsed: list[Enchantment] = []
+    for key, template in entries.items():
+        if not isinstance(key, str) or not key or not isinstance(template, dict):
+            continue
+        fallback = defaults.get(key, Enchantment(key=key))
+        kinds_value = template.get("applies_to", fallback.kinds)
+        kinds = (
+            tuple(kind for kind in kinds_value if kind in GEAR_KINDS)
+            if isinstance(kinds_value, (list, tuple))
+            else fallback.kinds
+        )
+        if not kinds:
+            continue
+        parsed.append(
+            Enchantment(
+                key=key,
+                prefix=_text(template, "prefix", fallback.prefix),
+                suffix=_text(template, "suffix", fallback.suffix),
+                kinds=kinds,
+                bonus=min(2, _int(template, "bonus", fallback.bonus, 0)),
+                lifesteal=min(
+                    2, _int(template, "lifesteal", fallback.lifesteal, 0)
+                ),
+                thorns=min(2, _int(template, "thorns", fallback.thorns, 0)),
+                score_bonus=min(
+                    2, _int(template, "score_bonus", fallback.score_bonus, 0)
+                ),
+                weight=_int(template, "weight", fallback.weight, 1),
+                min_level=_int(
+                    template, "min_level", fallback.min_level, 1
+                ),
+                description=_text(
+                    template, "description", fallback.description
+                ),
+            )
+        )
+    return tuple(parsed) if parsed else DEFAULT_ENCHANTMENTS
+
+
+def drop_settings_from_template(data: object) -> EnchantDropSettings:
+    """Build drop tuning from the data file mapping, safely."""
+    if not isinstance(data, dict):
+        return DEFAULT_DROP_SETTINGS
+    template = data.get("drops")
+    if not isinstance(template, dict):
+        return DEFAULT_DROP_SETTINGS
+
+    def _chance(key: str, fallback: float) -> float:
+        value = template.get(key, fallback)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return fallback
+        return min(1.0, max(0.0, float(value)))
+
+    return EnchantDropSettings(
+        elite_chance=_chance(
+            "elite_chance", DEFAULT_DROP_SETTINGS.elite_chance
+        ),
+        elite_min_level=_int(
+            template,
+            "elite_min_level",
+            DEFAULT_DROP_SETTINGS.elite_min_level,
+            1,
+        ),
+        vault_chance=_chance(
+            "vault_chance", DEFAULT_DROP_SETTINGS.vault_chance
+        ),
+        vault_min_level=_int(
+            template,
+            "vault_min_level",
+            DEFAULT_DROP_SETTINGS.vault_min_level,
+            1,
+        ),
+    )
+
+
+def enchantment_by_key(
+    enchantments: tuple[Enchantment, ...], key: str
+) -> Enchantment | None:
+    """The enchantment named ``key``, or None (unknown/removed data)."""
+    return next((e for e in enchantments if e.key == key), None)
+
+
+def enchanted_name(base_name: str, enchantment: Enchantment) -> str:
+    """Display name, e.g. ``Sword +1`` / ``Vampiric Sword``."""
+    name = base_name
+    if enchantment.prefix:
+        name = f"{enchantment.prefix} {name}"
+    if enchantment.suffix:
+        name = f"{name} {enchantment.suffix}"
+    return name
+
+
+def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
+    """Enchant a freshly built gear item in place; returns it.
+
+    Idempotent per enchantment: re-applying the same enchantment
+    never stacks its bonus or name affix (the replaced-gear drop
+    path rebuilds from the base template and re-applies once).
+    Non-gear items are returned untouched.
+    """
+    if item.kind not in GEAR_KINDS or item.enchant == enchantment.key:
+        return item
+    item.enchant = enchantment.key
+    item.enchant_score = enchantment.score_bonus
+    item.lifesteal = enchantment.lifesteal
+    item.thorns = enchantment.thorns
+    if item.kind == "armor":
+        item.defense_bonus += enchantment.bonus
+    else:
+        item.attack_bonus += enchantment.bonus
+    item.name = enchanted_name(item.name, enchantment)
+    return item
+
+
+def choose_enchantment(
+    rng: random.Random,
+    enchantments: tuple[Enchantment, ...],
+    *,
+    kind: str,
+    level: int,
+) -> Enchantment | None:
+    """Weighted pick among enchantments legal for ``kind``/``level``."""
+    legal = [e for e in enchantments if e.applies_to(kind, level)]
+    if not legal:
+        return None
+    return rng.choices(legal, weights=[e.weight for e in legal])[0]
+
+
+def gear_base_key(kind: str, level: int) -> str:
+    """Base gear item key for a floor, matching ``_spawn_items`` tiers."""
+    if kind == "armor":
+        return (
+            "plate_armor"
+            if level >= 6
+            else "chainmail"
+            if level >= 3
+            else "leather_armor"
+        )
+    return "axe" if level >= 6 else "sword" if level >= 3 else "dagger"

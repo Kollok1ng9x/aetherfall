@@ -1,4 +1,4 @@
-"""Hero classes: three conservative run-start trade-offs.
+"""Hero classes: four conservative run-start trade-offs.
 
 The Wanderer is deliberately identical to the pre-class hero
 (40 HP, attack 8, defense 2, speed 10, one health potion, a short
@@ -10,6 +10,10 @@ visible weakness rather than being strict upgrades:
   carries fewer arrows.
 * Pyromancer — ember arrows hit harder and the pack is deeper,
   but the hero is fragile.
+* Shadow — the frailest hero, with few arrows, but starts with a
+  blink scroll and a first strike: the first bump-attack melee
+  hit on each floor carries a damage bonus. A small class quest
+  (first-strike kills) rewards one more blink scroll.
 
 Classes never change dungeon generation, enemy scaling, item
 placement, or difficulty numbers. The same seed and difficulty
@@ -42,6 +46,15 @@ class HeroClass:
     bow_damage_bonus: int = 0
     # Added to the difficulty's descend healing.
     descend_heal_bonus: int = 0
+    # Added to the first bump-attack melee hit on each floor
+    # (Shadow's first strike; whirlwind/bow never spend it).
+    first_strike_bonus: int = 0
+    # Optional class quest flavor: ``quest_text`` names the goal
+    # (``quest_goal`` first-strike kills for the Shadow); empty/0
+    # means the class has no quest. Progress is run state in
+    # ``main.Game``, saved additively.
+    quest_text: str = ""
+    quest_goal: int = 0
 
     @property
     def starting_inventory(self) -> dict[str, int]:
@@ -54,6 +67,11 @@ class HeroClass:
             return f"+{self.descend_heal_bonus} HP when descending"
         if self.key == "pyromancer":
             return f"ember arrows +{self.bow_damage_bonus} bow damage"
+        if self.key == "shadow":
+            return (
+                f"first strike +{self.first_strike_bonus} melee "
+                "once per floor"
+            )
         return "balanced, no trait bonus"
 
 
@@ -94,6 +112,11 @@ HERO_CLASSES: dict[str, HeroClass] = {
         key="pyromancer",
         label="Pyromancer",
         description="Fragile ember archer; deeper pack.",
+        # 36 since balance pass 2 (was 34): bot matrix showed the
+        # Pyromancer the weakest cautious class on every difficulty
+        # (Story mean depth 5.05 vs Wanderer 6.45 / Warden 5.80,
+        # 20 seeds/cell, abilities-aware bots). +2 HP keeps it the
+        # most fragile class by a clear margin. See docs/BALANCE.md.
         max_hp=36,
         attack=7,
         defense=1,
@@ -106,11 +129,29 @@ HERO_CLASSES: dict[str, HeroClass] = {
         ),
         bow_damage_bonus=1,
     ),
+    "shadow": HeroClass(
+        key="shadow",
+        label="Shadow",
+        description="Frail assassin; blink start, first strike.",
+        max_hp=32,
+        attack=8,
+        defense=1,
+        speed=11,
+        starting_items=(
+            ("health_potion", 1),
+            ("short_bow", 1),
+            ("arrows", 8),
+            ("blink_scroll", 1),
+        ),
+        first_strike_bonus=3,
+        quest_text="fell 3 foes with a first strike",
+        quest_goal=3,
+    ),
 }
 
 DEFAULT_HERO_CLASS = "wanderer"
-# Menu order for the run-start selection (keys 4/5/6).
-HERO_CLASS_ORDER = ("wanderer", "warden", "pyromancer")
+# Menu order for the run-start selection (keys 4/5/6/7).
+HERO_CLASS_ORDER = ("wanderer", "warden", "pyromancer", "shadow")
 
 
 def hero_class_settings(key: str | None) -> HeroClass:
@@ -119,8 +160,8 @@ def hero_class_settings(key: str | None) -> HeroClass:
     Save loading validates the stored value separately, so this
     fallback only guards in-memory callers.
     """
-    if key in HERO_CLASSES:
-        return HERO_CLASSES[key]  # type: ignore[index]
+    if isinstance(key, str) and key in HERO_CLASSES:
+        return HERO_CLASSES[key]
     return HERO_CLASSES[DEFAULT_HERO_CLASS]
 
 

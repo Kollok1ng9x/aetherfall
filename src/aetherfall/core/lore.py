@@ -5,7 +5,8 @@ Every string lives in one flat table keyed by a stable dotted key
 (``intro.1``, ``biome.ember_halls.2``, ``item.blink_scroll`` ...),
 so the table drops straight into a future i18n string table: the
 English text is the source, ``pt`` carries a full pt-BR
-translation, and lookup falls back pt -> English -> "" so a
+translation and ``es`` a full Spanish one, and lookup falls
+back to English -> "" so a
 missing translation can never crash or blank the game. (The
 pt-BR i18n branch had not merged when this landed; when it does,
 ``lang`` here is the same preference it threads through ``Game``.)
@@ -18,20 +19,27 @@ language. All writing is original to this project.
 
 from __future__ import annotations
 
-LANGUAGES = ("en", "pt")
+LANGUAGES = ("en", "pt", "es")
+LANGUAGE_NAMES = {"en": "English", "pt": "Português", "es": "Español"}
 DEFAULT_LANGUAGE = "en"
 
 
 def normalize_language(value: object) -> str:
-    """``en``/``pt`` from loose input (``pt-BR``, ``en_US``...)."""
+    """``en``/``pt``/``es`` from loose input (``pt-BR``, ``es_ES``...)."""
     if not isinstance(value, str):
         return DEFAULT_LANGUAGE
     head = value.strip().lower().replace("_", "-").split("-")[0]
     return head if head in LANGUAGES else DEFAULT_LANGUAGE
 
 
+def next_language(value: object) -> str:
+    """Next language in the en -> pt -> es cycle (wraps)."""
+    current = normalize_language(value)
+    return LANGUAGES[(LANGUAGES.index(current) + 1) % len(LANGUAGES)]
+
+
 # Flat string table. Keys must match exactly across languages
-# (asserted in tests); add new lore to both tables together.
+# (asserted in tests); add new lore to every table together.
 LORE: dict[str, dict[str, str]] = {
     "en": {
         "intro.title": "Aetherfall — the descent",
@@ -104,6 +112,24 @@ LORE: dict[str, dict[str, str]] = {
             "The Tyrant gutters out, still grinning: "
             "\"Burn brighter than me, then.\""
         ),
+        "boss.frost_revenant.arrival": (
+            "The Rime Revenant breathes out a slow fog: "
+            "\"You are warm. I remember warm.\""
+        ),
+        "boss.frost_revenant.defeat": (
+            "The Revenant thaws into still water. "
+            "\"Thank you,\" it whispers. \"It was so cold.\""
+        ),
+        "boss.null_sovereign.arrival": (
+            "The Null Sovereign inclines its crown: "
+            "\"Twenty floors. How persistent. How brief.\""
+        ),
+        "boss.null_sovereign.defeat": (
+            "The crown cracks like thin ice. "
+            "\"Then the deep is yours,\" it whispers. "
+            "\"Mind it does not keep you.\""
+
+        ),
         "item.health_potion": "Tastes of cherries and iron.",
         "item.greater_health_potion": (
             "The cork is sealed with wax and a warning."
@@ -129,6 +155,19 @@ LORE: dict[str, dict[str, str]] = {
         "item.frost_bomb": "Cold enough to ache through the glove.",
         "item.brass_key": "Warm, though nothing here should be.",
         "item.smoke_bomb": "Smells of wet leaves and bad decisions.",
+        "item.haste_draught": "Your heartbeat files a complaint.",
+        "item.stone_skin_elixir": "Tastes of quarry dust and patience.",
+        "item.reveal_scroll": "Every secret, announced at full volume.",
+        "item.poison_arrows": "Handle by the fletching. Only the fletching.",
+        "item.antidote": "Bitter, green, and mercifully fast.",
+        "item.ward_charm": "It hums when the dark leans close.",
+        "item.hearty_feast": "Still warm. Nobody asks how.",
+
+        "item.sunblood_tonic": "Warm as noon, and twice as kind.",
+        "item.tempest_bomb": "It crackles with weather that has not happened yet.",
+        "item.vanishing_scroll": "The last line reads: now you do not.",
+        "item.dense_smoke_bomb": "Packed tight enough to lose a corridor in.",
+
         "epitaph.1": "The dark keeps what it catches.",
         "epitaph.2": "Here the stairs ran out of mercy.",
         "epitaph.3": "Another notch on the Warden's door.",
@@ -209,6 +248,24 @@ LORE: dict[str, dict[str, str]] = {
             "O Tirano se apaga, ainda sorrindo: "
             "\"Queime mais forte que eu, então.\""
         ),
+        "boss.frost_revenant.arrival": (
+            "O Espectro do Gelo solta uma névoa lenta: "
+            "\"Você está quente. Eu lembro do calor.\""
+        ),
+        "boss.frost_revenant.defeat": (
+            "O Espectro derrete em água parada. "
+            "\"Obrigado\", sussurra. \"Estava tão frio.\""
+        ),
+        "boss.null_sovereign.arrival": (
+            "O Soberano Nulo inclina a coroa: "
+            "\"Vinte andares. Que persistência. Que brevidade.\""
+        ),
+        "boss.null_sovereign.defeat": (
+            "A coroa racha como gelo fino. "
+            "\"Então o fundo é seu\", sussurra. "
+            "\"Cuidado para ele não ficar com você.\""
+
+        ),
         "item.health_potion": "Tem gosto de cereja e ferro.",
         "item.greater_health_potion": (
             "A rolha é selada com cera e um aviso."
@@ -234,6 +291,19 @@ LORE: dict[str, dict[str, str]] = {
         "item.frost_bomb": "Fria o bastante para doer através da luva.",
         "item.brass_key": "Morna, embora nada aqui devesse estar.",
         "item.smoke_bomb": "Cheira a folhas molhadas e más decisões.",
+        "item.haste_draught": "Seu coração registra uma reclamação.",
+        "item.stone_skin_elixir": "Tem gosto de poeira de pedreira e paciência.",
+        "item.reveal_scroll": "Cada segredo, anunciado em volume máximo.",
+        "item.poison_arrows": "Segure pelas penas. Só pelas penas.",
+        "item.antidote": "Amargo, verde e misericordiosamente rápido.",
+        "item.ward_charm": "Ele zumbe quando o escuro se aproxima.",
+        "item.hearty_feast": "Ainda quente. Ninguém pergunta como.",
+
+        "item.sunblood_tonic": "Morno como meio-dia, e duas vezes mais gentil.",
+        "item.tempest_bomb": "Estala com um tempo que ainda não aconteceu.",
+        "item.vanishing_scroll": "A última linha diz: agora você não está.",
+        "item.dense_smoke_bomb": "Compacta o bastante para perder um corredor nela.",
+
         "epitaph.1": "O escuro guarda o que ele pega.",
         "epitaph.2": "Aqui as escadas ficaram sem piedade.",
         "epitaph.3": "Outra marca na porta do Guardião.",
@@ -242,6 +312,147 @@ LORE: dict[str, dict[str, str]] = {
         "epitaph.6": "O musgo escreverá o resto.",
         "epitaph.7": "Tão fundo, e ainda não fundo o bastante.",
         "epitaph.8": "A colina se fecha sobre mais um nome.",
+    },
+    "es": {
+        "intro.title": "Aetherfall — el descenso",
+        "intro.1": "Cuando el éter cayó, no se dispersó. Se hundió,",
+        "intro.2": "acumulándose en la oscuridad bajo la colina, y las cosas",
+        "intro.3": "que bebieron de él aprendieron a guardar las escaleras.",
+        "intro.4": "Eres el siguiente en bajar tras él. Cada",
+        "intro.5": "quinto piso, el sello de un guardián bloquea el paso.",
+        "intro.6": "Rompe el sello. Toma lo que la oscuridad guarda.",
+        "intro.footer": "Cualquier tecla salta. F7 reabre esta página.",
+        "ui.here": "Aquí",
+        "ui.carried": "Notas sobre lo que llevas",
+        "ui.carried_none": "Aún no llevas nada digno de nota.",
+        "ui.more": "y {count} más, sin comentario.",
+        "ui.lore_on": "Historia: activada (F7 lee; --no-lore la silencia).",
+        "ui.lore_off": "Historia: desactivada. La oscuridad guarda su consejo.",
+        "biome.stone_crypt.1": (
+            "Aquí se tallaron nombres una vez; el polvo ha "
+            "llenado cada letra."
+        ),
+        "biome.stone_crypt.2": (
+            "Algo barrió estos pisos, hace mucho, y nunca "
+            "volvió por la escoba."
+        ),
+        "biome.mossy_depths.1": (
+            "El musgo brilla donde tu antorcha no ha llegado, "
+            "como si recordara la luz."
+        ),
+        "biome.mossy_depths.2": (
+            "El agua gotea en algún lugar abajo, paciente como "
+            "un reloj que solo cuenta hacia atrás."
+        ),
+        "biome.ember_halls.1": (
+            "Las brasas en las paredes respiran despacio. "
+            "No respires con ellas."
+        ),
+        "biome.ember_halls.2": (
+            "Viejas marcas de quemadura suben por los pilares, "
+            "mano sobre mano, hacia el techo."
+        ),
+        "biome.frost_vault.1": (
+            "La escarcha dibuja en la piedra patrones demasiado "
+            "regulares para ser el clima."
+        ),
+        "biome.frost_vault.2": (
+            "Tus pasos vuelven a ti un instante tarde, como si "
+            "el frío estuviera escuchando."
+        ),
+        "biome.aether_deep.1": (
+            "Luz violeta se filtra por las grietas y no cae "
+            "sobre nada."
+        ),
+        "biome.aether_deep.2": (
+            "A esta profundidad, el éter zumba en tus dientes. "
+            "No es una canción. Es una advertencia."
+        ),
+        "boss.aether_warden.arrival": (
+            "El Guardián del Éter habla sin moverse: "
+            "\"El sello aguanta. Tú no.\""
+        ),
+        "boss.aether_warden.defeat": (
+            "El Guardián se pliega como una puerta al cerrarse. "
+            "\"Entonces ve\", suspira. \"Abajo hay hambre.\""
+        ),
+        "boss.pyre_tyrant.arrival": (
+            "El Tirano de la Pira ríe entre el humo: "
+            "\"Velita. Ven a que te encienda.\""
+        ),
+        "boss.pyre_tyrant.defeat": (
+            "El Tirano se apaga, aún sonriendo: "
+            "\"Arde más fuerte que yo, entonces.\""
+        ),
+        "boss.frost_revenant.arrival": (
+            "El Espectro de la Escarcha exhala una niebla lenta: "
+            "\"Tú tienes calor. Yo recuerdo el calor.\""
+        ),
+        "boss.frost_revenant.defeat": (
+            "El Espectro se derrite en agua quieta. "
+            "\"Gracias\", susurra. \"Hacía tanto frío.\""
+        ),
+        "boss.null_sovereign.arrival": (
+            "El Soberano Nulo inclina su corona: "
+            "\"Veinte pisos. Qué persistencia. Qué brevedad.\""
+        ),
+        "boss.null_sovereign.defeat": (
+            "La corona se agrieta como hielo fino. "
+            "\"Entonces el fondo es tuyo\", susurra. "
+            "\"Cuida que no se quede contigo.\""
+        ),
+        "item.health_potion": "Sabe a cerezas y hierro.",
+        "item.greater_health_potion": (
+            "El corcho está sellado con cera y una advertencia."
+        ),
+        "item.elixir_of_vigor": (
+            "Zumba suavemente contra el vidrio, ansioso."
+        ),
+        "item.regeneration_potion": (
+            "Verde como agua de estanque, amable como lluvia de primavera."
+        ),
+        "item.short_bow": (
+            "Alguien talló muescas por cada piso sobrevivido."
+        ),
+        "item.arrows": "Hechas con ala de murciélago y terquedad.",
+        "item.stun_bomb": "Suena como un frasco de abejas furiosas.",
+        "item.antidote": "Amargo, verde y misericordiosamente rápido.",
+        "item.dense_smoke_bomb": (
+            "Tan compacta que puedes perder un pasillo dentro."
+        ),
+        "item.haste_draught": "Tu corazón presenta una queja formal.",
+        "item.hearty_feast": "Aún caliente. Nadie pregunta cómo.",
+        "item.poison_arrows": (
+            "Agárralas por las plumas. Solo por las plumas."
+        ),
+        "item.reveal_scroll": "Cada secreto, anunciado a todo volumen.",
+        "item.stone_skin_elixir": "Sabe a polvo de cantera y paciencia.",
+        "item.sunblood_tonic": (
+            "Cálido como el mediodía, y el doble de amable."
+        ),
+        "item.tempest_bomb": (
+            "Crepita con un clima que aún no ha ocurrido."
+        ),
+        "item.vanishing_scroll": "La última línea dice: ahora no estás.",
+        "item.ward_charm": "Zumbe cuando la oscuridad se acerca.",
+        "item.leather_armor": "Huele a humo, sudor y suerte.",
+        "item.chainmail": "Mil anillos, cada uno una pequeña promesa.",
+        "item.plate_armor": "Pesada como puerta de iglesia. Honesta por partida doble.",
+        "item.dagger": "Equilibrada para lanzar, guardada para emergencias.",
+        "item.sword": "El filo tiene muescas con forma de viejas discusiones.",
+        "item.axe": "Hecha para puertas. Convencida de probar monstruos.",
+        "item.blink_scroll": "La tinta se mueve cuando no miras.",
+        "item.frost_bomb": "Tan fría que duele a través del guante.",
+        "item.brass_key": "Tibia, aunque nada aquí debería estarlo.",
+        "item.smoke_bomb": "Huele a hojas mojadas y malas decisiones.",
+        "epitaph.1": "La oscuridad guarda lo que atrapa.",
+        "epitaph.2": "Aquí las escaleras se quedaron sin piedad.",
+        "epitaph.3": "Otra muesca en la puerta del Guardián.",
+        "epitaph.4": "El éter zumba un poco más fuerte ahora.",
+        "epitaph.5": "Valiente, breve, y abajo.",
+        "epitaph.6": "El musgo escribirá el resto.",
+        "epitaph.7": "Tan profundo, y aún no lo bastante.",
+        "epitaph.8": "La colina se cierra sobre un nombre más.",
     },
 }
 
