@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aetherfall"
-version = "0.36.1"
+version = "0.36.2"
 description = "A data-driven, turn-based tactical roguelite with procedural dungeons."
 readme = "README.md"
 requires-python = ">=3.11"

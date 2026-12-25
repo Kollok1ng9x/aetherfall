@@ -6,6 +6,14 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.36.2] - 2026-12-25
+
+### Fixed
+
+- Removed the shebang lines from the seven `tools/` scripts so the
+  published tree passes CI's EXE001 lint (web uploads cannot carry
+  the executable bit; the tools are run with `python tools/...`).
+
 ## [0.36.1] - 2026-12-25
 
 ### Fixed
