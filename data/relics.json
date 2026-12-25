@@ -1,0 +1,106 @@
+{
+  "ember_heart": {
+    "name": "Ember Heart",
+    "glyph": "E",
+    "color": [
+      255,
+      110,
+      60
+    ],
+    "benefit": "+2 melee attack",
+    "tradeoff": "-4 max HP",
+    "attack_delta": 2,
+    "max_hp_delta": -4
+  },
+  "stone_aegis": {
+    "name": "Stone Aegis",
+    "glyph": "A",
+    "color": [
+      170,
+      180,
+      200
+    ],
+    "benefit": "+2 defense",
+    "tradeoff": "bow shots deal 1 less damage",
+    "defense_delta": 2,
+    "bow_damage_delta": -1
+  },
+  "glass_string": {
+    "name": "Glass String",
+    "glyph": "G",
+    "color": [
+      150,
+      230,
+      255
+    ],
+    "benefit": "+2 bow damage",
+    "tradeoff": "-1 defense",
+    "defense_delta": -1,
+    "bow_damage_delta": 2
+  },
+  "blood_chalice": {
+    "name": "Blood Chalice",
+    "glyph": "C",
+    "color": [
+      220,
+      60,
+      90
+    ],
+    "benefit": "heal 1 HP when a foe falls",
+    "tradeoff": "healing potions restore 5 less HP",
+    "potion_heal_delta": -5,
+    "kill_heal": 1
+  },
+  "pilgrim_bell": {
+    "name": "Pilgrim's Bell",
+    "glyph": "B",
+    "color": [
+      240,
+      210,
+      120
+    ],
+    "benefit": "+4 HP when you descend",
+    "tradeoff": "healing shrines restore half as much",
+    "descend_heal_delta": 4,
+    "shrine_heal_halved": true
+  },
+  "thorn_crown": {
+    "name": "Thorn Crown",
+    "glyph": "T",
+    "color": [
+      120,
+      220,
+      110
+    ],
+    "benefit": "melee attackers take 2 damage",
+    "tradeoff": "-2 max HP",
+    "max_hp_delta": -2,
+    "thorns_damage": 2
+  },
+  "aether_lens": {
+    "name": "Aether Lens",
+    "glyph": "L",
+    "color": [
+      190,
+      140,
+      255
+    ],
+    "benefit": "+2 sight radius",
+    "tradeoff": "-1 melee attack",
+    "attack_delta": -1,
+    "view_radius_delta": 2
+  },
+  "deep_quiver": {
+    "name": "Deep Quiver",
+    "glyph": "Q",
+    "color": [
+      230,
+      190,
+      130
+    ],
+    "benefit": "+3 arrows when you descend",
+    "tradeoff": "bow range -1",
+    "bow_range_delta": -1,
+    "descend_arrows": 3
+  }
+}

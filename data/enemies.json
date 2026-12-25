@@ -10,7 +10,8 @@
       150,
       130,
       200
-    ]
+    ],
+    "behavior": "pack"
   },
   "goblin_skirmisher": {
     "name": "Goblin Skirmisher",
@@ -23,7 +24,8 @@
       80,
       200,
       80
-    ]
+    ],
+    "behavior": "coward"
   },
   "slime": {
     "name": "Slime",
@@ -66,7 +68,8 @@
       70,
       90
     ],
-    "status_on_hit": "stun"
+    "status_on_hit": "stun",
+    "behavior": "keeper"
   },
   "aether_warden": {
     "name": "Aether Warden",
@@ -103,6 +106,24 @@
     "status_on_hit": "stun",
     "boss": true,
     "boss_cycle": 1
+  },
+  "frost_revenant": {
+    "name": "Rime Revenant",
+    "hp": 46,
+    "attack": 7,
+    "defense": 1,
+    "speed": 8,
+    "tier": 3,
+    "color": [
+      120,
+      200,
+      250
+    ],
+    "ranged_range": 7,
+    "ranged_attack": 5,
+    "status_on_hit": "frozen",
+    "boss": true,
+    "boss_cycle": 2
   },
   "ember_imp": {
     "name": "Ember Imp",
@@ -162,5 +183,82 @@
       60
     ],
     "status_on_hit": "poison"
+  },
+  "murk_splitter": {
+    "name": "Murk Splitter",
+    "hp": 18,
+    "attack": 4,
+    "defense": 0,
+    "speed": 7,
+    "tier": 2,
+    "color": [
+      40,
+      170,
+      120
+    ],
+    "behavior": "splitter"
+  },
+  "bulwark_knight": {
+    "name": "Bulwark Knight",
+    "hp": 24,
+    "attack": 6,
+    "defense": 2,
+    "speed": 6,
+    "tier": 3,
+    "color": [
+      190,
+      170,
+      110
+    ],
+    "behavior": "shield",
+    "shield_hp": 10
+  },
+  "rift_caller": {
+    "name": "Rift Caller",
+    "hp": 16,
+    "attack": 5,
+    "defense": 1,
+    "speed": 8,
+    "tier": 3,
+    "color": [
+      150,
+      90,
+      230
+    ],
+    "ranged_range": 5,
+    "ranged_attack": 4,
+    "behavior": "summoner",
+    "summon_initial_cooldown": 3
+  },
+  "thornback_beetle": {
+    "name": "Thornback Beetle",
+    "hp": 22,
+    "attack": 5,
+    "defense": 2,
+    "speed": 6,
+    "tier": 2,
+    "color": [
+      150,
+      110,
+      60
+    ]
+  },
+  "null_sovereign": {
+    "name": "Null Sovereign",
+    "hp": 56,
+    "attack": 10,
+    "defense": 2,
+    "speed": 7,
+    "tier": 3,
+    "color": [
+      200,
+      190,
+      255
+    ],
+    "ranged_range": 6,
+    "ranged_attack": 8,
+    "status_on_hit": "frozen",
+    "boss": true,
+    "final_boss": true
   }
 }

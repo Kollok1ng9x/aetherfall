@@ -1,0 +1,43 @@
+{
+  "enchantments": {
+    "lifesteal": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "heals 1 HP on a melee kill",
+      "lifesteal": 1,
+      "min_level": 4,
+      "prefix": "Vampiric",
+      "score_bonus": 1,
+      "weight": 2
+    },
+    "plus_one": {
+      "applies_to": [
+        "armor",
+        "melee_weapon"
+      ],
+      "bonus": 1,
+      "description": "+1 attack/defense bonus",
+      "min_level": 3,
+      "suffix": "+1",
+      "weight": 3
+    },
+    "thorns": {
+      "applies_to": [
+        "armor"
+      ],
+      "description": "reflects 1 damage to melee attackers",
+      "min_level": 4,
+      "prefix": "Thorned",
+      "score_bonus": 1,
+      "thorns": 1,
+      "weight": 2
+    }
+  },
+  "drops": {
+    "elite_chance": 0.25,
+    "elite_min_level": 3,
+    "vault_chance": 0.3,
+    "vault_min_level": 5
+  }
+}

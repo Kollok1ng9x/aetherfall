@@ -175,5 +175,133 @@
       175,
       185
     ]
+  },
+  "haste_draught": {
+    "name": "Haste Draught",
+    "kind": "consumable",
+    "effect": "haste",
+    "duration": 6,
+    "color": [
+      120,
+      230,
+      255
+    ]
+  },
+  "stone_skin_elixir": {
+    "name": "Stone Skin Elixir",
+    "kind": "consumable",
+    "effect": "stone_skin",
+    "duration": 8,
+    "color": [
+      170,
+      165,
+      150
+    ]
+  },
+  "reveal_scroll": {
+    "name": "Scroll of Reveal",
+    "kind": "scroll",
+    "effect": "reveal",
+    "color": [
+      255,
+      240,
+      170
+    ]
+  },
+  "poison_arrows": {
+    "name": "Poison Arrows",
+    "kind": "ammo",
+    "effect": "venom_arrows",
+    "amount": 6,
+    "status_on_hit": "venom",
+    "damage_delta": -1,
+    "color": [
+      150,
+      220,
+      0
+    ]
+  },
+  "ward_charm": {
+    "name": "Ward Charm",
+    "kind": "consumable",
+    "effect": "ward",
+    "duration": 10,
+    "color": [
+      200,
+      200,
+      255
+    ]
+  },
+  "hearty_feast": {
+    "name": "Hearty Feast",
+    "kind": "consumable",
+    "effect": "feast",
+    "heal": 18,
+    "cures_status": "poison",
+    "duration": 6,
+    "color": [
+      230,
+      160,
+      90
+    ]
+  },
+  "antidote": {
+    "name": "Antidote",
+    "kind": "potion",
+    "heal": 0,
+    "cures_status": "poison",
+    "color": [
+      120,
+      230,
+      140
+
+
+    ]
+  },
+  "sunblood_tonic": {
+    "name": "Sunblood Tonic",
+    "kind": "potion",
+    "heal": 20,
+    "cures_status": "poison",
+    "grants_status": "regeneration",
+    "color": [
+      255,
+      170,
+      60
+    ]
+  },
+  "tempest_bomb": {
+    "name": "Tempest Bomb",
+    "kind": "bomb",
+    "range": 6,
+    "status_on_hit": "stun",
+    "secondary_status_on_hit": "frozen",
+    "color": [
+      190,
+      220,
+      255
+    ]
+  },
+  "vanishing_scroll": {
+    "name": "Vanishing Scroll",
+    "kind": "scroll",
+    "effect": "vanish",
+    "smoke_turns": 3,
+    "color": [
+      200,
+      160,
+      255
+    ]
+  },
+  "dense_smoke_bomb": {
+    "name": "Dense Smoke Bomb",
+    "kind": "smoke",
+    "smoke_turns": 6,
+    "color": [
+      120,
+      125,
+      140
+
+    ]
   }
 }
