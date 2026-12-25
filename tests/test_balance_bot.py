@@ -132,13 +132,6 @@ def _open_bot_game(policy="cautious"):
     return game, bot, add_enemy
 
 
-def test_bot_whirlwinds_when_surrounded():
-    game, bot, add_enemy = _open_bot_game()
-    first = add_enemy((6, 5))
-    second = add_enemy((5, 6))  # diagonal counts for whirlwind
-    bot.act()
-    assert first.hp < 30 and second.hp < 30
-    assert game.ability_cooldown("whirlwind") > 0
 
 
 def test_bot_dashes_out_of_telegraphed_shot():

@@ -28,6 +28,8 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 import pytest
 
+from aetherfall.core.achievements import AchievementState
+from aetherfall.core.achievements_wave2 import Wave2State
 from aetherfall.core.map_gen import FLOOR
 from aetherfall.core.palette import (
     load_animation_speed_preference,
@@ -47,8 +49,6 @@ from aetherfall.core.records import (
     load_history,
     load_records,
 )
-from aetherfall.core.achievements import AchievementState
-from aetherfall.core.achievements_wave2 import Wave2State
 from aetherfall.core.savegame import SaveError
 from aetherfall.keybindings import load_keybindings
 from aetherfall.main import Game, draw, handle_key, parse_cli_args
