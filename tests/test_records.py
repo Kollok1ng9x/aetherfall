@@ -159,7 +159,16 @@ def test_death_without_beating_record_notes_nothing(tmp_path):
     game.level, game.enemies_defeated = 4, 9
     summary = die(game)
     assert "New best" not in summary
-    assert path.read_text(encoding="utf-8") == before
+    # The best-run records are untouched; only the additive
+    # achievements section records the finished run.
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["records"] == json.loads(before)["records"]
+    assert data["achievements"]["stats"]["runs_finished"] == 1
+    # Best records are untouched; only wave-2 achievement
+    # progress (first finished run as this class) is added.
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert after["records"] == json.loads(before)["records"]
+    assert after["achievements_wave2"]["classes_finished_keys"]
 
 
 def test_death_with_corrupt_records_file_recovers(tmp_path):

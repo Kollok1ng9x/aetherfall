@@ -61,8 +61,15 @@ def test_connectivity_guaranteed_many_seeds_and_levels():
                 for x, value in enumerate(row)
                 if value == FLOOR
             }
-            # Locked-door alcove is the one intentional exception.
-            assert all_floor - alcoves <= reachable
+            # Locked-door alcove and a shut secret chamber are the
+            # intentional exceptions (both open by hand, dead ends).
+            sealed = alcoves | {
+                tile
+                for secret in game.secrets
+                if not secret.opened
+                for tile in secret.tiles
+            }
+            assert all_floor - sealed <= reachable
 
 
 def test_pillars_never_claim_occupied_or_spawn_room():
@@ -101,7 +108,7 @@ def test_vault_is_dead_end_with_loot():
         assert len(external_floor) == 1  # one way in, never a shortcut
         loot = [i for i in game.items if i.position in game.vault_tiles]
         assert len(loot) == 1
-        assert loot[0].key in ("arrows", "stun_bomb")
+        assert loot[0].key in ("arrows", "stun_bomb") or loot[0].kind == "relic"
     assert vaults > 5  # vaults actually occur, but not always
     assert vaults < 60
 

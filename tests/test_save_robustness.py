@@ -92,7 +92,7 @@ def test_every_field_deletion_fails_gracefully():
         lambda data: data.update(version=1.0),
         lambda data: data.update(version="1"),
         lambda data: data.update(version=0),
-        lambda data: data.update(version=2),
+        lambda data: data.update(version=3),  # future version
         lambda data: data.update(difficulty=["normal"]),  # was TypeError
         lambda data: data.update(difficulty={"name": "normal"}),
         lambda data: data.update(grid=["." * 300] * 3),
