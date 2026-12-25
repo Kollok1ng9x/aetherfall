@@ -352,6 +352,13 @@ class _Bot:
         # matches the hero's speed would otherwise be kited forever
         # between two tiles without the hero ever fighting back.
         self._retreat_streak = 0
+        # Chase futility: a keeper-behavior enemy kites the bot in
+        # circles without ever being hit; if the engaged enemy's HP
+        # has not dropped for many consecutive engage turns, the bot
+        # breaks off and goes back to exploring/descending.
+        self._chase_key: int | None = None
+        self._chase_hp = 0
+        self._chase_turns = 0
         # Unexplored tiles the bot bumped into and found solid,
         # learned the fair way; reset each floor.
         self._blocked_unknown: set[Point] = set()
@@ -386,6 +393,15 @@ class _Bot:
         # enemy's true position would also leak information and
         # can seal a one-tile corridor forever.
         blocked = {e.position for e in game.visible_enemies()}
+        # Friendly wanderers block their tile (bump = talk, no
+        # turn spent); route around the ones the bot can see.
+        # They drift every third turn, so a corridor wanderer
+        # clears the way instead of sealing it.
+        blocked |= {
+            npc.position
+            for npc in game.npcs
+            if npc.position in game.visible
+        }
         if avoid_traps:
             blocked |= {
                 trap.position
@@ -519,6 +535,9 @@ class _Bot:
                 return True
             # Bumped something solid in the unknown: learn and
             # replan within the same turn (a wall bump is free).
+            # An unseen wanderer opens dialogue instead; leave it.
+            if game.overlay == "dialogue":
+                game.close_overlay()
             self._blocked_unknown.add(step)
             self._plan = self._plan_path(goals)
             pos = game.player.position
@@ -629,10 +648,62 @@ class _Bot:
         else:
             self.game.throw_stun_bomb()
 
+    def _dash_away(self, visible) -> bool:
+        """Dash 2 tiles to explored floor farther from every foe.
+
+        Fair information only: the landing tile must already be
+        explored and passable, so the bot never dashes into the
+        unknown a human could not have judged either. Returns
+        True only when the dash actually spent the turn.
+        """
+        game = self.game
+        if game.ability_cooldown("dash") > 0:
+            return False
+        pos = game.player.position
+        current = min(
+            (_manhattan(e.position, pos) for e in visible), default=99
+        )
+        passable = self._passable_set(avoid_traps=True)
+        best: tuple[int, int, int] | None = None
+        for dx, dy in _DIRECTIONS:
+            landing = (pos[0] + 2 * dx, pos[1] + 2 * dy)
+            middle = (pos[0] + dx, pos[1] + dy)
+            if landing not in passable or landing not in game.explored:
+                continue
+            if middle not in game.explored:
+                continue
+            nearest = min(
+                (_manhattan(e.position, landing) for e in visible),
+                default=99,
+            )
+            if nearest <= current:
+                continue
+            candidate = (nearest, dx, dy)
+            if best is None or candidate > best:
+                best = candidate
+        if best is None:
+            return False
+        return game.dash(best[1], best[2])
+
     def act(self) -> None:
         """Take exactly one turn (or a free action that leads to one)."""
         game = self.game
         policy = self.policy
+        if game.overlay is not None:
+            # Movement side effects open overlays the bot never uses
+            # (campfire rest, forge, shop, shrine patron, quest page):
+            # dismiss them for free instead of freezing forever.
+            # A pending talent offer must be answered, so take the
+            # first offer; a patron choice is declined.
+            if game.overlay == "talents" and game.pending_talents:
+                game.choose_talent(0)
+            elif game.overlay == "god" and game.decline_patron():
+                pass
+            else:
+                game.close_overlay()
+            # No return: dismissal is free, and standing still on
+            # the trigger tile (a god shrine re-prompts on wait)
+            # would loop forever — play the turn and step away.
         player = game.player
         frac = self._hp_fraction()
         visible = game.visible_enemies()
@@ -686,16 +757,27 @@ class _Bot:
             game.whirlwind()
             return
 
-        # Dash out of a telegraphed shot: dash i-frames make the
-        # held shot miss, and two tiles also breaks the line.
+        # Dash answers a telegraph: i-frames make the held shot
+        # miss, and two tiles usually break the line as well. The
+        # cautious bot always takes it; the aggressive bot only
+        # when hurt, so it does not spend its approach turns fleeing.
         if (
-            policy.key == "cautious"
-            and aiming
-            and frac <= 0.60
+            aiming
+            and (policy.key == "cautious" or frac < 0.5)
             and self._dash_away(visible)
         ):
             return
 
+        if adjacent and game.hero_in_safe_zone():
+            # The campfire truce blocks the bot's bump attacks, so
+            # an enemy camping the firelight's edge would freeze
+            # the run in a no-op bump loop. Step out of the zone
+            # and re-engage from outside the firelight.
+            goals = self._frontier_goals()
+            if game.stairs in game.explored:
+                goals = goals | {game.stairs}
+            if goals and self._move_toward(goals):
+                return
         if adjacent:
             # Never retreat from an enemy one melee hit would kill.
             killable = [
@@ -723,6 +805,33 @@ class _Bot:
                     )
                     return
             self._retreat_streak = 0
+            # Whirlwind hits every surrounding foe (diagonals too)
+            # for full melee damage: strictly better than a single
+            # bump-attack once two or more foes are in reach, and
+            # it spends no consumable. A crowd of 3+ still prefers
+            # a stun/frost bomb below when one is carried, because
+            # denying the whole enemy phase beats damaging it.
+            surrounding = [
+                e
+                for e in visible
+                if max(
+                    abs(e.position[0] - player.position[0]),
+                    abs(e.position[1] - player.position[1]),
+                )
+                == 1
+            ]
+            if (
+                len(surrounding) >= 2
+                and game.ability_cooldown("whirlwind") == 0
+                and not (
+                    len(adjacent) >= 3
+                    and (
+                        game.stun_bomb_count() > 0
+                        or game.frost_bomb_count() > 0
+                    )
+                )
+            ) and game.whirlwind():
+                return
             # Bombs for crowds and for a boss who is winning the trade.
             boss_adjacent = [e for e in adjacent if e.is_boss]
             if len(adjacent) >= 3 or (boss_adjacent and frac < 0.5):
@@ -810,6 +919,12 @@ class _Bot:
             or e.aiming
             or _manhattan(e.position, player.position) <= 4
         ]
+        if player.position == game.stairs and boss is None:
+            # Already standing on the stairs: leaving now only
+            # chases keeper-behavior enemies in circles around the
+            # stairwell without ever finishing them or descending.
+            game.descend()
+            return
         if engage and not want_descend:
             # Path to a tile next to the nearest engaged enemy; the
             # bump-attack happens when we arrive adjacent.
@@ -821,11 +936,28 @@ class _Bot:
                     e.position,
                 ),
             )
+            if id(enemy) == self._chase_key and enemy.hp >= self._chase_hp:
+                self._chase_turns += 1
+            else:
+                self._chase_key = id(enemy)
+                self._chase_hp = enemy.hp
+                self._chase_turns = 0
             goals = {
                 (enemy.position[0] + dx, enemy.position[1] + dy)
                 for dx, dy in _DIRECTIONS
             }
-            if self._move_toward(goals):
+            if self._chase_turns >= 12:
+                # Kited for too long (keeper/stun dances): spend
+                # arrows on the chase target instead of walking in
+                # circles; with no shot available, fall through to
+                # exploring/descending as before.
+                if (
+                    game.arrow_count() > policy.arrow_reserve
+                    and enemy in game.bow_targets()
+                ):
+                    self._shoot_at(enemy)
+                    return
+            elif self._move_toward(goals):
                 return
             # Enemy unreachable through explored tiles (behind a
             # locked door we cannot open): fall through to exploring.
