@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Deterministic balance simulation for the difficulty table.
 
 Why this exists: the 0.13.0 balance pass (Normal up, Hard up further,

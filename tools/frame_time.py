@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Headless frame-time benchmark for Aetherfall rendering.
 
 Renders representative scenes through the real ``aetherfall.main.draw``

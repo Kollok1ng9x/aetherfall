@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Check store/press screenshots against size/count profiles.
 
 Pure standard library: PNG, JPEG, and GIF dimensions are read from

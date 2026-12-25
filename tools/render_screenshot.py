@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Render the README screenshot headlessly from the real game.
 
 The frame is an honest in-play moment, not a staged reveal: a fresh

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Developer tools CLI: seed inspector + spawn tester.
 
 Opt-in and headless: nothing here runs during a normal launch,

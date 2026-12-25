@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate Aetherfall key art (icons, logo, capsules) headlessly.
 
 All art is composed in code from the game's own sprite tiles (see

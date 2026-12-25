@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Capture a deterministic Aetherfall trailer/GIF from scripted demo runs.
 
 The trailer is a fixed shot list (see ``SHOT_LIST`` / ``--shot-list``)
