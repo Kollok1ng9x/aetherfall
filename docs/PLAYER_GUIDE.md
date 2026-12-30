@@ -10,8 +10,12 @@ enemies and items you have personally discovered.
 ## The goal
 
 Find the stairs (`>`) on each floor and descend. Every fifth floor a
-boss guards the stairs and seals them until defeated. There is no
-final floor — the run ends when you fall, and your depth, kills, and
+boss guards the stairs and seals them until defeated. In the default
+Expedition mode, clearing depth 15 — defeating its boss and taking
+the stairs down — wins the run: finish there with the victory
+recorded, or bank the win and keep descending as deep as you can.
+(Endless mode skips the victory and simply scores the descent.)
+Otherwise the run ends when you fall, and your depth, kills, and
 seed are recorded so the run can be shared or retried.
 
 The dungeon is seeded: the same seed and difficulty always produce

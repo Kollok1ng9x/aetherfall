@@ -20,10 +20,13 @@ replays it, and `--no-tutorial` suppresses it.
 
 Descend as deep as you can. Each floor's stairs (`>`) lead down to a
 harder floor; every fifth level a boss guards the stairs and seals them
-until it falls. Runs end when the hero dies, and the death summary shows
-depth, kills, turns, and the seed so the run can be shared and
-reproduced. There is no final floor yet — depth is the score, and your
-best run per difficulty is kept in the records (**P**).
+until it falls. In the default Expedition mode there is an ending of
+sorts: defeat the depth-15 boss and take the stairs down from depth 15
+to win the run — then either finish there, or bank the victory and keep
+descending endlessly. (Endless mode has no victory, just score.) Runs
+also end when the hero dies, and the summary shows depth, kills, turns,
+and the seed so the run can be shared and reproduced. Your best run per
+difficulty, and your victory count, are kept in the records (**P**).
 
 ### The archer is aiming at me. What do I do?
 
@@ -57,6 +60,17 @@ brass key is guaranteed to spawn on the reachable part of the floor.
 The alcove is a dead end by construction, so the stairs are always
 reachable without the key. Bumping the door with a key unlocks it and
 steps through; without one it is a free wall bump.
+
+### What is the sealed vault?
+
+From level 3, some floors seal a small vault behind a gold-ringed
+door (`§`). No key is needed — bump the door to break the seal — but
+an elite guardian waits inside with a chest holding gear a tier
+band ahead of the floor's, plus potions and arrows. The vault is a
+dead end and entirely optional: the stairs are never inside, and
+ignoring it costs nothing but the gamble. Stepping onto the chest
+claims it, even with the guardian still standing — if you can
+survive the grab.
 
 ### How do seeds and the daily run work?
 

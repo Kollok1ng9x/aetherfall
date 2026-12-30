@@ -505,6 +505,23 @@ normal melee enemy and drops the cache's main loot on death.
 Saved additively as `secrets`; revealed door marks the minimap
 with a hollow diamond, never before discovery.
 
+Sealed vaults (unreleased): pure `core/sealed_vault.py` places at
+most one 2x3 chamber per floor from level 3 (never on boss
+floors), after secret rooms on its own RNG stream (level seed
++ 28) in unclaimed wall mass, so layouts/spawns never move. The
+sealed door stays `WALL` until bumped open — no key; the price is
+the elite guardian spawned inside (template and affix rolled on
+the guardian stream + 29, elite by role via `core/elites.py`,
+never a boss). The
+chest's loot is rolled once at placement on the placement stream
+(gear one tier band ahead of the floor's boss band, the boss
+chest's consumables/arrows) and claimed by stepping on it, like
+the boss chest. The chamber is a dead end by construction — the
+stairs are never inside and the floor is fully completable
+without it. Saved additively as `sealed_vault`; the door marks
+the minimap like a locked door and the unopened chest like the
+boss chest's.
+
 Classes & omens (0.25.0): hero classes (pure
 `core/hero_classes.py`; Wanderer identical to the pre-class hero,
 per-class records in `core/records.py`, class saved additively
