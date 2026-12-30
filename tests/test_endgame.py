@@ -123,6 +123,12 @@ def test_descend_to_16_announces_endgame_and_variant():
     game.boss_enemy().hp = 0
     game.player.position = game.stairs
     game.descend()
+    # The cleared victory floor offers the win first; banking it
+    # and taking the stairs again reaches the endgame.
+    assert game.victory_pending and game.level == 15
+    assert game.continue_endless()
+    game.player.position = game.stairs
+    game.descend()
     assert game.level == 16
     assert game.biome.name == "Pyreheart Halls"
     assert any("Pyreheart Halls" in line for line in game.log)
@@ -134,6 +140,9 @@ def test_descend_to_16_announces_endgame_and_variant():
     # Opted-out runs announce champions without the final boss.
     opted = game_on_level(15, final_boss=False)
     opted.boss_enemy().hp = 0
+    opted.player.position = opted.stairs
+    opted.descend()
+    assert opted.continue_endless()
     opted.player.position = opted.stairs
     opted.descend()
     assert any("Endgame:" in line for line in opted.log)

@@ -19,6 +19,7 @@ from aetherfall.core.touch import (
     BUTTON_ACTIONS,
     button_at,
     button_layout,
+    enemy_click_action,
     explored_path,
     tile_at_pixel,
 )
@@ -289,7 +290,60 @@ def test_tap_adjacent_enemy_bump_attacks():
     assert game.touch_path == []
 
 
-def test_tap_enemy_in_bow_range_shoots_it():
+def test_enemy_click_action_mapping():
+    # Adjacency always bump-attacks, even for a legal bow target.
+    assert (
+        enemy_click_action(
+            adjacent=True,
+            in_bow_targets=True,
+            targeting=True,
+            already_selected=True,
+        )
+        == "bump_attack"
+    )
+    # First click on a legal bow target only selects it.
+    assert (
+        enemy_click_action(
+            adjacent=False,
+            in_bow_targets=True,
+            targeting=False,
+            already_selected=False,
+        )
+        == "select_target"
+    )
+    # Targeting a different enemy switches the selection.
+    assert (
+        enemy_click_action(
+            adjacent=False,
+            in_bow_targets=True,
+            targeting=True,
+            already_selected=False,
+        )
+        == "select_target"
+    )
+    # Only a click on the already-selected target confirms.
+    assert (
+        enemy_click_action(
+            adjacent=False,
+            in_bow_targets=True,
+            targeting=True,
+            already_selected=True,
+        )
+        == "confirm_shot"
+    )
+    # No legal shot (no bow/arrows/range): walk up and attack.
+    assert (
+        enemy_click_action(
+            adjacent=False,
+            in_bow_targets=False,
+            targeting=True,
+            already_selected=True,
+        )
+        == "walk_to_attack"
+    )
+
+
+def test_tap_enemy_in_bow_range_selects_target_without_shooting():
     game = open_game()
     enemy = make_enemy(
         game, (game.player.position[0] + 3, game.player.position[1])
@@ -298,9 +352,63 @@ def test_tap_enemy_in_bow_range_shoots_it():
     arrows_before = game.arrow_count()
     hp_before = enemy.hp
     assert game.handle_pointer(*pixel(enemy.position))
+    # Selecting is free, like Tab: no arrow, no turn, no damage.
+    assert game.targeting_mode
+    assert game.selected_target is enemy
+    assert game.arrow_count() == arrows_before
+    assert enemy.hp == hp_before
+    assert game.turn_count == 0
+
+
+def test_second_tap_on_selected_target_shoots_it():
+    game = open_game()
+    enemy = make_enemy(
+        game, (game.player.position[0] + 3, game.player.position[1])
+    )
+    assert game.handle_pointer(*pixel(enemy.position))
+    arrows_before = game.arrow_count()
+    hp_before = enemy.hp
+    assert game.handle_pointer(*pixel(enemy.position))
     assert game.arrow_count() == arrows_before - 1
     assert enemy.hp < hp_before
     assert game.turn_count == 1
+    assert not game.targeting_mode
+
+
+def test_tap_other_enemy_while_targeting_switches_selection():
+    game = open_game()
+    first = make_enemy(
+        game, (game.player.position[0] + 3, game.player.position[1])
+    )
+    second = make_enemy(
+        game, (game.player.position[0], game.player.position[1] + 3)
+    )
+    game.enemies = [first, second]
+    assert first in game.bow_targets()
+    assert second in game.bow_targets()
+    arrows_before = game.arrow_count()
+    assert game.handle_pointer(*pixel(first.position))
+    assert game.selected_target is first
+    assert game.handle_pointer(*pixel(second.position))
+    assert game.targeting_mode
+    assert game.selected_target is second
+    assert game.arrow_count() == arrows_before
+    assert game.turn_count == 0
+
+
+def test_mouse_selected_target_cancels_like_keyboard():
+    game = open_game()
+    enemy = make_enemy(
+        game, (game.player.position[0] + 3, game.player.position[1])
+    )
+    assert game.handle_pointer(*pixel(enemy.position))
+    assert game.targeting_mode
+    arrows_before = game.arrow_count()
+    assert game.cancel_targeting()
+    assert not game.targeting_mode
+    assert game.selected_target is None
+    assert game.arrow_count() == arrows_before
+    assert game.turn_count == 0
 
 
 def test_tap_far_enemy_without_arrows_walks_up_and_attacks(monkeypatch):

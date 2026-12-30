@@ -47,7 +47,19 @@ def test_connectivity_guaranteed_many_seeds_and_levels():
             game = _game(seed, level)
             reachable = reachable_floor(game.grid, game.player.position)
             assert game.stairs in reachable
+            # A shut sealed vault is an intentional exception like
+            # the locked alcove and the secret chamber: its elite
+            # guardian stands inside, unreachable until the seal
+            # is broken by hand.
+            vault_tiles = (
+                set(game.sealed_vault.tiles)
+                if game.sealed_vault is not None
+                and not game.sealed_vault.opened
+                else set()
+            )
             for enemy in game.enemies:
+                if enemy.position in vault_tiles:
+                    continue
                 assert enemy.position in reachable
             alcoves = {door.alcove for door in game.doors if door.locked}
             for item in game.items:
@@ -61,9 +73,10 @@ def test_connectivity_guaranteed_many_seeds_and_levels():
                 for x, value in enumerate(row)
                 if value == FLOOR
             }
-            # Locked-door alcove and a shut secret chamber are the
-            # intentional exceptions (both open by hand, dead ends).
-            sealed = alcoves | {
+            # Locked-door alcove, a shut secret chamber, and a
+            # shut sealed vault are the intentional exceptions
+            # (all open by hand, all dead ends).
+            sealed = alcoves | vault_tiles | {
                 tile
                 for secret in game.secrets
                 if not secret.opened

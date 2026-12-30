@@ -40,6 +40,26 @@ def descend_to(game, level):
     assert game.level == level
 
 
+def win_at_victory_depth(game):
+    """Clear the victory floor: fell its boss, then take the stairs.
+
+    The victory offer fires on that stairs attempt, with the hero
+    still standing on the victory depth.
+    """
+    descend_to(game, VICTORY_DEPTH)
+    boss = game.living_boss()
+    assert boss is not None
+    boss.hp = 0
+    game.player.position = game.stairs
+    game.descend()
+    assert game.victory_pending and game.level == VICTORY_DEPTH
+    # The boss's XP may open a level-up talent choice, which the
+    # player answers before the win screen; resolve it so callers
+    # face the win screen directly.
+    if game.pending_talents:
+        assert game.choose_talent(0)
+
+
 def test_score_is_pure_monotonic_and_clamped():
     assert run_score(1, 0) == 0
     assert run_score(15, 0) == 14_000
@@ -86,8 +106,20 @@ def test_mode_never_changes_generation():
 def test_expedition_victory_at_depth_15_and_continue():
     game = Game(seed=7)
     descend_to(game, VICTORY_DEPTH)
+    # Arriving at depth 15 wins nothing yet: its boss still stands
+    # between the hero and the stairs, and seals them.
+    assert not game.victory_achieved and not game.victory_pending
+    game.player.position = game.stairs
+    game.descend()
+    assert not game.victory_pending and game.level == VICTORY_DEPTH
+    # Fell the boss and take the stairs: the offer fires, and the
+    # hero is still on depth 15 while it is pending.
+    game.living_boss().hp = 0
+    game.descend()
     assert game.victory_achieved and game.victory_pending
-    assert game.score == run_score(15, 0, victory=True)
+    assert game.level == VICTORY_DEPTH
+    assert game.enemies_defeated == 1  # the boss itself
+    assert game.score == run_score(15, 1, victory=True)
     assert "Victory!" in game.log[-1]
     lines = game.victory_banner_lines()
     assert "Victory" in lines[0]
@@ -100,6 +132,10 @@ def test_expedition_victory_at_depth_15_and_continue():
     game.descend()
     assert game.player.position == position
     assert game.turn_count == turns and game.level == 15
+    # The boss's XP bought a level-up talent choice, answered
+    # before the win screen (the overlay takes input precedence).
+    if game.pending_talents:
+        assert game.choose_talent(0)
     # Enter banks the victory and play resumes endless.
     handle_key(pygame.K_RETURN, game)
     assert not game.victory_pending and game.victory_achieved
@@ -117,8 +153,8 @@ def test_finish_at_win_screen_records_victory_once(tmp_path):
         records_path=records,
         history_path=tmp_path / "history.json",
     )
+    win_at_victory_depth(game)
     game.enemies_defeated = 30
-    descend_to(game, VICTORY_DEPTH)
     fresh = handle_key(pygame.K_r, game)
     assert game.run_finished and not game.victory_pending
     assert fresh is not game and fresh.choosing_difficulty
@@ -144,7 +180,7 @@ def test_won_run_that_later_falls_records_victory_once(tmp_path):
         records_path=records,
         history_path=tmp_path / "history.json",
     )
-    descend_to(game, VICTORY_DEPTH)
+    win_at_victory_depth(game)
     assert game.continue_endless()
     game.player.hp = 0
     game._announce_death()
@@ -211,7 +247,7 @@ def test_save_round_trip_and_old_save(tmp_path):
     assert not loaded.victory_achieved
 
     won = Game(seed=7)
-    descend_to(won, VICTORY_DEPTH)
+    win_at_victory_depth(won)
     loaded = Game.from_save_data(won.to_save_data())
     assert loaded.victory_achieved and loaded.victory_pending
 
@@ -256,7 +292,7 @@ def test_draw_victory_screen_all_modes():
     for large in (False, True):
         for renderer in ("sprites", "shapes"):
             game = Game(seed=7, large_text=large)
-            descend_to(game, VICTORY_DEPTH)
+            win_at_victory_depth(game)
             before = (game.level, game.turn_count, game.victory_pending)
             draw(screen, game, font, renderer=renderer, now_ms=5000)
             assert (game.level, game.turn_count, game.victory_pending) == before
