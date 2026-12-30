@@ -159,6 +159,7 @@ from aetherfall.core.palette import (
     status_color,
     trap_color,
 )
+from aetherfall.core.sealed_vault import SealedVault
 from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.spawn_animation import BOSS_INNER_RING, ring_points
@@ -2770,6 +2771,66 @@ def draw_secret_door(
     pygame.draw.rect(screen, dim(color, 2), (left + 2, top + 2, tile - 4, tile - 4))
     pygame.draw.rect(screen, color, (left + 2, top + 2, tile - 4, tile - 4), 2)
     glyph = font.render("?", True, color)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2,
+         center[1] - glyph.get_height() // 2),
+    )
+
+
+def draw_sealed_door(
+    screen: pygame.Surface,
+    vault: SealedVault,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """A sealed vault door: barred slab with a gold seal ring.
+
+    Unlike the secret door, the sealed door is meant to be seen:
+    it advertises the gamble behind it. While sealed, a gold
+    ring (the wax-and-ward seal) sits over the bars; once broken,
+    it draws as an open frame like the other doors, so state is
+    shape, not color alone. ``§`` glyph in shapes mode.
+    """
+    left, top = vault.door[0] * tile, vault.door[1] * tile
+    center = _center(vault.door, tile)
+    base = semantic_color(palette, "door")
+    color = dim(base, 2) if dimmed else base
+    seal = dim(COLOR_ELITE, 2) if dimmed else COLOR_ELITE
+    if vault.opened:
+        pygame.draw.rect(
+            screen, dim(color, 3), (left + 3, top + 2, tile - 6, tile - 4)
+        )
+        pygame.draw.rect(
+            screen, color, (left + 3, top + 2, tile - 6, tile - 4), 2
+        )
+        return
+    if mode == RENDERER_SPRITES:
+        try:
+            pygame.draw.rect(
+                screen, dim(color, 2), (left + 3, top + 2, tile - 6, tile - 4)
+            )
+            pygame.draw.rect(
+                screen, color, (left + 3, top + 2, tile - 6, tile - 4), 2
+            )
+            for bar_y in (top + tile // 3, top + 2 * tile // 3):
+                pygame.draw.line(
+                    screen, color, (left + 4, bar_y), (left + tile - 4, bar_y), 2
+                )
+            pygame.draw.circle(
+                screen, seal, center, max(3, tile // 5), 2
+            )
+            pygame.draw.circle(screen, seal, center, 1)
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.rect(screen, dim(color, 2), (left + 2, top + 2, tile - 4, tile - 4))
+    pygame.draw.rect(screen, color, (left + 2, top + 2, tile - 4, tile - 4), 2)
+    glyph = font.render("§", True, seal)
     screen.blit(
         glyph,
         (center[0] - glyph.get_width() // 2,

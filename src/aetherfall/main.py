@@ -668,12 +668,23 @@ from aetherfall.core.savegame import (
     require_floor,
     require_in_bounds,
     rooms_from_data,
+    sealed_vault_from_dict,
+    sealed_vault_to_dict,
     secret_from_dict,
     secret_to_dict,
     shrine_from_dict,
     shrine_to_dict,
     trap_from_dict,
     trap_to_dict,
+)
+from aetherfall.core.sealed_vault import (
+    GUARDIAN_STREAM_OFFSET,
+    SealedVault,
+    SealedVaultSettings,
+    open_sealed_vault,
+    place_sealed_vault,
+    sealed_vault_at_door,
+    sealed_vault_settings_from_template,
 )
 from aetherfall.core.seasonal import (
     OFFERING_HEAL,
@@ -750,6 +761,7 @@ from aetherfall.core.touch import (
 from aetherfall.core.touch import (
     button_at,
     button_layout,
+    enemy_click_action,
     explored_path,
     tile_at_pixel,
 )
@@ -888,6 +900,7 @@ from aetherfall.sprites import (
     draw_panel,
     draw_particles,
     draw_pillar,
+    draw_sealed_door,
     draw_secret_door,
     draw_shrine,
     draw_spawn_animation,
@@ -1509,6 +1522,16 @@ def load_elite_settings() -> EliteSettings:
     if templates is None:
         return elite_settings_from_template(None)
     return elite_settings_from_template(templates.get("elite"))
+
+
+def load_sealed_vault_settings() -> SealedVaultSettings:
+    """Sealed-vault tuning from data/sealed_vault.json (defaults)."""
+    templates = _load_data("sealed_vault.json")
+    if templates is None:
+        return sealed_vault_settings_from_template(None)
+    return sealed_vault_settings_from_template(
+        templates.get("sealed_vault")
+    )
 
 
 def load_affix_settings() -> tuple[AffixSettings, ...]:
@@ -2173,6 +2196,7 @@ class Game:
         self.traps: list[Trap] = []
         self.doors: list[LockedDoor] = []
         self.secrets: list[SecretRoom] = []
+        self.sealed_vault: SealedVault | None = None
         self.shrines: list[Shrine] = []
         # Forge room (core/forge.py): rare anvil, additive save.
         self.forge: Forge | None = None
@@ -7768,6 +7792,12 @@ class Game:
             "doors": [door_to_dict(door) for door in self.doors],
             # Additive: older saves omit secrets and load with none.
             "secrets": [secret_to_dict(secret) for secret in self.secrets],
+            # Additive: older saves omit it and load with no vault.
+            "sealed_vault": (
+                sealed_vault_to_dict(self.sealed_vault)
+                if self.sealed_vault is not None
+                else None
+            ),
             "shrines": [shrine_to_dict(shrine) for shrine in self.shrines],
             "forge": forge_to_dict(self.forge),
 
@@ -8667,6 +8697,49 @@ class Game:
                     "Save has something on an unopened secret chest."
                 )
 
+        # Sealed vault is additive: older saves load with none.
+        # Placement guarantees the chamber is a dead end off a
+        # non-spawn room, so overlap with the stairs, a trap, a
+        # door/alcove, a shrine, or a secret room means a corrupt
+        # save, as does a door tile that disagrees with the grid.
+        sealed_vault_data = data.get("sealed_vault")
+        game.sealed_vault = (
+            sealed_vault_from_dict(sealed_vault_data, "sealed_vault")
+            if sealed_vault_data is not None
+            else None
+        )
+        if game.sealed_vault is not None:
+            vault = game.sealed_vault
+            require_in_bounds(game.grid, vault.door, "sealed_vault.door")
+            require_floor(game.grid, vault.entry, "sealed_vault.entry")
+            for tile in vault.tiles:
+                require_floor(game.grid, tile, "sealed_vault.tiles")
+            expected = FLOOR if vault.opened else WALL
+            if game.grid[vault.door[1]][vault.door[0]] != expected:
+                raise SaveError(
+                    "Save field 'sealed_vault' disagrees with the grid."
+                )
+            block = {vault.door, *vault.tiles}
+            if (
+                block & secret_tiles
+                or block & trap_positions
+                or block & door_tiles
+                or block & shrine_positions
+                or game.stairs in block
+            ):
+                raise SaveError("Save has a sealed vault on impossible tiles.")
+            if not vault.chest_opened and (
+                game.player.position == vault.chest
+                or any(
+                    enemy.is_alive and enemy.position == vault.chest
+                    for enemy in game.enemies
+                )
+                or any(item.position == vault.chest for item in game.items)
+            ):
+                raise SaveError(
+                    "Save has something on an unopened vault chest."
+                )
+
         # Forge is additive: older saves load with none. It may
         # share its tile with the hero/enemy/item, never with the
         # stairs, a trap, a door/alcove, a shrine, a pillar, or
@@ -9449,6 +9522,7 @@ class Game:
         self.stairs = TUTORIAL_STAIRS
         self.doors = []
         self.secrets = []
+        self.sealed_vault = None
         self.enemies = [
             self._tutorial_dummy(MELEE_DUMMY, MELEE_DUMMY_HP, "cave_bat"),
             self._tutorial_dummy(
@@ -9677,6 +9751,7 @@ class Game:
             self.items = []
         self.stairs = ARENA_GATE_TILE
         self.doors = []
+        self.sealed_vault = None
         self.enemies = self._spawn_arena_wave()
         self.traps = []
         self.shrines = []
@@ -9873,6 +9948,36 @@ class Game:
         )
         self.secrets = [secret] if secret is not None else []
 
+        # Sealed vault after secrets, own RNG stream (level seed
+        # + 28), on wall mass nothing else claimed and claimed
+        # against everything placed after it — a dead-end chamber
+        # off a non-spawn room, so a seed's layout/spawns never
+        # move and the stairs are never inside it. The elite
+        # guardian is appended after the normal spawns (template
+        # stream + 29), so the elite/affix streams stay aligned
+        # to the spawns they were tuned on. See
+        # core/sealed_vault.py.
+        if secret is not None:
+            claimed.add(secret.door)
+            claimed.update(secret.tiles)
+        sealed = place_sealed_vault(
+            self.grid,
+            self.rooms,
+            seed=self._level_seed() + 28,
+            level=self.level,
+            occupied=claimed,
+            settings=load_sealed_vault_settings(),
+            boss_floor=self.level % 5 == 0,
+        )
+        self.sealed_vault = sealed
+        if sealed is not None:
+            claimed.add(sealed.door)
+            claimed.update(sealed.tiles)
+            guardian = self._spawn_vault_guardian(sealed)
+            # Normal spawns carry uids 1..N (see _spawn_enemies);
+            # the guardian takes the next one, like a summon.
+            guardian.uid = len(self.enemies) + 1
+            self.enemies.append(guardian)
 
         # Forge room truly last, own RNG stream (level seed + 26),
         # on a tile nothing else claimed (decor included), so a
@@ -10093,6 +10198,33 @@ class Game:
             )
             self._play("boss_seal")
             return
+        victory_depth = self.mode_settings.victory_depth
+        if (
+            victory_depth is not None
+            and self.level == victory_depth
+            and not self.victory_achieved
+        ):
+            # The victory floor is cleared: its boss has fallen (a
+            # living boss seals these stairs, checked above), so
+            # taking the stairs down wins the run. The offer pauses
+            # here, before the descent's turn is spent: finishing
+            # ends the run at the victory depth, and continuing
+            # endless banks the win and lets a fresh descend take
+            # the stairs for real. Offered once per run — a run
+            # already past the victory depth never sees it.
+            self.victory_achieved = True
+            self.victory_pending = True
+            self.visual_effects.queue_burst(
+                "descend", self.player.position
+            )
+            self.log.append(
+                f"Victory! The depth {victory_depth} boss has "
+                f"fallen and the stairs are yours — the "
+                f"{self.run_mode_label} is won ({self.score} pts). "
+                "Enter continues endless; R finishes the run."
+            )
+            self._play("shrine")
+            return
         # Descending takes a turn, so poison ticks before the hero leaves
         # this floor. Enemies on the new floor do not get a free turn.
         # In co-op the round only completes after both heroes acted
@@ -10298,23 +10430,6 @@ class Game:
         self._play("descend")
         self._quest_check()
         self._check_low_hp()
-        victory_depth = self.mode_settings.victory_depth
-        if (
-            victory_depth is not None
-            and self.level >= victory_depth
-            and not self.victory_achieved
-        ):
-            self.victory_achieved = True
-            self.victory_pending = True
-            self.visual_effects.queue_burst(
-                "descend", self.player.position
-            )
-            self.log.append(
-                f"Victory! You reached depth {victory_depth} — "
-                f"the Expedition is won ({self.score} pts). "
-                "Enter continues endless; R finishes the run."
-            )
-            self._play("shrine")
         if self.coop:
             # Descending spent the descender's action; foes on the
             # new floor get no free turn either way.
@@ -10334,6 +10449,67 @@ class Game:
             ):
                 return position
         return None
+
+    def _spawn_vault_guardian(self, vault: SealedVault) -> Fighter:
+        """The sealed vault's elite guardian (core/sealed_vault.py).
+
+        The template is picked on its own stream (level seed + 29)
+        from the deepest room's tier pool, preferring the tuned
+        minimum tier, scaled like a normal spawn, then made elite
+        directly: the guardian is elite by role, not by roll, so
+        the elite/affix streams (+ 4/+ 15) stay aligned to the
+        normal spawns. Its affix rolls on the guardian stream
+        too, so like every spawned elite it always carries one.
+        """
+        templates = load_enemy_templates()
+        vault_settings = load_sealed_vault_settings()
+        max_tier = 1 + 2 + (self.level - 1)
+        pool = [
+            key
+            for key in sorted(templates)
+            if templates[key].get("tier", 1) <= max_tier
+            and not templates[key].get("boss", False)
+        ]
+        preferred = [
+            key
+            for key in pool
+            if templates[key].get("tier", 1)
+            >= vault_settings.guardian_min_tier
+        ]
+        rng = random.Random(self._level_seed() + GUARDIAN_STREAM_OFFSET)
+        key = rng.choice(preferred or pool)
+        affix = roll_affix(rng, load_affix_settings())
+        template = templates[key]
+        hp_bonus = self.settings.enemy_hp_bonus(self.level)
+        attack_bonus = self.settings.enemy_attack_bonus(self.level)
+        hp = template["hp"] + hp_bonus
+        ranged_attack = template.get("ranged_attack")
+        guardian = apply_behavior(
+            Fighter(
+                name=template["name"],
+                hp=hp,
+                max_hp=hp,
+                attack=template["attack"] + attack_bonus,
+                defense=template["defense"],
+                speed=template["speed"],
+                position=vault.guardian,
+                color=tuple(template["color"]),
+                key=key,
+                ranged_range=template.get("ranged_range", 0),
+                ranged_attack=(
+                    None
+                    if ranged_attack is None
+                    else ranged_attack + attack_bonus
+                ),
+                inflicts_status=status_template(
+                    template.get("status_on_hit")
+                ),
+                behavior=normalize_behavior(template.get("behavior")),
+            ),
+            template,
+        )
+        apply_elite(guardian, load_elite_settings(), affix)
+        return guardian
 
     def _spawn_enemies(self) -> list[Fighter]:
         templates = load_enemy_templates()
@@ -13602,8 +13778,10 @@ class Game:
         """Dispatch one mouse click / touch tap; True if it acted.
 
         Left tap: on-screen button, menu row, adjacent enemy
-        (bump-attack), visible enemy in bow range (shoot it),
-        farther visible enemy (walk up and attack), explored
+        (bump-attack), visible enemy in bow range (select it as
+        the bow target — a second tap on the selected target
+        shoots, like the shoot key), farther visible enemy
+        (walk up and attack), explored
         floor/stairs/loot (click-to-move), own tile (wait), locked
         door beside the hero (unlock attempt). Right tap: inspect
         a visible enemy, otherwise cancel walk/targeting. Taps on
@@ -13660,16 +13838,38 @@ class Game:
             self.cancel_touch_path()
             dx = tile[0] - self.player.position[0]
             dy = tile[1] - self.player.position[1]
-            if abs(dx) + abs(dy) == 1:
+            action = enemy_click_action(
+                adjacent=abs(dx) + abs(dy) == 1,
+                in_bow_targets=(
+                    self.bow() is not None
+                    and self.arrow_count() > 0
+                    and enemy in self.bow_targets()
+                ),
+                targeting=self.targeting_mode,
+                already_selected=self.selected_target is enemy,
+            )
+            if action == "bump_attack":
                 self.player_move(dx, dy)
                 return True
-            if (
-                self.bow() is not None
-                and self.arrow_count() > 0
-                and enemy in self.bow_targets()
-            ):
+            if action == "select_target":
+                # Explicit targeting, like Tab: selecting is free
+                # and never fires; the shot needs a second click
+                # on the selected target or the shoot key/button.
                 self.targeting_mode = True
                 self.selected_target = enemy
+                shot_range = distance(
+                    self.player.position, enemy.position
+                )
+                self.log.append(
+                    f"Targeting {enemy.name} ({shot_range:.1f} "
+                    f"tiles, HP {enemy.hp}/{enemy.max_hp}). Click "
+                    f"it again or press "
+                    f"{self._key_text('shoot')} to shoot, "
+                    f"{self._key_text('cancel')} cancels."
+                )
+                self._play("target")
+                return True
+            if action == "confirm_shot":
                 self.shoot()
                 return True
             if self._queue_touch_path(tile, attack_target=enemy):
@@ -13754,6 +13954,26 @@ class Game:
                 "The cracked wall grinds aside — a secret room!"
                 if was_revealed
                 else "The wall gives way — a secret room hides behind it!"
+            )
+            self._play("pickup")
+            self.visual_effects.queue_burst("pickup", target)
+            self._pick_up_items()
+            self._update_fov()
+            self._spot_traps()
+            self._finish_player_turn()
+            return
+        vault = sealed_vault_at_door(self.sealed_vault, target)
+        if vault is not None and not vault.opened:
+            # Bumping the sealed door breaks the seal and the hero
+            # steps through, spending the turn like unlocking a
+            # door. The seal is no lock — the elite guardian
+            # inside is the price of the chest beyond it.
+            open_sealed_vault(self.grid, vault)
+            self.cancel_targeting(log=False)
+            self.player.position = target
+            self.log.append(
+                "You break the vault's seal and step inside. "
+                "An elite guardian watches the chest!"
             )
             self._play("pickup")
             self.visual_effects.queue_burst("pickup", target)
@@ -13887,6 +14107,14 @@ class Game:
             if chamber and not secret.opened:
                 tiles.append(secret.door)
                 tiles.extend(secret.tiles)
+        vault = self.sealed_vault
+        if vault is not None:
+            # Same rules: never teleport onto the chest (it would
+            # skip the guardian), and never into a sealed chamber.
+            tiles.append(vault.chest)
+            if chamber and not vault.opened:
+                tiles.append(vault.door)
+                tiles.extend(vault.tiles)
         return tiles
 
     def _note_secret_hint(self) -> None:
@@ -14210,6 +14438,10 @@ class Game:
         # Stepping onto the boss chest opens it (same pass as
         # pickups, so move/dash/door entries all reach it).
         self._open_boss_chest()
+        # Same for the sealed vault's chest: the guardian is a
+        # threat, not a lock, so stepping on the chest claims it
+        # even with the guardian still standing.
+        self._open_sealed_vault_chest()
 
     def hero_rank(self) -> str:
         """Hunter rank letter for the hero's current level."""
@@ -14342,6 +14574,66 @@ class Game:
             claimed.append(f"{arrows} arrows")
         self.log.append(
             "You open the boss chest: " + ", ".join(claimed) + "."
+        )
+        self.visual_effects.queue_burst("pickup", self.player.position)
+        self._play("pickup")
+
+    def _open_sealed_vault_chest(self) -> None:
+        """Open the sealed vault's chest when the hero stands on it.
+
+        Grants the chest's above-tier gear piece (equipped when it
+        beats the current piece, following the normal equip rules;
+        otherwise it drops as a floor item on the chest tile) plus
+        its consumables and arrows, exactly once — the boss
+        chest's terms, behind an elite instead of a boss.
+        """
+        vault = self.sealed_vault
+        if (
+            vault is None
+            or vault.chest_opened
+            or self.player.position != vault.chest
+        ):
+            return
+        vault.chest_opened = True
+        templates = load_item_templates()
+        claimed = []
+        gear_key = vault.gear_key
+        gear_template = templates.get(gear_key)
+        if gear_template is not None:
+            gear = item_from_template(gear_key, gear_template, vault.chest)
+            equip = (
+                equip_armor if gear.kind == "armor" else equip_weapon
+            )
+            equipped, message, replaced_key = equip(self.player, gear)
+            self.log.append(message)
+            if equipped:
+                self._play("equip")
+                if replaced_key:
+                    replaced = templates.get(replaced_key)
+                    if replaced is not None:
+                        self.items.append(
+                            item_from_template(
+                                replaced_key, replaced, vault.chest
+                            )
+                        )
+                claimed.append(gear.name)
+            else:
+                # Not an upgrade: the piece stays on the floor here.
+                self.items.append(gear)
+                claimed.append(f"{gear.name} (left on the floor)")
+        for key in vault.consumables:
+            template = templates.get(key)
+            if template is None:
+                continue
+            self.inventory[key] = self.inventory.get(key, 0) + 1
+            claimed.append(template["name"])
+        if vault.arrows:
+            self.inventory["arrows"] = (
+                self.inventory.get("arrows", 0) + vault.arrows
+            )
+            claimed.append(f"{vault.arrows} arrows")
+        self.log.append(
+            "You open the vault chest: " + ", ".join(claimed) + "."
         )
         self.visual_effects.queue_burst("pickup", self.player.position)
         self._play("pickup")
@@ -15862,9 +16154,19 @@ class Game:
                 if trap.revealed and trap.position in self.explored
             ),
             "doors": sorted(
-                (door.position, door.locked)
-                for door in self.doors
-                if door.position in self.explored
+                [
+                    (door.position, door.locked)
+                    for door in self.doors
+                    if door.position in self.explored
+                ]
+                + (
+                    # The sealed door marks like a locked door:
+                    # filled center until the seal breaks.
+                    [(self.sealed_vault.door, not self.sealed_vault.opened)]
+                    if self.sealed_vault is not None
+                    and self.sealed_vault.door in self.explored
+                    else []
+                )
             ),
             "shrines": sorted(
                 (shrine.position, shrine.spent)
@@ -15892,11 +16194,17 @@ class Game:
             ),
             # An unopened boss chest marks once its tile is
             # explored; an opened chest is claimed and unmarked.
+            # The sealed vault's chest marks the same way (the two
+            # never share a floor: vaults skip boss floors).
             "chest": (
                 self.boss_chest["position"]
                 if self.boss_chest is not None
                 and not self.boss_chest["opened"]
                 and self.boss_chest["position"] in self.explored
+                else self.sealed_vault.chest
+                if self.sealed_vault is not None
+                and not self.sealed_vault.chest_opened
+                and self.sealed_vault.chest in self.explored
                 else None
 
             ),
@@ -17445,6 +17753,28 @@ def draw(
                     dimmed=secret.chest not in game.visible,
                     palette=palette,
                 )
+    if game.sealed_vault is not None:
+        # The sealed vault advertises itself (the opposite of the
+        # secret room): the sealed door draws as soon as its tile
+        # is explored, the chamber trim and chest once seen.
+        vault = game.sealed_vault
+        if vault.door in game.explored:
+            draw_sealed_door(
+                board, vault, font, tile=TILE_SIZE, mode=mode,
+                dimmed=vault.door not in game.visible, palette=palette,
+            )
+        for position in vault.tiles:
+            if position in game.explored:
+                draw_vault_trim(
+                    board, position, tile=TILE_SIZE, mode=mode,
+                    dimmed=position not in game.visible,
+                )
+        if vault.chest in game.explored:
+            draw_chest(
+                board, vault, font, tile=TILE_SIZE, mode=mode,
+                dimmed=vault.chest not in game.visible,
+                palette=palette,
+            )
     # Room variety: explored-only like doors/stairs, dimmed from
     # memory, so none of it ever reveals unseen layout.
     for position, kind in game.decor.items():
@@ -20974,7 +21304,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "run mode selected on the run-start menu: expedition "
-            "(reach depth 15 to win, then continue endless) or "
+            "(clear depth 15 to win, then continue endless) or "
             "endless (score attack, no victory interruption). "
             "Pressing E on the menu toggles it."
         ),
