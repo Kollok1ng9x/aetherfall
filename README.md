@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.37.1). Descend floor by floor, fight what
+> Status: early development (v0.38.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -614,6 +614,10 @@ aetherfall --reduced-motion      # still sprite animation (saved; F3 toggles)
 | L (at run start) | Inspect overlay (free) |
 | P (at run start) | Records overlay (free) |
 | F1 (at run start) | Help overlay (free) |
+| Left click / tap a tile | Walk there over explored floor (click-to-move); click your own tile to wait a turn |
+| Left click / tap an enemy | Adjacent: attack it. In bow range: select it as the bow target (free) — click the selected target again to shoot |
+| Right click / right tap | Inspect a visible enemy (free); anywhere else it cancels a walk or targeting |
+| On-screen buttons | Potion, Bow, Wait, Inspect, Descend — same rules and costs as their keys |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`

@@ -6,6 +6,42 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-30
+
+### Added
+
+- Sealed Vault: from level 3, some non-boss floors seal a small
+  optional chamber behind a gold-ringed door. Bumping the door
+  breaks the seal (no key needed); inside, an elite guardian
+  watches a chest holding gear one tier band ahead of the
+  floor's, plus potions and arrows. The vault is a dead end by
+  construction — the stairs are never inside and a run can
+  ignore it completely. Placement is deterministic per seed
+  (its own RNG stream), tuning lives in
+  `data/sealed_vault.json`, and saves gain an additive
+  `sealed_vault` field, so older saves keep loading.
+
+### Changed
+
+- Mouse/touch targeting is now explicit, mirroring the keyboard
+  contract: clicking an enemy in bow range selects it as the bow
+  target for free (like Tab) instead of firing immediately. A
+  second click on the selected target — or the shoot key / Bow
+  button — looses the arrow, and cancelling works exactly as
+  with keyboard targeting. The click-to-intent mapping is a pure
+  function in `core/touch.py` (`enemy_click_action`). Clicking
+  the hero still waits a turn, click-to-move still routes only
+  over explored floor, and clicks still cannot buy from the
+  merchant or choose a relic — those stay keyboard/menu driven.
+- Expedition victory now requires clearing depth 15 — defeating
+  its boss and taking the stairs down — instead of merely
+  reaching the floor. The win offer (finish the run as a victory,
+  or bank the win and keep descending endless) appears at the
+  stairs with the hero still on depth 15, is offered once per
+  run, and never fires for a run already past depth 15, such as
+  a save written before this change. Endless mode, generation,
+  balance, scoring, and the records format are unchanged.
+
 ## [0.37.1] - 2026-12-25
 
 ### Fixed
