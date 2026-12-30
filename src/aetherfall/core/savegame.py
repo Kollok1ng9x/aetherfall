@@ -64,6 +64,11 @@ from aetherfall.core.enemy_wave2 import BEHAVIORS as WAVE2_BEHAVIORS
 from aetherfall.core.forge import FORGE_CHOICES, FORGE_MAX_TIER, Forge
 from aetherfall.core.gods import GodShrine, validate_offered
 from aetherfall.core.items import Item
+from aetherfall.core.leveling import (
+    ARMOR_TIERS,
+    CHEST_CONSUMABLES,
+    WEAPON_TIERS,
+)
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
 from aetherfall.core.merchant import Merchant, StockEntry
 from aetherfall.core.npcs import (
@@ -72,6 +77,7 @@ from aetherfall.core.npcs import (
     Npc,
     NpcQuest,
 )
+from aetherfall.core.sealed_vault import SealedVault
 from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
@@ -290,6 +296,21 @@ def secret_to_dict(secret: SecretRoom) -> JsonObject:
         "opened": secret.opened,
         "chest_opened": secret.chest_opened,
         "hinted": secret.hinted,
+    }
+
+
+def sealed_vault_to_dict(vault: SealedVault) -> JsonObject:
+    return {
+        "door": list(vault.door),
+        "entry": list(vault.entry),
+        "tiles": [list(tile) for tile in vault.tiles],
+        "chest": list(vault.chest),
+        "guardian": list(vault.guardian),
+        "gear_key": vault.gear_key,
+        "consumables": list(vault.consumables),
+        "arrows": vault.arrows,
+        "opened": vault.opened,
+        "chest_opened": vault.chest_opened,
     }
 
 
@@ -1015,6 +1036,77 @@ def secret_from_dict(data: JsonObject, field: str) -> SecretRoom:
         f"Save field '{field}.door' does not face its entry tile.",
     )
     return secret
+
+
+def sealed_vault_from_dict(data: JsonObject, field: str) -> SealedVault:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    tiles_data = data.get("tiles")  # type: ignore[union-attr]
+    _require(
+        isinstance(tiles_data, list) and len(tiles_data) == 6,
+        f"Save field '{field}.tiles' must list the 6 chamber tiles.",
+    )
+    tiles = tuple(
+        _as_position(entry, f"{field}.tiles[{index}]")
+        for index, entry in enumerate(tiles_data)  # type: ignore[arg-type]
+    )
+    _require(
+        len(set(tiles)) == len(tiles),
+        f"Save field '{field}.tiles' has a duplicate tile.",
+    )
+    gear_key = data.get("gear_key")  # type: ignore[union-attr]
+    _require(
+        gear_key in WEAPON_TIERS or gear_key in ARMOR_TIERS,
+        f"Save field '{field}.gear_key' is unknown: {gear_key!r}.",
+    )
+    consumables_data = data.get("consumables", list(CHEST_CONSUMABLES))  # type: ignore[union-attr]
+    _require(
+        isinstance(consumables_data, list)
+        and all(key in CHEST_CONSUMABLES for key in consumables_data),
+        f"Save field '{field}.consumables' must be known item keys.",
+    )
+    vault = SealedVault(
+        door=_as_position(data.get("door"), f"{field}.door"),  # type: ignore[union-attr]
+        entry=_as_position(data.get("entry"), f"{field}.entry"),  # type: ignore[union-attr]
+        tiles=tiles,
+        chest=_as_position(data.get("chest"), f"{field}.chest"),  # type: ignore[union-attr]
+        guardian=_as_position(data.get("guardian"), f"{field}.guardian"),  # type: ignore[union-attr]
+        gear_key=gear_key,  # type: ignore[arg-type]
+        consumables=tuple(consumables_data),
+        arrows=_as_int(data.get("arrows", 0), f"{field}.arrows", minimum=0),  # type: ignore[union-attr]
+        opened=_as_bool(data.get("opened", False), f"{field}.opened"),  # type: ignore[union-attr]
+        chest_opened=_as_bool(  # type: ignore[union-attr]
+            data.get("chest_opened", False), f"{field}.chest_opened"
+        ),
+    )
+    # State the game itself can never produce is a corrupt save:
+    # the chest waits behind the sealed door, and both the chest
+    # and the guardian stand inside the chamber.
+    _require(
+        not vault.chest_opened or vault.opened,
+        f"Save field '{field}' has an opened chest behind a sealed door.",
+    )
+    _require(
+        vault.chest in vault.tiles,
+        f"Save field '{field}.chest' is outside the chamber.",
+    )
+    _require(
+        vault.guardian in vault.tiles and vault.guardian != vault.chest,
+        f"Save field '{field}.guardian' is outside the chamber "
+        "or on the chest.",
+    )
+    _require(
+        vault.door not in vault.tiles
+        and vault.entry not in vault.tiles
+        and vault.door != vault.entry,
+        f"Save field '{field}' has overlapping door/entry/chamber tiles.",
+    )
+    _require(
+        abs(vault.door[0] - vault.entry[0])
+        + abs(vault.door[1] - vault.entry[1])
+        == 1,
+        f"Save field '{field}.door' does not face its entry tile.",
+    )
+    return vault
 
 
 def shrine_from_dict(data: JsonObject, field: str) -> Shrine:

@@ -1,9 +1,10 @@
 """Run modes: Expedition (a win at depth 15) and Endless score attack.
 
 Expedition is the default and preserves the classic open-ended
-descent until the victory depth: reaching depth
-:data:`VICTORY_DEPTH` wins the run, after which the player may
-finish there or keep descending endlessly with the victory banked.
+descent until the victory depth: clearing depth
+:data:`VICTORY_DEPTH` — defeating its boss and taking the stairs
+down — wins the run, after which the player may finish there or
+keep descending endlessly with the victory banked.
 Endless (score attack) skips the victory interruption entirely;
 the run is scored from the first floor and ends only in death.
 
@@ -42,7 +43,7 @@ RUN_MODES: dict[str, RunMode] = {
     "expedition": RunMode(
         key="expedition",
         label="Expedition",
-        description=f"reach depth {VICTORY_DEPTH} to win, then descend on",
+        description=f"clear depth {VICTORY_DEPTH} to win, then descend on",
         victory_depth=VICTORY_DEPTH,
     ),
     "endless": RunMode(

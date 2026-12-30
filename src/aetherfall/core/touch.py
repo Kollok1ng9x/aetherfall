@@ -119,6 +119,33 @@ def button_at(
     return None
 
 
+def enemy_click_action(
+    *,
+    adjacent: bool,
+    in_bow_targets: bool,
+    targeting: bool,
+    already_selected: bool,
+) -> str:
+    """What a left click on a visible enemy means.
+
+    Targeting stays explicit, mirroring the keyboard contract: a
+    legal bow target is only *selected* on the first click (free,
+    like Tab) and never shot; a click on the already-selected
+    target while targeting confirms the shot (like the shoot
+    key). Adjacent enemies are bump-attacked, exactly like a
+    movement key. Anything else walks up to attack. Returns one
+    of "bump_attack", "select_target", "confirm_shot",
+    "walk_to_attack".
+    """
+    if adjacent:
+        return "bump_attack"
+    if in_bow_targets:
+        if targeting and already_selected:
+            return "confirm_shot"
+        return "select_target"
+    return "walk_to_attack"
+
+
 def _heuristic(a: Point, b: Point) -> int:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
