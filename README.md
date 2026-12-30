@@ -72,12 +72,17 @@ actively looked after:
   never tinted, the shapes fallback stays flat and unchanged, and
   because the biome derives from depth alone, seeds, spawns, and
   saves are untouched — a pre-0.18.0 save loads with the right theme
-- Ten enemy types — cave bats, goblins, slimes, skeleton archers,
+- 17 enemy types — cave bats, goblins, slimes, skeleton archers,
   cultists, ember imps (telegraphed ranged poison), venom vipers
   (tier 2; fast, fragile melee poison strikers that must close to
-  bite and die in two hits), frost wraiths
-  (tier 3; telegraphed ranged freeze), obsidian golems and the
-  Aether Warden boss — defined in `data/enemies.json`
+  bite and die in two hits), thornback beetles (tier 2; slow and
+  well armored), murk splitters (tier 2; burst into two smaller
+  copies when killed), frost wraiths
+  (tier 3; telegraphed ranged freeze), obsidian golems, bulwark
+  knights (tier 3; slow, behind a 10-point shield), rift callers
+  (tier 3; fragile ranged casters that call cave bats) and four
+  bosses: the Aether Warden, the Pyre Tyrant, the Rime Revenant and
+  the final boss, the Null Sovereign — defined in `data/enemies.json`
 - Ranged combat with line of sight: skeleton archers **aim for a turn**
   (line, `!` marker, log warning) before firing, so you can break their
   line of sight, close in, or shoot first with your own bow. **F** is a
