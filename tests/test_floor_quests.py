@@ -37,7 +37,7 @@ def test_quest_choice_is_deterministic_and_feasible():
     }
     assert kinds == {
         "clear_floor", "untouched", "elite_hunter",
-        "find_vault", "find_merchant",
+        "find_vault", "find_merchant", "bounty",
     }
     # Level 1 never asks a new player to stay untouched.
     level1 = {

@@ -77,6 +77,7 @@ def test_legend_names_every_marker_shape():
         "campfire": "kite",
         "seasonal": "octagon",
         "aether_font": "basin",
+        "bounty": "crosshair",
     }
     # Every current shape kind is accounted for above.
     assert set(shape_words) == set(MARKER_SHAPES)
@@ -107,6 +108,7 @@ def test_unexplored_content_stays_unmarked():
     if game.stairs != hero:
         assert markers["stairs"] is None
     assert markers["boss"] in (None, hero)
+    assert markers["bounty"] in (None, hero)
     assert markers["chest"] in (None, hero)
     assert markers["merchant"] in (None, hero)
     assert markers["aether_font"] in (None, hero)

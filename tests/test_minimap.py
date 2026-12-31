@@ -75,7 +75,8 @@ def test_markers_only_reveal_explored_stairs():
     # revealed and explored (none are revealed at spawn), and
     # shrines only once explored (none spawn on level 1).
     assert set(markers) == {
-        "explored", "visible", "hero", "stairs", "boss", "traps", "doors",
+        "explored", "visible", "hero", "stairs", "boss", "bounty",
+        "traps", "doors",
         "shrines", "ward_shrines", "chest", "features", "secrets",
         "seasonal",
 
@@ -104,6 +105,9 @@ def test_markers_only_reveal_explored_stairs():
 
     # Fonts start at level 2: no marker on the first floor.
     assert markers["aether_font"] is None
+
+    # No bounty quest on the first floor: no crosshair.
+    assert markers["bounty"] is None
 
     # No seasonal event by default: no offering marker.
     assert markers["seasonal"] == []

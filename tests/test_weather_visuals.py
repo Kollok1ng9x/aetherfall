@@ -105,8 +105,11 @@ def test_rain_drips_land_as_splash_rings():
 
 def test_ash_fall_grey_with_warm_cooling_flakes():
     marks = _marks("ember_halls")
-    assert {mark.kind for mark in marks} == {"ash_flake"}
-    colors = {mark.color for mark in marks}
+    # The flakes proper (the Ashfall mote layer rides on top;
+    # see test_ashfall_weather.py).
+    flakes = [m for m in marks if m.kind == "ash_flake"]
+    assert flakes
+    colors = {mark.color for mark in flakes}
     # Mostly pale grey ash (near-neutral channels, unlike the
     # orange ambient embers), a few still-warm flakes.
     grey = [c for c in colors if max(c) - min(c) <= 16]
