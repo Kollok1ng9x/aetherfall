@@ -278,19 +278,19 @@ def test_final_boss_holds_depth_20_and_40_unless_opted_out():
         assert not boss.is_champion
         assert boss.inflicts_status.key == "frozen"
         assert boss.ranged_range == 6
-    # Cycle floors around it keep the three-boss rotation.
+    # Cycle floors around it keep the four-boss rotation.
     assert game_on_level(15).boss_enemy().key == "frost_revenant"
-    assert game_on_level(25).boss_enemy().key == "pyre_tyrant"
-    assert game_on_level(30).boss_enemy().key == "frost_revenant"
-    # Opt-out restores the classic cycle at depth 20.
+    assert game_on_level(25).boss_enemy().key == "gloom_herald"
+    assert game_on_level(30).boss_enemy().key == "aether_warden"
+    # Opt-out gives depth 20 to the cycle's fourth slot instead.
     opted = game_on_level(20, final_boss=False).boss_enemy()
-    assert opted.key == "aether_warden"
-    # Conservative trade vs the Warden it replaces at depth 20:
-    # tankier and harder-hitting, at the Warden's own telegraph
+    assert opted.key == "gloom_herald"
+    # Conservative trade vs the Herald it replaces at depth 20:
+    # tankier and harder-hitting, at the same telegraph
     # range — a step up, not a wall.
     sovereign = game_on_level(20).boss_enemy()
     assert sovereign.max_hp > opted.max_hp
-    assert sovereign.attack == opted.attack + 2
+    assert sovereign.attack == opted.attack + 3
     assert sovereign.ranged_range == opted.ranged_range
 
 

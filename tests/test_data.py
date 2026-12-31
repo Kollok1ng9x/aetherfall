@@ -103,6 +103,8 @@ def test_status_effects_have_required_fields():
             status.get("damage_per_turn", 0) > 0
             or status.get("healing_per_turn", 0) > 0
             or status.get("skips_turn")
+            or status.get("defense_delta", 0) != 0
+            or status.get("foes_half_pace")
         ), key
         assert status["duration"] > 0, key
     assert statuses["regeneration"]["healing_per_turn"] > 0
@@ -117,16 +119,18 @@ def test_cultist_stuns_and_stun_bomb_inflicts_stun():
     assert items["stun_bomb"]["status_on_hit"] == "stun"
 
 
-def test_three_rotating_bosses_are_defined_with_existing_systems():
+def test_four_rotating_bosses_are_defined_with_existing_systems():
     enemies = load("enemies.json")
     bosses = {key: enemy for key, enemy in enemies.items() if enemy.get("boss")}
     assert list(bosses) == [
-        "aether_warden", "pyre_tyrant", "frost_revenant", "null_sovereign",
+        "aether_warden", "pyre_tyrant", "frost_revenant",
+        "gloom_herald", "null_sovereign",
     ]
-    # boss_cycle fixes the rotation (5 Warden, 10 Tyrant, 15 Revenant);
-    # the final boss carries no cycle and holds depth 20 instead.
+    # boss_cycle fixes the rotation (5 Warden, 10 Tyrant, 15
+    # Revenant, 25 Herald); the final boss carries no cycle and
+    # holds depth 20 instead, without consuming a rotation slot.
     cycle = [boss for boss in bosses.values() if not boss.get("final_boss")]
-    assert [boss["boss_cycle"] for boss in cycle] == [0, 1, 2]
+    assert [boss["boss_cycle"] for boss in cycle] == [0, 1, 2, 3]
     assert bosses["null_sovereign"]["final_boss"] is True
 
     warden = bosses["aether_warden"]
@@ -149,6 +153,15 @@ def test_three_rotating_bosses_are_defined_with_existing_systems():
     assert revenant["attack"] < warden["attack"]
     assert revenant["ranged_attack"] < tyrant["ranged_attack"]
     assert revenant["hp"] < warden["hp"]
+    herald = bosses["gloom_herald"]
+    assert herald["ranged_range"] >= 2
+    # The Herald's threat is its gloom marks, not a status: it is
+    # the tankiest cycle boss (most HP, joint-best armor) and pays
+    # for it with the joint-lightest melee and no status on hit.
+    assert "status_on_hit" not in herald
+    assert herald["hp"] > warden["hp"]
+    assert herald["defense"] >= tyrant["defense"]
+    assert herald["attack"] <= warden["attack"]
 
 
 def test_ember_imp_is_ranged_poison_from_data_alone():

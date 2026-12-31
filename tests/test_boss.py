@@ -26,14 +26,20 @@ def test_boss_spawns_only_every_fifth_level():
         10: ("pyre_tyrant", "Pyre Tyrant"),
         15: ("frost_revenant", "Rime Revenant"),
         20: ("null_sovereign", "Null Sovereign"),
-        25: ("pyre_tyrant", "Pyre Tyrant"),
-        30: ("frost_revenant", "Rime Revenant"),
+        # Final-boss floors do not consume a rotation slot, so the
+        # cycle continues Herald, Warden, Tyrant, Revenant, Herald.
+        25: ("gloom_herald", "Gloom Herald"),
+        30: ("aether_warden", "Aether Warden"),
+        35: ("pyre_tyrant", "Pyre Tyrant"),
+        45: ("frost_revenant", "Rime Revenant"),
+        50: ("gloom_herald", "Gloom Herald"),
     }
     for level, (key, name) in rotation.items():
         game = game_on_level(level)
         bosses = [enemy for enemy in game.enemies if enemy.is_boss]
         assert len(bosses) == 1
-        # Bosses rotate by boss_cycle: Warden, Tyrant, Revenant, ...
+        # Bosses rotate by boss_cycle: Warden, Tyrant, Revenant,
+        # Herald, ...
         assert bosses[0].key == key
         assert bosses[0].name == name
 
@@ -99,14 +105,15 @@ def test_boss_generation_is_deterministic_and_scales_gently():
     assert revenant.inflicts_status.key == "frozen"
     assert not revenant.boss_phase_triggered
 
-    # Level 20 cycles back to the Warden with the usual growth
-    # (final boss opted out: it holds depth 20 by default).
+    # Level 20 with the final boss opted out is a cycle floor:
+    # the rotation's fourth slot, the Gloom Herald, with the usual
+    # growth (it holds depth 20 by default, see test_endgame).
     twentieth = Game(seed=123, final_boss=False)
     twentieth.level = 20
     twentieth._generate_level()
-    assert twentieth.boss_enemy().key == "aether_warden"
-    assert twentieth.boss_enemy().max_hp == 78  # 48 + 3 * 10
-    assert twentieth.boss_enemy().attack == first.boss_enemy().attack + 3
+    assert twentieth.boss_enemy().key == "gloom_herald"
+    assert twentieth.boss_enemy().max_hp == 80  # 50 + 3 * 10
+    assert twentieth.boss_enemy().attack == 11  # 7 + 4 growth
 
 
 def test_boss_seals_stairs_without_spending_a_turn_then_unblocks():

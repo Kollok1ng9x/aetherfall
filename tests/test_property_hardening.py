@@ -593,8 +593,18 @@ def _all_paths(data, prefix=()):
 def _set_path(data, path, value):
     target = data
     for step in path[:-1]:
-        target = target[step]
-    target[path[-1]] = value
+        # An earlier mutation in the same round may have replaced
+        # an intermediate node with junk (a string, a number): the
+        # path no longer resolves, so skip this mutation instead
+        # of crashing the harness itself.
+        if not isinstance(target, (dict, list)):
+            return
+        try:
+            target = target[step]
+        except (IndexError, KeyError, TypeError):
+            return
+    if isinstance(target, (dict, list)):
+        target[path[-1]] = value
 
 
 def test_random_save_mutations_load_sane_or_raise_save_error():

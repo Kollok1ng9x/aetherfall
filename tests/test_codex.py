@@ -106,8 +106,8 @@ def test_starting_pack_is_discovered_enemies_are_not():
     game = Game(seed=42)
     assert game.codex.items >= {"health_potion", "short_bow", "arrows"}
     text = "\n".join(game.codex_lines())
-    assert "Discovered:" in text and "/17 enemies" in text
-    assert "/28 items" in text
+    assert "Discovered:" in text and "/18 enemies" in text
+    assert "/29 items" in text
     # Nothing unseen is named: undiscovered rows stay ???.
     for template in load_enemy_templates().values():
         if template["name"] not in text:
@@ -234,7 +234,7 @@ def test_codex_pages_fit_both_text_sizes_fully_discovered():
             (_left, top, width, height), _ = overlay_panel_rect(
                 lines, large_text=large
             )
-            # Merged main carries 28 items and wave-2 rules text,
+            # Merged main carries 29 items and wave-2 rules text,
             # so the page is taller than the branch era's; the
             # bound is the full screen height other overlays use.
             assert top + height <= (
