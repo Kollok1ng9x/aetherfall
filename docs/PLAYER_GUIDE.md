@@ -243,6 +243,14 @@ automatically and drop what they replaced.
   to claim gear, consumables, and arrows) and its enemies drop
   gold more often. The curse ends when you descend. A curse also
   banishes a Blood Moon — the two never share a floor.
+- **Floor quests**: every floor offers one optional objective —
+  clear the floor, descend untouched, slay an elite, find the
+  vault, visit the merchant, or a **bounty**: one specific elite
+  is marked with a crosshair (on the board, and on the minimap
+  while you can see it) and named in the quest line; kill that
+  one for 25 gold. The bounty target is an ordinary elite
+  otherwise — same stats, affix, and drops. Ignoring or missing
+  any quest costs nothing; descending ends it.
 - **Locked doors** (level 2+) guard a loot alcove; a brass key is
   guaranteed somewhere reachable on the floor. The stairs never
   need the key.
