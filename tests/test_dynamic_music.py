@@ -21,7 +21,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 import pytest
 
-from aetherfall.core.biomes import BIOMES
+from aetherfall.core.biomes import BIOMES, DEEP_BIOMES
 from aetherfall.core.music import (
     BIOME_MUSIC,
     LAYERS,
@@ -133,7 +133,11 @@ def test_smooth_gains_never_overshoots_and_ignores_junk_dt():
 
 
 def test_every_biome_has_a_distinct_voicing():
-    assert set(BIOME_MUSIC) == {biome.key for biome in BIOMES}
+    # Every reachable biome key has a voicing: the lap biomes plus
+    # the deep cycle's extra band (the Verdant Deep).
+    assert set(BIOME_MUSIC) == {biome.key for biome in BIOMES} | {
+        biome.key for biome in DEEP_BIOMES
+    }
     instruments = [profile.instrument for profile in BIOME_MUSIC.values()]
     assert len(set(instruments)) == len(instruments)
     roots = [profile.root_midi for profile in BIOME_MUSIC.values()]
@@ -181,8 +185,8 @@ def _committed_samples(path):
 
 def test_committed_layer_loops_exist_valid_and_reproducible():
     names = music_filenames()
-    assert len(names) == 6  # five biome arpeggios + the shared pulse
-    assert len(set(names)) == 6
+    assert len(names) == 7  # six biome arpeggios + the shared pulse
+    assert len(set(names)) == 7
     hashes = set()
     for name in names:
         path = MUSIC_DIR / name

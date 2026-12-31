@@ -10,6 +10,7 @@ import pygame
 import pytest
 
 from aetherfall.core.combat import Fighter
+from aetherfall.core.i18n import translate as ui_text
 from aetherfall.core.map_gen import FLOOR, WALL, Room
 from aetherfall.core.savegame import SaveError
 from aetherfall.core.traps import dart_threatens, place_traps
@@ -198,6 +199,103 @@ def test_alarm_with_nothing_nearby_is_harmless():
     game.player_move(1, 0)
     assert game.player.hp == hp
     assert any("nothing nearby hears" in line for line in game.log)
+
+
+def test_alarm_radius_boundary_is_exact_and_deals_no_damage():
+    game = open_game()
+    at_edge = enemy((16, 5))  # Chebyshev 10 from the trap: the radius
+    diagonal_edge = enemy((16, 13))  # Chebyshev 10 diagonally
+    just_outside = enemy((17, 5))  # Chebyshev 11: out of earshot
+    game.enemies = [at_edge, diagonal_edge, just_outside]
+    game.traps = [make_trap("alarm_trap")]
+    hp = game.player.hp
+    game.player_move(1, 0)
+    assert at_edge.alerted_turns > 0
+    assert diagonal_edge.alerted_turns > 0
+    assert just_outside.alerted_turns == 0
+    # The bell itself never hurts the hero who springs it.
+    assert game.player.hp == hp
+    assert any("2 enemies are alerted" in line for line in game.log)
+
+
+def test_alarm_sound_travels_through_walls():
+    game = open_game()
+    for y in range(14):
+        game.grid[y][10] = WALL  # a solid wall between trap and enemy
+    behind_wall = enemy((16, 5))
+    game.enemies = [behind_wall]
+    game.traps = [make_trap("alarm_trap")]
+    game.player_move(1, 0)
+    # No line of sight at all, but sound carries: still alerted.
+    assert behind_wall.alerted_turns > 0
+
+
+def test_alarm_ignores_dead_enemies():
+    game = open_game()
+    corpse = enemy((10, 5))
+    corpse.hp = 0
+    game.enemies = [corpse]
+    game.traps = [make_trap("alarm_trap")]
+    game.player_move(1, 0)
+    assert corpse.alerted_turns == 0
+    assert any("nothing nearby hears" in line for line in game.log)
+
+
+def test_alarm_is_one_shot():
+    game = open_game()
+    hunter = enemy((20, 5))
+    game.enemies = [hunter]
+    game.traps = [make_trap("alarm_trap")]
+    game.player_move(1, 0)  # spring it
+    assert game.traps[0].triggered
+    hunter.alerted_turns = 0  # pretend the alert already wore off
+    game.player_move(-1, 0)  # step off
+    game.player_move(1, 0)  # step on the spent trap again
+    assert hunter.alerted_turns == 0
+    bells = [line for line in game.log if "bell rings out" in line]
+    assert len(bells) == 1
+
+
+def test_revealed_alarm_is_spotted_like_other_traps():
+    game = open_game()
+    game.traps = [make_trap("alarm_trap")]
+    game.explored.add((6, 5))
+    # Hidden traps never appear on the minimap, even when explored.
+    assert game.minimap_markers()["traps"] == []
+    game._update_fov()
+    game._spot_traps()
+    assert game.traps[0].revealed
+    assert ((6, 5), False) in game.minimap_markers()["traps"]
+
+
+def test_triggered_alarm_trap_stays_spent_after_save_load():
+    game = Game(seed=42)
+    game.traps = [make_trap("alarm_trap", game.traps[0].position)]
+    game.traps[0].revealed = True
+    game.traps[0].triggered = True
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    assert loaded.traps == game.traps
+    assert loaded.traps[0].triggered and loaded.traps[0].revealed
+    log_lines = len(loaded.log)
+    loaded._trigger_trap(loaded.traps[0])  # spent: a no-op
+    assert len(loaded.log) == log_lines
+
+
+def test_alarm_log_lines_translated_in_all_languages():
+    for lang in ("pt", "es"):
+        line = ui_text(
+            "trap.alarm.many", lang,
+            name="Alarm Trap", count=3, duration=6,
+        )
+        assert "3" in line and "6" in line
+        assert "bell rings out" not in line  # genuinely translated
+        quiet = ui_text("trap.alarm.none", lang, name="Alarm Trap")
+        assert "nothing nearby hears" not in quiet
+    game = open_game()
+    game.lang = "es"
+    game.traps = [make_trap("alarm_trap")]
+    game.player_move(1, 0)
+    assert any("campana" in line for line in game.log)
 
 
 # -- teleport trap --------------------------------------------------------

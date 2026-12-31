@@ -26,7 +26,7 @@ from aetherfall.core.ambient import (
     atmosphere_for_biome,
     color_grade,
 )
-from aetherfall.core.biomes import BIOMES
+from aetherfall.core.biomes import BIOMES, VERDANT_DEEP
 from aetherfall.core.visuals import dust_motes
 from aetherfall.main import Game, draw
 
@@ -42,9 +42,13 @@ def _pygame():
 
 
 def test_every_biome_has_a_distinct_atmosphere():
-    assert [a.biome_key for a in ATMOSPHERES] == [b.key for b in BIOMES]
+    # The five lap biomes plus the Verdant Deep (deep cycle only,
+    # so it is not in BIOMES; see core/biomes.py DEEP_BIOMES).
+    assert [a.biome_key for a in ATMOSPHERES] == [
+        b.key for b in BIOMES
+    ] + [VERDANT_DEEP.key]
     kinds = [a.kind for a in ATMOSPHERES]
-    assert kinds == ["dust", "spores", "embers", "snow", "aether"]
+    assert kinds == ["dust", "spores", "embers", "snow", "aether", "drizzle"]
     assert len({a.color for a in ATMOSPHERES}) == len(ATMOSPHERES)
     assert atmosphere_for_biome("nope").kind == "dust"  # safe fallback
 
@@ -113,7 +117,9 @@ def test_color_grades_are_subtle_and_biome_specific():
     for color, alpha in grades.values():
         assert 0 <= alpha <= MAX_GRADE_ALPHA < 32
         assert all(0 <= channel <= 255 for channel in color)
-    assert len({c for c, a in grades.values() if a}) == 4
+    # Every non-crypt atmosphere grades in its own color: the
+    # four lap biomes plus the Verdant Deep.
+    assert len({c for c, a in grades.values() if a}) == 5
 
 
 def test_grade_and_particles_draw_sprites_only():
