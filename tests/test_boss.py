@@ -27,19 +27,22 @@ def test_boss_spawns_only_every_fifth_level():
         15: ("frost_revenant", "Rime Revenant"),
         20: ("null_sovereign", "Null Sovereign"),
         # Final-boss floors do not consume a rotation slot, so the
-        # cycle continues Herald, Warden, Tyrant, Revenant, Herald.
+        # five-boss cycle continues Herald, Embermancer, Warden,
+        # Tyrant, Revenant, Herald, Embermancer.
         25: ("gloom_herald", "Gloom Herald"),
-        30: ("aether_warden", "Aether Warden"),
-        35: ("pyre_tyrant", "Pyre Tyrant"),
-        45: ("frost_revenant", "Rime Revenant"),
-        50: ("gloom_herald", "Gloom Herald"),
+        30: ("embermancer", "Embermancer"),
+        35: ("aether_warden", "Aether Warden"),
+        45: ("pyre_tyrant", "Pyre Tyrant"),
+        50: ("frost_revenant", "Rime Revenant"),
+        55: ("gloom_herald", "Gloom Herald"),
+        65: ("embermancer", "Embermancer"),
     }
     for level, (key, name) in rotation.items():
         game = game_on_level(level)
         bosses = [enemy for enemy in game.enemies if enemy.is_boss]
         assert len(bosses) == 1
         # Bosses rotate by boss_cycle: Warden, Tyrant, Revenant,
-        # Herald, ...
+        # Herald, Embermancer, ...
         assert bosses[0].key == key
         assert bosses[0].name == name
 

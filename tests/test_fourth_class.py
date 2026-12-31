@@ -40,7 +40,8 @@ def _adjacent_enemy(game, hp=30, defense=0):
 def test_shadow_profile_is_frail_with_blink_start():
     shadow = HERO_CLASSES["shadow"]
     assert HERO_CLASS_ORDER == (
-        "wanderer", "warden", "pyromancer", "shadow", "stormcaller"
+        "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
+        "ranger",
     )
     # Frailest hero, few arrows: first strike is not a free upgrade.
     assert shadow.max_hp < HERO_CLASSES["pyromancer"].max_hp
@@ -69,7 +70,7 @@ def test_menu_key_7_picks_shadow_then_difficulty_starts_it():
     game = Game(seed=1234, choosing_difficulty=True)
     lines = game.difficulty_menu_lines()
     assert any("7. Shadow" in line for line in lines)
-    assert any("4/5/6/7/8 class" in line for line in lines)
+    assert any("4/5/6/7/8/9 class" in line for line in lines)
     handle_key(pygame.K_7, game)
     assert game.hero_class == "shadow"
     assert game.choosing_difficulty

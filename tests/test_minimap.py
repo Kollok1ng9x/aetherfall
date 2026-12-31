@@ -86,6 +86,8 @@ def test_markers_only_reveal_explored_stairs():
 
         "tinker",
 
+        "portals",
+
         "campfires",
 
         "god_shrines",

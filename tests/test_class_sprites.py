@@ -1,7 +1,7 @@
 """Per-class hero sprites/tints (presentation only).
 
-Wanderer/Warden/Pyromancer/Shadow/Stormcaller each render with
-their own
+Wanderer/Warden/Pyromancer/Shadow/Stormcaller/Ranger each render
+with their own
 silhouette, headwear, emblem, off-hand prop, cloak tint/pattern,
 signature weapon, class-styled equipped tiers, cloak-ribbon
 colors, and shapes-fallback badge. Shadow is renderable ahead of
@@ -35,7 +35,10 @@ from aetherfall.core.palette import (
 from aetherfall.main import GRID_HEIGHT, GRID_WIDTH, HUD_HEIGHT, TILE_SIZE, Game, draw
 
 BACKGROUND = (12, 12, 20)
-CLASSES = ("wanderer", "warden", "pyromancer", "shadow", "stormcaller")
+CLASSES = (
+    "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
+    "ranger",
+)
 
 
 @pytest.fixture(scope="module")
@@ -131,6 +134,7 @@ def test_weapon_variants_signature_and_equipped_tiers():
     assert signatures["pyromancer"].kind == "staff"
     assert signatures["shadow"].kind == "paired_daggers"
     assert signatures["stormcaller"].kind == "spear"
+    assert signatures["ranger"].kind == "bow"
     assert all(variant.tier == 0 for variant in signatures.values())
 
     expected_labels = {
@@ -139,6 +143,7 @@ def test_weapon_variants_signature_and_equipped_tiers():
         "pyromancer": ("ember dagger", "ember sword", "ember axe"),
         "shadow": ("curved dagger", "curved sword", "hooked axe"),
         "stormcaller": ("charged dagger", "charged sword", "charged axe"),
+        "ranger": ("honed dagger", "honed sword", "honed axe"),
     }
     for key in CLASSES:
         variants = [hero_weapon_variant(key, tier) for tier in (1, 2, 3)]

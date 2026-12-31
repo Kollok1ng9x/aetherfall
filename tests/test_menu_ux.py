@@ -70,7 +70,7 @@ def test_menu_structure_rows_match_lines():
     game = Game(seed=1234, choosing_difficulty=True)
     lines, options, headers, selected = game._menu_build()
     assert lines == game.difficulty_menu_lines()
-    assert len(options) == 8  # 5 classes + 3 difficulties
+    assert len(options) == 9  # 6 classes + 3 difficulties
     assert lines[selected] == lines[options[0]]  # cursor starts on Wanderer
     for index in headers:
         assert (
@@ -89,6 +89,8 @@ def test_arrow_keys_move_highlight_and_select():
     handle_key(pygame.K_DOWN, game)
     assert game.hero_class == "stormcaller"
     handle_key(pygame.K_DOWN, game)
+    assert game.hero_class == "ranger"
+    handle_key(pygame.K_DOWN, game)
     assert game.menu_difficulty == "story"  # first difficulty row
     handle_key(pygame.K_DOWN, game)
     assert game.menu_difficulty == "normal"
@@ -96,7 +98,7 @@ def test_arrow_keys_move_highlight_and_select():
     handle_key(pygame.K_UP, game)
     assert game.menu_difficulty == "story"
     # Wrap-around from the top lands on the last difficulty.
-    for _ in range(6):  # story -> stormcaller -> ... -> wanderer -> hard
+    for _ in range(7):  # story -> ranger -> ... -> wanderer -> hard
         game.menu_move_cursor(-1)
     assert game.menu_difficulty == "hard"
 
@@ -107,7 +109,7 @@ def test_left_right_cycle_within_section():
     assert game.hero_class == "warden"
     handle_key(pygame.K_LEFT, game)
     assert game.hero_class == "wanderer"
-    game.menu_move_cursor(6)  # onto the Normal difficulty row
+    game.menu_move_cursor(7)  # onto the Normal difficulty row
     assert game.menu_difficulty == "normal"
     handle_key(pygame.K_RIGHT, game)
     assert game.menu_difficulty == "hard"
@@ -119,7 +121,7 @@ def test_enter_starts_on_highlighted_difficulty():
     game = Game(seed=1234, choosing_difficulty=True)
     handle_key(pygame.K_5, game)  # shortcut still picks the class
     assert game.hero_class == "warden"
-    game.menu_move_cursor(6)  # cursor: warden row -> Hard row
+    game.menu_move_cursor(7)  # cursor: warden row -> Hard row
     assert game.menu_difficulty == "hard"
     handle_key(pygame.K_RETURN, game)
     assert not game.choosing_difficulty

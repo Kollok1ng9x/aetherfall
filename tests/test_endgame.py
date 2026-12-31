@@ -278,10 +278,10 @@ def test_final_boss_holds_depth_20_and_40_unless_opted_out():
         assert not boss.is_champion
         assert boss.inflicts_status.key == "frozen"
         assert boss.ranged_range == 6
-    # Cycle floors around it keep the four-boss rotation.
+    # Cycle floors around it keep the five-boss rotation.
     assert game_on_level(15).boss_enemy().key == "frost_revenant"
     assert game_on_level(25).boss_enemy().key == "gloom_herald"
-    assert game_on_level(30).boss_enemy().key == "aether_warden"
+    assert game_on_level(30).boss_enemy().key == "embermancer"
     # Opt-out gives depth 20 to the cycle's fourth slot instead.
     opted = game_on_level(20, final_boss=False).boss_enemy()
     assert opted.key == "gloom_herald"

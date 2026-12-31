@@ -69,7 +69,8 @@ def test_stormcaller_profile_trades_defense_and_hp_for_the_arc():
     storm = HERO_CLASSES["stormcaller"]
     wanderer = HERO_CLASSES["wanderer"]
     assert HERO_CLASS_ORDER == (
-        "wanderer", "warden", "pyromancer", "shadow", "stormcaller"
+        "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
+        "ranger",
     )
     # The signature is paid for: thinner skin and fewer HP than
     # the Wanderer, in exchange for duelist speed and full attack.
@@ -116,7 +117,7 @@ def test_menu_key_8_picks_stormcaller_then_difficulty_starts_it():
     game = Game(seed=1234, choosing_difficulty=True)
     lines = game.difficulty_menu_lines()
     assert any("8. Stormcaller" in line for line in lines)
-    assert any("4/5/6/7/8 class" in line for line in lines)
+    assert any("4/5/6/7/8/9 class" in line for line in lines)
     handle_key(pygame.K_8, game)
     assert game.hero_class == "stormcaller"
     assert game.choosing_difficulty
