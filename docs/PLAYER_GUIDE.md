@@ -276,6 +276,7 @@ automatically and drop what they replaced.
 | Ward Charm | Clear and block all statuses for 10 turns (U) |
 | Hearty Feast | Heal 18 HP and cure poison; drowsy (-1 attack/defense) for 6 turns (U) |
 | Adrenaline Draught | Foes act every other turn for 5 turns; then fatigue (-2 defense) for 4 turns (U) |
+| Briar Draught | Thorns for 5 turns: melee attackers take 2 damage back (U) |
 | Sunblood Tonic | Heal 20 HP, cure poison, and regenerate (E) |
 | Scroll of Reveal | Map the whole floor; every foe is alerted for 8 turns (U) |
 | Scroll of Mapping | Chart the whole floor's layout on the map — geometry only: no markers for stairs, shrines, or chests, and nothing is alerted (U) |
@@ -297,6 +298,12 @@ automatically and drop what they replaced.
 - **Fatigue** — the adrenaline crash: when Adrenaline wears off,
   Fatigue sets in at -2 defense for 4 turns. It is a status like
   any other, so it shows its remaining turns and rides your save.
+- **Thorns** — from a Briar Draught: for 5 turns, every melee
+  attacker takes 2 damage back. The reflect is flat — defense and
+  shields do not blunt it — and it stacks with the Briar Amulet
+  and thorned armor. Ranged shots, poison, and traps never
+  trigger it, and reflected damage is not an attack, so thorns
+  can never chain off each other.
 - Recovering from stun/freeze steadies you against the next one, so
   neither can lock you out of the game. The HUD names every active
   effect and its remaining turns.
@@ -392,7 +399,13 @@ automatically and drop what they replaced.
   lightning damage to the nearest other foe within 3 tiles of
   the one you struck. The damage is flat (armor does not reduce
   it, though a shield-bearer's shield absorbs it), and against
-  a lone foe nothing arcs at all.
+  a lone foe nothing arcs at all. A third offer is
+  **Venombrand** (weapons, level 4+): a 30% chance on each
+  melee hit — spear reach included — to poison the foe you
+  struck (1 damage per turn for 3 turns, ignoring defense).
+  Poisoning an already poisoned foe only refreshes the poison,
+  never stacks it, and a warded foe turns the venom aside like
+  any other status.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
@@ -409,6 +422,15 @@ automatically and drop what they replaced.
   exists he says so and charges nothing). One service per tinker;
   afterwards his bench goes quiet. With no enchantment on your
   weapon he has nothing to work on, and declining is free.
+- **The Cartographer** (`¤`, some floors from level 2): bump into
+  the cartographer to open his drafting table. For gold (20 + 5
+  per depth) he charts the whole current floor — walls and halls
+  on your minimap, exactly like a Scroll of Mapping: geometry
+  only, so no markers for stairs, doors, shrines, chests, or
+  other folk appear, hidden traps stay hidden, and no foe is
+  alerted. One charting per cartographer; afterwards his table
+  goes quiet. A floor that is already fully charted is refused
+  plainly and free, and declining is free.
 - **Aether Fonts** (level 2+, non-boss floors): stand on the font
   (`Ω`) and wait to channel for 3 turns while enemies keep acting.
   Taking damage or doing anything else breaks the channel; finishing
