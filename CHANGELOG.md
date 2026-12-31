@@ -6,6 +6,47 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-30
+
+### Added
+
+- The Gloom Herald, a fourth boss in the fifth-level rotation
+  (levels 25, 50, 75, …; final-boss floors interrupt the cycle
+  without consuming a slot, so the rotation now runs Warden,
+  Tyrant, Revenant, Herald). A hooded bell-ringer whose threat is
+  positioning: every few turns it marks a few floor tiles around
+  the hero — the hero's tile plus up to two neighbours — and the
+  marked tiles erupt at the start of its next turn. One tile
+  beside the hero is always left unmarked, and stunning the
+  Herald or pushing it into a new phase cancels pending marks,
+  like any telegraphed special. It is the tankiest cycle boss
+  and carries no status on hit; the marks are the fight. New
+  boss voice and arrival-roar cues, bestiary entry, and lore
+  taunts (en/pt/es) included.
+- Adrenaline Draught: a tradeoff consumable (use-item overlay,
+  floor rotation from level 2, merchant stock from level 3 at
+  40 gold). Drinking it applies the new **adrenaline** status
+  for 5 turns — foes act only every other hero turn, the game's
+  cadence speed lever in status form, with no defense cost while
+  it lasts. When adrenaline expires it crashes into the new
+  **fatigue** status: -2 defense (carried as the status's
+  `defense_delta`) for 4 turns. Both statuses are ordinary
+  statuses — they show in the HUD and status pips, refresh
+  instead of stacking, and serialize in saves like every other
+  status (the new `foes_half_pace`/`defense_delta` status fields
+  and the skipped-phase parity are additive save fields).
+### Changed
+
+- Gamepad layout now mirrors the keyboard contract on the
+  console-standard arrangement: X enters/cycles bow targeting
+  (Tab's job — targeting stays explicit: A or RB confirms the
+  shot, B cancels), Y waits a turn, LB opens the inventory,
+  Back opens help, and Start opens the settings menu, the pad's
+  pause. The health potion moved to the left-stick click.
+  D-pad/stick movement, hold-to-repeat, and hot-plug behavior
+  are unchanged, and the pad layout stays fixed (keyboard
+  remapping in `keybindings.json` does not affect it).
+
 ## [0.38.0] - 2026-12-30
 
 ### Added

@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.38.0). Descend floor by floor, fight what
+> Status: early development (v0.39.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -618,6 +618,14 @@ aetherfall --reduced-motion      # still sprite animation (saved; F3 toggles)
 | Left click / tap an enemy | Adjacent: attack it. In bow range: select it as the bow target (free) — click the selected target again to shoot |
 | Right click / right tap | Inspect a visible enemy (free); anywhere else it cancels a walk or targeting |
 | On-screen buttons | Potion, Bow, Wait, Inspect, Descend — same rules and costs as their keys |
+| Gamepad D-pad / left stick | Move (hold to repeat) |
+| Gamepad A | Confirm: start a run, close an overlay, descend; while targeting, shoot the selected target |
+| Gamepad B | Cancel: close an overlay, cancel targeting (free) |
+| Gamepad X | Enter/cycle bow targeting (free — never fires on its own) |
+| Gamepad Y | Wait one turn |
+| Gamepad LB / RB | Inventory overlay / shoot bow |
+| Gamepad Back / Start | Help overlay / settings menu (the pad's pause) |
+| Gamepad left-stick click | Drink a health potion |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
@@ -635,6 +643,11 @@ L for inspect, P for past runs, F1 for help) are
 fixed so a remap can never lock run start. While an overlay is open,
 other keys wait until it is closed (Esc or the same key; the inspect
 key cycles visible enemies instead of closing).
+
+The gamepad layout is fixed (the SDL standard layout in the table
+above) and is not covered by `keybindings.json`, so a pad behaves
+the same on every machine. Connecting or removing a pad mid-run
+just works; with no pad connected, nothing changes.
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions, armor, and weapons start appearing too.
