@@ -117,7 +117,7 @@ from aetherfall.core.class_sprites import (
 )
 from aetherfall.core.cloak import cloak_colors
 from aetherfall.core.combat import Fighter
-from aetherfall.core.companion import COMPANION_GLYPH
+from aetherfall.core.companion import COMPANION_GLYPH, PUP_GLYPH
 from aetherfall.core.death_dissolve import (
     DISSOLVE_COLS,
     DISSOLVE_ROWS,
@@ -4204,6 +4204,84 @@ def draw_companion(
     )
 
 
+def draw_pup(
+    screen: pygame.Surface,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    palette: str = PALETTE_DEFAULT,
+    now_ms: int = 0,
+    reduced_motion: bool = False,
+) -> None:
+    """The moss pup companion: a small four-legged pup with moss.
+
+    Distinct by silhouette (long body, head with two ears, a
+    raised tail, moss tufts along the back) and by the ``&``
+    glyph in shapes mode, never color alone; the color is the
+    palette's ``companion_pup`` semantic, so the colorblind
+    remap carries through. It walks, so unlike the floating
+    sprite it gets a ground shadow and a trot bob (stilled by
+    reduced motion). Drawn by the caller only while its tile
+    is visible.
+    """
+    color = semantic_color(palette, "companion_pup")
+    cx, cy = _center(position, tile)
+    bob = 0
+    if not reduced_motion:
+        # Deterministic 0.8s trot, 1px; integer math only.
+        phase = (now_ms % 800) / 800.0
+        bob = round(1 - abs(2 * phase - 1))
+    cy += bob
+    if mode == RENDERER_SPRITES:
+        try:
+            draw_shadow(screen, position, tile=tile, mode=mode, scale=0.7)
+            # Tail, raised behind the body.
+            pygame.draw.line(
+                screen, _dark(color, 0.7), (cx - 9, cy + 1),
+                (cx - 13, cy - 5), 2,
+            )
+            pygame.draw.circle(screen, _lit(color, 1.3), (cx - 13, cy - 5), 2)
+            # Body and head.
+            pygame.draw.ellipse(
+                screen, color, (cx - 10, cy - 3, 17, 9)
+            )
+            pygame.draw.ellipse(
+                screen, COLOR_OUTLINE, (cx - 10, cy - 3, 17, 9), 1
+            )
+            pygame.draw.circle(screen, color, (cx + 9, cy - 3), 5)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (cx + 9, cy - 3), 5, 1)
+            # Two ears on the head.
+            for ex in (cx + 6, cx + 11):
+                pygame.draw.polygon(
+                    screen, _dark(color, 0.7),
+                    [(ex - 2, cy - 6), (ex + 1, cy - 11), (ex + 3, cy - 6)],
+                )
+            # Legs.
+            for lx in (cx - 7, cx + 3):
+                pygame.draw.line(
+                    screen, _dark(color, 0.7), (lx, cy + 5),
+                    (lx, cy + 9), 2,
+                )
+            # Moss tufts along the back: it is a *moss* pup.
+            for dx, dy in ((-6, -4), (-1, -5), (4, -4)):
+                pygame.draw.circle(
+                    screen, _lit(color, 1.35), (cx + dx, cy + dy), 2
+                )
+            pygame.draw.circle(screen, COLOR_OUTLINE, (cx + 10, cy - 4), 1)
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to shapes below
+            pass
+    pygame.draw.circle(screen, color, (cx, cy), tile // 3)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (cx, cy), tile // 3, 1)
+    glyph = font.render(PUP_GLYPH, True, COLOR_OUTLINE)
+    screen.blit(
+        glyph,
+        (cx - glyph.get_width() // 2, cy - glyph.get_height() // 2),
+    )
+
+
 # -- fighters ------------------------------------------------------------
 
 
@@ -5789,6 +5867,29 @@ def draw_elite_marker(
     pygame.draw.polygon(screen, COLOR_OUTLINE, star, 1)
 
 
+def draw_bounty_marker(
+    screen: pygame.Surface, center, palette: str = PALETTE_DEFAULT
+) -> None:
+    """Bounty tell in both modes/palettes: a crosshair on the target.
+
+    Drawn outside the elite ring: a broken circle with four
+    inward ticks, so the marked elite reads as hunted even in
+    grayscale — the elite star says *elite*, the crosshair says
+    *this one*. The quest text carries the name.
+    """
+    x, y = center
+    color = semantic_color(palette, "bounty")
+    pygame.draw.circle(screen, color, center, 15, 2)
+    for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+        pygame.draw.line(
+            screen,
+            color,
+            (x + dx * 19, y + dy * 19),
+            (x + dx * 13, y + dy * 13),
+            3,
+        )
+
+
 def draw_champion_marker(
     screen: pygame.Surface, center, palette: str = PALETTE_DEFAULT
 ) -> None:
@@ -6036,6 +6137,10 @@ def _draw_fighter_body(
     draw_status_markers(screen, fighter, center, palette)
     if fighter.is_elite:
         draw_affix_marker(screen, fighter, center, palette)
+    if fighter.is_bounty:
+        # Outermost, so the crosshair frames the elite ring, the
+        # affix badge, and any status marks.
+        draw_bounty_marker(screen, center, palette)
 
 
 # -- minimap ---------------------------------------------------------------
@@ -6097,7 +6202,8 @@ def draw_minimap(
 
     Only explored tiles are drawn (visible ones brighter);
     unexplored tiles stay panel-dark, and enemies/items are never
-    marked. Identity is by shape first (``core/minimap.py``):
+    marked — except the boss (hollow star) and the bounty target
+    (crosshair), each only while currently visible. Identity is by shape first (``core/minimap.py``):
     hero filled diamond (gently pulsing, steady under reduced
     motion), stairs ``>`` chevron, door square outline (filled
     center while locked), healing shrine up triangle, ward shrine
@@ -6443,6 +6549,17 @@ def draw_minimap(
             marker_points("boss", center, 6),
             1,
         )
+    bounty = markers.get("bounty")
+    if bounty is not None:
+        center = marker_center(bounty)
+        # Crosshair: the bounty target's tile, marked only while
+        # the caller can see it (it moves; memory would lie).
+        bounty_marker = semantic_color(palette, "minimap_bounty")
+        points = marker_points("bounty", center, 5)
+        for index in range(0, len(points), 2):
+            pygame.draw.line(
+                screen, bounty_marker, points[index], points[index + 1], 2
+            )
     partner = markers.get("partner")
     if partner is not None:
         # Co-op partner: hollow diamond, distinct from the active

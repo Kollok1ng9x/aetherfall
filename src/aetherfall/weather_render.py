@@ -10,11 +10,13 @@ only passes visible tiles, so weather never obscures or reveals
 anything; this module re-checks visibility per mark/segment.
 
 Identity is carried by shape — falling streak + splash ring,
-tumbling ash diamond, breath-puff cluster over mist ellipses,
-wavy aurora ribbons — never color alone. The colorblind palette
-remaps hues to Okabe-Ito sky blue / yellow / grey / white, which
-keeps every kind distinct by luminance and shape. Alphas are
-capped upstream in ``core.weather``.
+tumbling ash diamond, soft round ash mote, breath-puff cluster
+over mist ellipses, wavy aurora ribbons — never color alone.
+The colorblind palette remaps hues to Okabe-Ito sky blue /
+yellow / grey / white, which keeps every kind distinct by
+luminance and shape (the two Ember Halls ash layers split into
+light flakes and dimmer motes). Alphas are capped upstream in
+``core.weather``.
 """
 
 from __future__ import annotations
@@ -32,10 +34,13 @@ Color = tuple[int, int, int]
 
 # Colorblind remaps (Okabe-Ito): rain sky blue, ash neutral
 # grey, breath/mist white, aurora sky blue vs yellow by ribbon.
+# Ashfall motes take a dimmer grey than the ash flakes so the
+# two Ember Halls layers stay apart by luminance.
 _COLORBLIND_KIND_COLORS: dict[str, Color] = {
     "drip_streak": (86, 180, 233),
     "splash_ring": (86, 180, 233),
     "ash_flake": (205, 205, 205),
+    "ash_mote": (168, 168, 168),
     "breath_puff": (245, 245, 245),
     "mist_wisp": (220, 230, 240),
 }
@@ -170,6 +175,19 @@ def draw_weather(
                 for step in range(4)
             ]
             pygame.draw.polygon(overlay, (*color, mark.alpha), points)
+        elif mark.kind == "ash_mote":
+            radius = max(2, round(mark.size * tile))
+            # A soft round mote: faint halo, brighter core —
+            # round where the ash flakes are diamonds, so the
+            # two layers never read as one.
+            pygame.draw.circle(
+                overlay, (*color, mark.alpha // 2),
+                (cx, cy), radius + 1,
+            )
+            pygame.draw.circle(
+                overlay, (*color, min(255, mark.alpha + 30)),
+                (cx, cy), max(1, radius - 1),
+            )
         elif mark.kind == "breath_puff":
             radius = max(2, round(mark.size * tile))
             # Overlapping soft circles read as one exhale cloud,

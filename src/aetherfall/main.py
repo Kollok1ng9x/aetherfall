@@ -185,7 +185,10 @@ from aetherfall.core.codex import CODEX_PAGES, Codex, load_codex, save_codex
 from aetherfall.core.codex import codex_lines as build_codex_lines
 from aetherfall.core.combat import Fighter, resolve_attack
 from aetherfall.core.companion import (
+    COMPANION_KINDS,
     COMPANION_NAME,
+    FETCH_ARROW_BUNDLE,
+    PUP_NAME,
     ZAP_DAMAGE,
     ZAP_RANGE,
     CompanionState,
@@ -193,8 +196,10 @@ from aetherfall.core.companion import (
     companion_from_dict,
     companion_to_dict,
     direction_name,
+    fetch_supply,
     follow_step,
     manhattan,
+    normalize_companion_kind,
 )
 from aetherfall.core.consumables import (
     ADRENALINE_TURNS,
@@ -536,6 +541,7 @@ from aetherfall.core.palette import (
     load_animation_speed_preference,
     load_brightness_preference,
     load_chromatic_flash_preference,
+    load_companion_kind_preference,
     load_companion_preference,
     load_dynamic_music_preference,
     load_effects_intensity_preference,
@@ -562,6 +568,7 @@ from aetherfall.core.palette import (
     save_animation_speed_preference,
     save_brightness_preference,
     save_chromatic_flash_preference,
+    save_companion_kind_preference,
     save_companion_preference,
     save_dynamic_music_preference,
     save_effects_intensity_preference,
@@ -963,6 +970,7 @@ from aetherfall.sprites import (
     draw_panel,
     draw_particles,
     draw_pillar,
+    draw_pup,
     draw_sealed_door,
     draw_secret_door,
     draw_shrine,
@@ -1765,6 +1773,7 @@ class Game:
         seasonal_event: str | None = None,
         seasonal_date: date | None = None,
         companion: bool = True,
+        companion_kind: str = "sprite",
         ui_scale: int = 100,
         hints_enabled: bool = True,
         hints_seen: frozenset[str] | set[str] | None = None,
@@ -2162,13 +2171,19 @@ class Game:
         )
         self.seasonal_offering: tuple[int, int] | None = None
         self.seasonal_offering_claimed = False
-        # Aether sprite companion (core/companion.py): on by
-        # default, toggleable free action persisted like lighting.
-        # The on/off flag is a front-end preference (never in the
-        # run save); the sprite's position/cooldown are run state
-        # saved additively. Off means no zap, hint, or drawing, so
-        # the run plays exactly as before the companion existed.
+        # Companion (core/companion.py): on by default,
+        # toggleable free action persisted like lighting. The
+        # on/off flag is a front-end preference (never in the
+        # run save); the companion's position/cooldown are run
+        # state saved additively. Which companion travels with
+        # the hero (companion_kind: the zapping aether sprite
+        # or the fetching moss pup) is a persisted preference
+        # too, and also run state — it is saved additively, so
+        # a saved run keeps its chosen companion. Off means no
+        # zap, hint, fetch, or drawing, so the run plays
+        # exactly as before the companion existed.
         self.companion_enabled = bool(companion)
+        self.companion_kind = normalize_companion_kind(companion_kind)
         self.companion = CompanionState()
         # UI text scale (100/125/150%); shares the settings file,
         # never saved in the run. The main loop grows the window's
@@ -4659,17 +4674,26 @@ class Game:
     def companion_label(self) -> str:
         return "on" if self.companion_enabled else "off"
 
+    @property
+    def companion_name(self) -> str:
+        """The travelling companion's name (sprite or moss pup)."""
+        return PUP_NAME if self.companion_kind == "pup" else COMPANION_NAME
+
     def toggle_companion(self) -> bool:
-        """Flip the aether sprite companion; free, persisted.
+        """Flip the companion; free, persisted.
 
         Reachable from the difficulty menu (fixed **Y**) and in
         game (the remappable ``companion`` action, default Y), or
         at launch with ``--companion`` / ``--no-companion``. The
-        sprite follows the hero, zaps a visible enemy for 1 damage
-        every few turns, and hints at explored potions; it cannot
-        die or block a tile. Dismissing it removes all of that, so
-        the run plays exactly as without it. Toggling never spends
+        companion follows the hero; the aether sprite zaps a
+        visible enemy for 1 damage every few turns and hints at
+        explored potions, while the moss pup fetches a supply
+        after a fight when the hero runs low. Neither can die or
+        block a tile. Dismissing it removes all of that, so the
+        run plays exactly as without it. Toggling never spends
         a turn; summoning it places it beside the hero at once.
+        Which companion travels is chosen separately (see
+        ``open_companion_choice``); the toggle keeps the choice.
         """
         self.companion_enabled = not self.companion_enabled
         if self.companion_enabled:
@@ -4678,12 +4702,12 @@ class Game:
                     self.grid, self.player.position
                 )
             message = (
-                f"{COMPANION_NAME} companion: on "
+                f"{self.companion_name} companion: on "
                 f"({self._key_text('companion')} toggles)."
             )
         else:
             message = (
-                f"{COMPANION_NAME} companion: off, dismissed "
+                f"{self.companion_name} companion: off, dismissed "
                 f"({self._key_text('companion')} toggles)."
             )
         if self.palette_path is not None and not save_companion_preference(
@@ -4693,18 +4717,101 @@ class Game:
         self.log.append(message)
         return self.companion_enabled
 
+    # -- companion choice (sprite or moss pup, or neither) --------
+
+    def open_companion_choice(self) -> None:
+        """Open the companion choice overlay; free, like relic's.
+
+        Reached from the settings screen by pressing the
+        companion key there — the settings row for the companion
+        is where it is managed, so its key opens the chooser
+        instead of toggling. The choice offers the aether
+        sprite, the moss pup, or travelling alone; Esc keeps
+        the current companion. Answering never spends a turn.
+        """
+        self.overlay = "companion"
+
+    def companion_choice_lines(self) -> list[str]:
+        """Companion choice overlay text (free to read/answer)."""
+        current = self.t("companion_choice_current")
+        sprite = self.t("companion_choice_sprite")
+        pup = self.t("companion_choice_pup")
+        if not self.companion_enabled:
+            none_current = current
+            sprite_current = pup_current = ""
+        elif self.companion_kind == "pup":
+            none_current = sprite_current = ""
+            pup_current = current
+        else:
+            none_current = pup_current = ""
+            sprite_current = current
+        return [
+            self.t("companion_choice_title"),
+            f"1 {sprite}{sprite_current}",
+            f"2 {pup}{pup_current}",
+            f"3 {self.t('companion_choice_none')}{none_current}",
+            self.t("companion_choice_keep"),
+        ]
+
+    def choose_companion(self, kind: str | None) -> bool:
+        """Answer the companion choice; True if one was open.
+
+        ``kind`` is "sprite", "pup", or None (travel alone).
+        Choosing a companion summons it beside the hero at
+        once; choosing neither dismisses the current one.
+        Exactly one companion ever travels: picking the other
+        kind replaces the current companion, it never joins it.
+        The answer is free and persisted like the toggle (the
+        on/off flag and the kind are both preferences, and the
+        kind is also saved with the run).
+        """
+        if self.overlay != "companion":
+            return False
+        self.overlay = None
+        if kind is None:
+            self.companion_enabled = False
+            message = self.t("companion_chose_none")
+        else:
+            self.companion_kind = normalize_companion_kind(kind)
+            self.companion_enabled = True
+            if self.grid:
+                self.companion.position = beside_hero(
+                    self.grid, self.player.position
+                )
+            message = self.t(
+                "companion_chose_pup"
+                if self.companion_kind == "pup"
+                else "companion_chose_sprite"
+            )
+        if self.palette_path is not None:
+            saved = save_companion_preference(
+                self.companion_enabled, self.palette_path
+            )
+            saved = (
+                save_companion_kind_preference(
+                    self.companion_kind, self.palette_path
+                )
+                and saved
+            )
+            if not saved:
+                message += self.t("pref_save_failed")
+        self.log.append(message)
+        return True
+
     def _companion_turn(self) -> None:
-        """The sprite acts once per hero turn, after the enemies.
+        """The companion acts once per hero turn, after the enemies.
 
         Follow first (one tile toward the hero, reappearing beside
-        them when far behind), then — when its cooldown is ready —
-        zap the nearest visible enemy in range for flat
-        ``ZAP_DAMAGE``, or hint at the nearest explored healing
-        potion. Deterministic throughout: no RNG, explicit
-        tie-breakers, explored/visible tiles only, so the sprite
-        never reveals unseen enemies or loot. It cannot die (no
-        HP, never targeted) and blocks nothing (its tile is never
-        read by movement, pathfinding, or combat).
+        them when far behind), then the kind acts: the sprite —
+        when its cooldown is ready — zaps the nearest visible
+        enemy in range for flat ``ZAP_DAMAGE``, or hints at the
+        nearest explored healing potion; the moss pup fetches a
+        supply after a fight (see ``_pup_turn``). Deterministic
+        throughout: no RNG, explicit tie-breakers, explored/
+        visible tiles only, so the companion never reveals unseen
+        enemies or loot. It cannot die (no HP, never targeted)
+        and blocks nothing (its tile is never read by movement,
+        pathfinding, or combat).
         """
         if not self.companion_enabled or not self.player.is_alive:
             return
@@ -4713,6 +4820,9 @@ class Game:
         self.companion.position = follow_step(
             self.grid, self.companion.position, self.player.position
         )
+        if self.companion_kind == "pup":
+            self._pup_turn()
+            return
         if not self.companion.tick_cooldown():
             return
         target = min(
@@ -4786,6 +4896,53 @@ class Game:
                 f"Your {COMPANION_NAME.lower()} darts toward a "
                 f"{hint.name} {where}."
             )
+
+    def _pup_turn(self) -> None:
+        """The moss pup's act: fetch one supply after a fight.
+
+        Once per floor, when the floor has seen a fight (at
+        least one counted kill), the fight is over (no living
+        enemy is visible), and the shared cooldown is ready,
+        the pup brings what ``fetch_supply`` says the hero is
+        running low on — a health potion, or a bundle of
+        arrows — straight into the hero's pack. A well-stocked
+        hero is brought nothing and the pup stays ready, so
+        the fetch lands the moment stocks actually drop. The
+        pup never attacks: no zap, no hint, no damage, ever.
+        """
+        if not self.companion.tick_cooldown():
+            return
+        if self.companion.fetch_level == self.level:
+            return  # already fetched on this floor
+        if not self._counted_kills:
+            return  # no fight yet on this floor
+        if any(
+            enemy.is_alive and enemy.position in self.visible
+            for enemy in self.enemies
+        ):
+            return  # the fight is not over yet
+        supply = fetch_supply(
+            self.consumable_count("health_potion"),
+            self.inventory.get("arrows", 0),
+        )
+        if supply is None:
+            return  # well stocked: bring nothing, stay ready
+        self.companion.spend_cooldown()
+        self.companion.fetch_level = self.level
+        if supply == "health_potion":
+            self.inventory["health_potion"] = (
+                self.inventory.get("health_potion", 0) + 1
+            )
+            self.log.append(self.t("pup_fetch_potion"))
+        else:
+            self.inventory["arrows"] = (
+                self.inventory.get("arrows", 0) + FETCH_ARROW_BUNDLE
+            )
+            self.log.append(
+                self.t("pup_fetch_arrows", count=FETCH_ARROW_BUNDLE)
+            )
+        self.visual_effects.queue_burst("pickup", self.companion.position)
+        self._play("pickup")
 
 
     def hints_label(self) -> str:
@@ -5108,6 +5265,9 @@ class Game:
         if self.overlay == "relic":
             # A pending relic choice must be answered first.
             return self.overlay
+        if self.overlay == "companion":
+            # A pending companion choice must be answered first.
+            return self.overlay
         if self.overlay == name:
             self.overlay = None
             self._play("ui_cancel")
@@ -5342,6 +5502,8 @@ class Game:
             return self.talent_lines()
         if self.overlay == "relic":
             return self.relic_lines()
+        if self.overlay == "companion":
+            return self.companion_choice_lines()
         if self.overlay == "stats":
             return self.stats_lines()
 
@@ -6193,6 +6355,12 @@ class Game:
                 f"Aether sprite (@): "
                 f"{'dismissed' if not self.companion_enabled else 'zap ready' if self.companion.cooldown == 0 else 'zap in ' + str(self.companion.cooldown)} "
                 f"({self._key_text('companion')} toggles)."
+            )
+            if self.companion_kind != "pup"
+            else (
+                f"Moss pup (&): "
+                f"{'dismissed' if not self.companion_enabled else 'fetched on this floor' if self.companion.fetch_level == self.level else 'ready to fetch'} "
+                f"({self._key_text('companion')} toggles)."
             ),
         ]
         carried = [
@@ -6648,6 +6816,13 @@ class Game:
             (
                 "Aether sprite (@) follows, zaps visible foes for "
                 f"{ZAP_DAMAGE}, hints at potions; "
+                f"{self._key_text('companion')} toggles "
+                f"({self.companion_label})."
+            )
+            if self.companion_kind != "pup"
+            else (
+                "Moss pup (&) follows; after a fight it fetches a "
+                "potion or arrows when you run low, once a floor; "
                 f"{self._key_text('companion')} toggles "
                 f"({self.companion_label})."
             ),
@@ -7822,6 +7997,15 @@ class Game:
         )
 
     def _opening_log(self) -> list[str]:
+        companion_text = (
+            f"aether sprite companion {self.companion_label} "
+            f"({self._key_text('companion')} toggles; it zaps "
+            "visible foes and hints at potions)"
+            if self.companion_kind != "pup"
+            else f"moss pup companion {self.companion_label} "
+            f"({self._key_text('companion')} toggles; it fetches "
+            "a potion or arrows after a fight when you run low)"
+        )
         lines = [
             (
                 self.t(
@@ -7972,10 +8156,8 @@ class Game:
                     f"intensity {self.effects_intensity_label} "
                     f"({self._key_text('effects_intensity')}); "
                     f"brightness {self.brightness_label} "
-                    f"({self._key_text('brightness')}); aether sprite "
-                    f"companion {self.companion_label} "
-                    f"({self._key_text('companion')} toggles; it zaps "
-                    "visible foes and hints at potions); animation "
+                    f"({self._key_text('brightness')}); "
+                    f"{companion_text}; animation "
                     f"speed {self.animation_speed_label} "
                     f"({self._key_text('animation_speed')}); "
                     f"text spacing {self.text_spacing_label} "
@@ -8559,6 +8741,11 @@ class Game:
             # front-end state and never saved. Filtered against the
             # grid like pillars/decor so a hand-edited floor can
             # never produce a save its own loader rejects.
+            # The chosen kind IS saved: it is run state (sprite
+            # zaps, pup fetches), so a loaded run keeps its
+            # companion; older saves have no field and load as
+            # the sprite they always were.
+            "companion_kind": self.companion_kind,
             "companion": companion_to_dict(
                 self.companion
                 if (
@@ -9159,8 +9346,10 @@ class Game:
         game.speedrun_timer = SpeedrunTimer()
         game.speedrun_eligible = False
         # Companion on/off is a front-end preference; handle_key
-        # reattaches the current choice after a load.
+        # reattaches the current choice after a load. The kind is
+        # run state: parsed from the save below.
         game.companion_enabled = True
+        game.companion_kind = "sprite"
         game.companion = CompanionState()
         # Hints are a front-end preference too; handle_key
         # reattaches the current state after a load.
@@ -9903,6 +10092,16 @@ class Game:
         # Companion is additive: older saves load with a fresh
         # sprite beside the hero. A present-but-corrupt companion
         # (wrong shape, wall/out-of-bounds tile) is a corrupt save.
+        # The kind is additive too: missing means the sprite (the
+        # only companion older saves could have); an unknown kind
+        # is corrupt, like any other bad enum in the save.
+        companion_kind = data.get("companion_kind", "sprite")
+        if companion_kind not in COMPANION_KINDS:
+            raise SaveError(
+                "Save field 'companion_kind' must be one of "
+                f"{', '.join(COMPANION_KINDS)}."
+            )
+        game.companion_kind = companion_kind
         if "companion" in data:
             try:
                 game.companion = companion_from_dict(data.get("companion"))
@@ -10989,6 +11188,8 @@ class Game:
             has_merchant=merchant is not None,
             hero_hp=self.player.hp,
         )
+        if self.quest is not None and self.quest.kind == "bounty":
+            self._mark_bounty_target()
         self.first_strike_ready = True
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
@@ -11318,7 +11519,24 @@ class Game:
             self.log.append(layout_note)
 
         if self.quest is not None:
-            self.log.append(self.quest_text())
+            if (
+                self.quest.kind == "bounty"
+                and self.quest.target_name
+            ):
+                # The bounty announcement is localized (the one
+                # floor-quest line that is): it names the target's
+                # kind and affix in the player's language.
+                self.log.append(
+                    self.t(
+                        "quest.bounty.announce",
+                        target=self.quest.target_name,
+                        reward=self.quest.reward_label(
+                            gold_available=hasattr(self, "gold")
+                        ),
+                    )
+                )
+            else:
+                self.log.append(self.quest_text())
 
         if self.level == ENDGAME_DEPTH:
             final_note = (
@@ -17686,7 +17904,11 @@ class Game:
         once explored and only while unspent — a spent font is
         inert scenery and drops off the map, like an opened chest.
         Hidden traps, unexplored shrines, enemies, and items
-        are never marked.
+        are never marked — the one enemy exception besides the
+        boss is the bounty target: while the bounty quest is
+        active and the marked elite is currently visible, its
+        exact tile carries the crosshair (it moves, so memory
+        would lie, exactly like the boss rule).
         """
         boss = self.living_boss()
         boss_marker = None
@@ -17698,6 +17920,15 @@ class Game:
             and self.stairs in self.explored
         ):
             boss_marker = self.stairs
+        bounty_marker = None
+        if (
+            self.quest is not None
+            and self.quest.kind == "bounty"
+            and self.quest.state == "active"
+        ):
+            target = self.bounty_target()
+            if target is not None and target.position in self.visible:
+                bounty_marker = target.position
         markers = {
             "explored": set(self.explored),
             "visible": set(self.visible),
@@ -17708,6 +17939,7 @@ class Game:
                 else None
             ),
             "boss": boss_marker,
+            "bounty": bounty_marker,
             "traps": sorted(
                 (trap.position, trap.triggered)
                 for trap in self.traps
@@ -17900,6 +18132,41 @@ class Game:
 
     # -- floor quest ----------------------------------------------------
 
+    def _mark_bounty_target(self) -> None:
+        """Mark one of this floor's elites as the bounty target.
+
+        Own RNG stream (level seed + 35) over the elites in spawn
+        order, so the pick is deterministic for the seed and draws
+        from no other stream — the floor's layout, spawns, and
+        elite rolls are exactly what they would be without the
+        quest. The target is an ordinary elite otherwise: same
+        stats, same affix, same guaranteed drop; only the mark
+        (and the name the quest text carries) is new. Called only
+        when the rolled quest is a bounty, which ``choose_quest``
+        only offers when an elite actually spawned.
+        """
+        quest = self.quest
+        if quest is None or quest.kind != "bounty":
+            return
+        elites = [
+            enemy
+            for enemy in self.enemies
+            if enemy.is_elite and enemy.is_alive
+        ]
+        if not elites:  # pragma: no cover - choose_quest gates this
+            return
+        rng = random.Random(self._level_seed() + 35)
+        target = elites[rng.randrange(len(elites))]
+        target.is_bounty = True
+        quest.target_name = target.name
+
+    def bounty_target(self) -> Fighter | None:
+        """The living bounty-marked elite, if this floor has one."""
+        for enemy in self.enemies:
+            if enemy.is_bounty and enemy.is_alive:
+                return enemy
+        return None
+
     def quest_text(self) -> str:
         """HUD/log line for this floor's optional objective."""
         if self.quest is None:
@@ -17970,6 +18237,14 @@ class Game:
             if any(
                 e.is_elite and not e.is_alive for e in self.enemies
             ):
+                self._complete_quest()
+        elif quest.kind == "bounty":
+            # Only the marked elite pays — any other elite's
+            # death is just a death (and its normal drop).
+            target = next(
+                (e for e in self.enemies if e.is_bounty), None
+            )
+            if target is not None and not target.is_alive:
                 self._complete_quest()
         elif quest.kind == "find_vault":
             if self.player.position in self.vault_tiles:
@@ -18595,7 +18870,8 @@ def draw(
     intensity 0 removes it, shapes keeps a simple diamond
     mote). Drawn over the HUD, under menus/overlays.
     Each biome below the crypt has its own weather (core/weather.py; mossy rain drips with
-    splash rings, ember ash fall, frost breath puffs over mist,
+    splash rings, ember ash fall under the drifting ashfall motes,
+    frost breath puffs over mist,
     aether aurora ribbons; visible tiles only, alpha scaled by
     effects intensity, frozen and dimmed by reduced motion,
     absent in shapes/high-contrast and the tutorial).
@@ -19964,17 +20240,20 @@ def draw(
                 ),
             ))
 
-    # The aether sprite companion hovers in the entity pass,
-    # under fighters sharing its tile; visible tiles only, and
-    # never on the difficulty menu.
+    # The companion hovers/trots in the entity pass, under
+    # fighters sharing its tile; visible tiles only, and never
+    # on the difficulty menu. The sprite floats; the pup walks.
     if (
         game.companion_enabled
         and not game.choosing_difficulty
         and game.companion.position in game.visible
     ):
+        draw_companion_fn = (
+            draw_pup if game.companion_kind == "pup" else draw_companion
+        )
         entities.append((
             game.companion.position[1], game.companion.position[0], 2,
-            lambda: draw_companion(
+            lambda: draw_companion_fn(
                 board, game.companion.position, font, tile=TILE_SIZE,
                 mode=mode, palette=palette, now_ms=now_ms,
                 reduced_motion=game.reduced_motion,
@@ -21487,6 +21766,24 @@ def handle_key(
         ) or action_for_key(game.keybindings, key) == "cancel":
             game.choose_relic(take=False)
 
+    if game.overlay == "companion":
+        # Companion choice: 1 sprite, 2 moss pup, 3 travel
+        # alone (all free); Esc/cancel keeps the current
+        # companion and just closes; every other key waits,
+        # like the campfire choice, so the pick cannot be
+        # lost to a stray press. Fullscreen above still works.
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_companion("sprite")
+        elif key in (pygame.K_2, pygame.K_KP2):
+            game.choose_companion("pup")
+        elif key in (pygame.K_3, pygame.K_KP3):
+            game.choose_companion(None)
+        elif key == pygame.K_ESCAPE or (
+            action_for_key(game.keybindings, key) == "cancel"
+        ):
+            game.close_overlay()
+        return game
+
     if game.overlay == "forge":
         # Forge choice: 1-4 tempers (costs a turn), Esc/cancel
         # declines free and leaves it ready, every other key waits
@@ -21692,6 +21989,12 @@ def handle_key(
             # On the settings screen F7 flips lore on/off rather
             # than switching to the lore page.
             game.toggle_lore()
+        elif game.overlay == "settings" and action == "companion":
+            # On the settings screen the companion key opens
+            # the companion choice (sprite / moss pup / alone)
+            # rather than toggling: the settings row is where
+            # the companion is managed.
+            game.open_companion_choice()
         elif game.overlay == "inspect" and (
             action == "inspect"
             or (game.choosing_difficulty and key == pygame.K_l)
@@ -22359,6 +22662,7 @@ def handle_key(
             seasonal_event=game.seasonal_event_choice,
             seasonal_date=game.seasonal_date,
             companion=game.companion_enabled,
+            companion_kind=game.companion_kind,
             ui_scale=game.ui_scale,
             hints_enabled=game.hints_enabled,
             hints_seen=set(game.hints_seen),
@@ -23773,6 +24077,10 @@ async def run_game(argv: list[str] | None = None) -> int:
     )
     if args.companion is not None:
         save_companion_preference(companion, settings_path)
+    # Which companion travels (sprite or moss pup) is its own
+    # persisted preference, chosen in the companion choice
+    # overlay; a launch never overrides it.
+    companion_kind = load_companion_kind_preference(settings_path)
     text_spacing = (
         args.text_spacing
         if args.text_spacing is not None
@@ -23878,6 +24186,7 @@ async def run_game(argv: list[str] | None = None) -> int:
         seasonal_events=seasonal_events,
         seasonal_event=args.seasonal_event,
         companion=companion,
+        companion_kind=companion_kind,
         ui_scale=ui_scale,
         hints_enabled=hints_enabled,
         hints_seen=hints_seen,
