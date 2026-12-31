@@ -25,5 +25,20 @@
       255
     ],
     "description": "Step onto it to clear poison, stun, and frozen and steady yourself against stun/freeze for 3 turns, once; with nothing to clear while already steadied it stays ready, and a spent shrine is ordinary floor."
+  },
+  "forge_shrine": {
+    "name": "Forge Shrine",
+    "effect": "forge",
+    "min_level": 3,
+    "chance": 0.3,
+    "glyph": "†",
+    "color": [
+      255,
+      150,
+      70
+    ],
+    "forge_base_cost": 30,
+    "forge_cost_per_level": 10,
+    "description": "Step onto it to open its offer: pay gold (30 + 10 per depth) to imbue your equipped melee weapon with the enchantment the forge names, once. If your weapon already carries that enchantment the forge re-rolls its offer once; replacing a different enchantment always asks first, and declining costs nothing."
   }
 }
