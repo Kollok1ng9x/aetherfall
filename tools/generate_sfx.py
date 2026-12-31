@@ -267,6 +267,13 @@ SOUNDS = {
         340, 170, 0.45, volume=0.44, noise=0.28, seed=48,
         wobble_rate=4, wobble_depth=0.5,
     ),
+    # Gloom Herald (boss attack voice): a muffled bell toll under
+    # a low funereal hum — struck metal, not a throat.
+    "voice_gloom_herald": lambda: _layer(
+        _voice(196, 147, 0.42, volume=0.4, seed=57, harmonic=0.9,
+               wobble_rate=2, wobble_depth=0.15),
+        _voice(392, 294, 0.3, volume=0.22, seed=58, harmonic=0.4),
+    ),
     # Null Sovereign (final boss attack voice): a hollow tone
     # collapsing into the void — low, thin, slowly detuning.
     "voice_null_sovereign": lambda: _voice(
@@ -299,6 +306,15 @@ SOUNDS = {
         _voice(90, 40, 0.95, volume=0.5, seed=53, harmonic=0.4,
                wobble_rate=3, wobble_depth=0.5),
         _filtered_noise(0.85, volume=0.26, seed=54, alpha=0.2),
+        peak=0.62,
+    ),
+    # Gloom Herald roar: three slow bell tolls sinking in pitch
+    # over a bed of dead air — an arrival you count, not hear.
+    "roar_gloom_herald": lambda: _layer(
+        _voice(196, 98, 0.95, volume=0.48, seed=59, harmonic=0.9,
+               wobble_rate=2, wobble_depth=0.12),
+        _voice(294, 147, 0.8, volume=0.3, seed=60, harmonic=0.5),
+        _filtered_noise(0.8, volume=0.18, seed=61, alpha=0.3),
         peak=0.62,
     ),
     # -- footsteps by biome: very short, quiet, distinct texture.
