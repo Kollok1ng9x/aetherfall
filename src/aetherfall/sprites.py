@@ -3878,6 +3878,18 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             )
             pygame.draw.polygon(screen, COLOR_OUTLINE, head, 1)
             _glint(screen, (x + 10, y - 5))
+        elif item.reach > 1:  # spear: long haft, leaf-shaped tip
+            pygame.draw.line(screen, COLOR_WOOD, (x - 8, y + 9), (x + 5, y - 5), 3)
+            pygame.draw.line(
+                screen, _dark(COLOR_WOOD, 0.6), (x - 7, y + 10), (x + 6, y - 4), 1
+            )
+            spear_tip = [(x + 3, y - 4), (x + 11, y - 12), (x + 9, y - 2)]
+            pygame.draw.polygon(screen, color, spear_tip)
+            pygame.draw.polygon(
+                screen, _lit(color, 1.45), [(x + 7, y - 8), (x + 11, y - 12), (x + 9, y - 2)]
+            )
+            pygame.draw.polygon(screen, COLOR_OUTLINE, spear_tip, 1)
+            _glint(screen, (x + 10, y - 11))
         else:  # dagger (short) / sword (long): blade, guard, grip; pips = bonus
             tip = (x + 5, y - 5) if item.key == "dagger" else (x + 9, y - 10)
             pygame.draw.line(screen, color, (x - 3, y + 4), tip, 3)
@@ -4726,7 +4738,18 @@ def _draw_hero_sprite(
     # longer sword, then axe head. Tier by weapon key, not bonus:
     # an enchanted Sword +1 has an axe's bonus but is still a sword.
     # The bonus fallback covers fighters built without a key.
-    if fighter.weapon_key == "axe" or (
+    if fighter.weapon_key in ("short_spear", "spear", "war_spear"):
+        # Spear: a long haft rising past the shoulder, leaf tip high.
+        pygame.draw.line(screen, COLOR_WOOD, (x + 3, y + 8), (x + 10, y - 11), 2)
+        pygame.draw.polygon(
+            screen, COLOR_STEEL,
+            [(x + 8, y - 8), (x + 13, y - 15), (x + 12, y - 6)],
+        )
+        pygame.draw.line(
+            screen, _lit(COLOR_STEEL, 1.25), (x + 10, y - 9), (x + 12, y - 13), 1
+        )
+        _glint(screen, (x + 12, y - 14))
+    elif fighter.weapon_key == "axe" or (
         not fighter.weapon_key and fighter.weapon_bonus >= 3
     ):
         pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)

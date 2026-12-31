@@ -13,7 +13,7 @@ import textwrap
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -108,6 +108,7 @@ from aetherfall.core.ascension import (
     MAX_ASCENSION,
     ascension_label,
     ascension_modifiers,
+    ascension_potion_heal,
     ascension_short_text,
     ascension_stack_text,
     effective_settings,
@@ -430,9 +431,12 @@ from aetherfall.core.level_banner import (
 )
 from aetherfall.core.leveling import (
     BOSS_DROP_ITEMS,
+    WEAPON_TIERS,
     choose_chest_loot,
+    floor_weapon_key,
     growth_for_level,
     rank_for_level,
+    spear_substitute,
     xp_for_kill,
     xp_fraction,
     xp_to_next,
@@ -722,6 +726,10 @@ from aetherfall.core.savegame import (
     trap_from_dict,
     trap_to_dict,
 )
+from aetherfall.core.screenshot import (
+    default_screenshots_dir,
+    unique_screenshot_path,
+)
 from aetherfall.core.sealed_vault import (
     GUARDIAN_STREAM_OFFSET,
     SealedVault,
@@ -875,6 +883,7 @@ from aetherfall.floor_variety_render import draw_floor_variety
 from aetherfall.footprints_render import draw_footprints
 from aetherfall.gamepad import (
     DEFAULT_PAD_BINDINGS,
+    SCREENSHOT_BUTTON,
     GamepadIntent,
     GamepadState,
     invert_pad_bindings,
@@ -1345,6 +1354,27 @@ def load_item_templates() -> dict:
             "attack_bonus": 3,
             "color": [240, 170, 90],
         },
+        "short_spear": {
+            "name": "Short Spear",
+            "kind": "melee_weapon",
+            "attack_bonus": 1,
+            "reach": 2,
+            "color": [190, 160, 110],
+        },
+        "spear": {
+            "name": "Spear",
+            "kind": "melee_weapon",
+            "attack_bonus": 1,
+            "reach": 2,
+            "color": [150, 180, 160],
+        },
+        "war_spear": {
+            "name": "War Spear",
+            "kind": "melee_weapon",
+            "attack_bonus": 2,
+            "reach": 2,
+            "color": [230, 200, 130],
+        },
         "blink_scroll": {
             "name": "Blink Scroll",
             "kind": "scroll",
@@ -1708,6 +1738,7 @@ class Game:
         keybinding_warnings: tuple[str, ...] | list[str] = (),
         gamepad_bindings: dict[str, int] | None = None,
         log_export_path: Path | None = None,
+        screenshots_dir: Path | None = None,
         tutorial: bool = False,
         music_enabled: bool = True,
         music_volume: int = 35,
@@ -2056,10 +2087,15 @@ class Game:
         # ``draw`` stamps/clears it; a loaded dead save simply
         # plays the entrance once.
         self._end_screen_started_ms: int | None = None
-        # Plain-text log export destination (F12); front end passes
-        # the default path, tests pass a temp file. None means the
-        # default ~/.aetherfall/log-export.txt at export time.
+        # Plain-text log export destination (Menu); front end
+        # passes the default path, tests pass a temp file. None
+        # means the default ~/.aetherfall/log-export.txt at
+        # export time.
         self.log_export_path = log_export_path
+        # Screenshot destination folder (F12); front end passes
+        # the default folder, tests pass a temp one. None means
+        # the default ~/.aetherfall/screenshots at capture time.
+        self.screenshots_dir = screenshots_dir
         # Ambient music preference (F8 toggles, --music/--no-music and
         # --music-volume at launch); shares the settings file, never
         # saved in the run. The boss-track latch is transient UI
@@ -4510,8 +4546,9 @@ class Game:
     def export_log_to_file(self) -> Path | None:
         """Export the game log as plain text; a free action.
 
-        Reachable from the difficulty menu (fixed **F12**) and in
-        game (the remappable ``export_log`` action, default F12).
+        Reachable from the difficulty menu and in game via the
+        remappable ``export_log`` action (default Menu; it held
+        F12 until 0.45.0, when F12 became the screenshot key).
         Writes numbered, symbol-spelled-out messages with a short
         run-context header to ``~/.aetherfall/log-export.txt``
         (or ``$AETHERFALL_LOG_EXPORT``), readable in any text
@@ -4566,6 +4603,56 @@ class Game:
             )
             return None
         self.log.append(f"Log exported to {path}.")
+        return path
+
+    def save_screenshot(
+        self, surface: pygame.Surface | None = None
+    ) -> Path | None:
+        """Save a PNG of the current frame; a free action.
+
+        Fixed **F12** (also the remappable ``screenshot`` action)
+        on the keyboard and R3 on a gamepad, in every state —
+        menu, overlays, end screens — and never spends a turn or
+        disturbs what is on screen: the capture is the frame
+        exactly as displayed. ``surface`` is the frame to save;
+        omitted, the display surface (the last presented frame)
+        is used, which is what the game loop's call amounts to.
+        The PNG lands in ``~/.aetherfall/screenshots/`` (or
+        ``$AETHERFALL_SCREENSHOTS_DIR``) under a timestamped,
+        depth-stamped name that never overwrites an earlier
+        capture. A failed write — or no display to capture — is
+        reported in the log instead of raising: a screenshot can
+        never crash the game.
+        """
+        frame = (
+            surface
+            if surface is not None
+            else pygame.display.get_surface()
+        )
+        if frame is None:
+            self.log.append(
+                self.t(
+                    "screenshot_failed", error="no frame to capture"
+                )
+            )
+            return None
+        directory = (
+            self.screenshots_dir
+            if self.screenshots_dir is not None
+            else default_screenshots_dir()
+        )
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            path = unique_screenshot_path(
+                directory, datetime.now(), self.level
+            )
+            pygame.image.save(frame, str(path))
+        except (OSError, pygame.error) as error:
+            self.log.append(
+                self.t("screenshot_failed", error=str(error))
+            )
+            return None
+        self.log.append(self.t("screenshot_saved", name=path.name))
         return path
 
     @property
@@ -4979,6 +5066,16 @@ class Game:
     def _pad_text(self, intent: str) -> str:
         """Display name of the button bound to a pad intent."""
         return pad_button_name(self.gamepad_bindings[intent])
+
+    def _pad_screenshot_text(self) -> str | None:
+        """Name of the pad's screenshot button, or None if claimed.
+
+        R3 screenshots unless the player's pad layout bound
+        another intent to that button (see gamepad.SCREENSHOT_BUTTON).
+        """
+        if SCREENSHOT_BUTTON in self.gamepad_bindings.values():
+            return None
+        return pad_button_name(SCREENSHOT_BUTTON)
 
     # -- inventory / help / inspect / records / achievements (free) --
 
@@ -5925,6 +6022,12 @@ class Game:
                 "equipped (walk over better armor to equip)."
             )
         if kind == "melee_weapon":
+            if template.get("reach", 1) > 1:
+                return (
+                    f"+{template.get('attack_bonus', 0)} melee attack, "
+                    f"Reach {template['reach']}: strike a foe two "
+                    "tiles away in a straight line."
+                )
             return (
                 f"+{template.get('attack_bonus', 0)} melee attack when "
                 "equipped (walk over a better weapon to equip)."
@@ -6144,19 +6247,52 @@ class Game:
                 + f" ({bonuses} defense; walk over better)."
             )
         if weapons_carried:
-            parts = [
-                f"{templates[key].get('name', key)} "
-                f"x{self.inventory[key]}"
-                for key in weapons_carried
-            ]
-            bonuses = "/".join(
-                f"+{templates[key].get('attack_bonus', 0)}"
-                for key in weapons_carried
+            # Classic weapons on one line, spears on their own:
+            # six weapons on a single line outgrew the panel, and
+            # the spear line can name the family's Reach 2.
+            families = (
+                (
+                    "Weapons carried",
+                    [
+                        key for key in weapons_carried
+                        if templates[key].get("reach", 1) <= 1
+                    ],
+                    "",
+                ),
+                (
+                    "Spears carried",
+                    [
+                        key for key in weapons_carried
+                        if templates[key].get("reach", 1) > 1
+                    ],
+                    ", Reach 2",
+                ),
             )
-            lines.append(
-                "Weapons carried: " + ", ".join(parts)
-                + f" ({bonuses} melee attack; walk over better)."
-            )
+            for label, family_keys, suffix in families:
+                if not family_keys:
+                    continue
+                parts = [
+                    f"{templates[key].get('name', key)} "
+                    f"x{self.inventory[key]}"
+                    for key in family_keys
+                ]
+                bonuses = "/".join(
+                    f"+{templates[key].get('attack_bonus', 0)}"
+                    for key in family_keys
+                )
+                # Three spears plus the suffix outgrow the panel
+                # at large text; wrap the family two per line,
+                # like the consumables summary below.
+                head, tail = (parts, []) if len(parts) <= 2 else (
+                    parts[:2], parts[2:]
+                )
+                lines.append(
+                    f"{label}: " + ", ".join(head)
+                    + f" ({bonuses} melee attack{suffix}; "
+                    "walk over better)."
+                )
+                if tail:
+                    lines.append("  " + ", ".join(tail))
         if compact_wave2:
             parts = [
                 f"{templates[key].get('name', key)} "
@@ -6379,8 +6515,10 @@ class Game:
                 f"{self._key_text('seasonal')} seasonal, "
                 f"{self._key_text('settings')} settings, "
                 f"{self._key_text('save_slot')} slot, "
-                "anim F10, "
-                "F11 fullscreen, log F12."
+                "F10, "
+                "F11 full, "
+                "F12 shot, "
+                f"log {self._key_text('export_log')}."
             ),
             (
                 "Gamepad: dpad/stick move (hold to repeat); "
@@ -6394,7 +6532,12 @@ class Game:
                 f"{self._pad_text('bow')} bow, "
                 f"{self._pad_text('help')} help, "
                 f"{self._pad_text('pause')} menu, "
-                f"{self._pad_text('potion')} potion."
+                f"{self._pad_text('potion')} potion"
+                + (
+                    f", {self._pad_screenshot_text()} screenshot."
+                    if self._pad_screenshot_text() is not None
+                    else "."
+                )
             ),
             (
                 self.t("help_goal", biome=self.biome.name)
@@ -8163,7 +8306,7 @@ class Game:
             f"Effects: {self.effects_intensity_label} (F4)  "
             f"Brightness: {self.brightness_label} (F6)  "
             f"Animation: {self.animation_speed_label} "
-            "(F10; F12 log)"
+            "(F10; F12 shot)"
             + (
                 f"  Seasonal: {self._seasonal_event.tag} "
                 f"{self.seasonal_label} "
@@ -9004,6 +9147,7 @@ class Game:
         game.keybinding_warnings = ()
         game.animation_clock = AnimationSpeedClock()
         game.log_export_path = None
+        game.screenshots_dir = None
         game.run_stats = RunStats()
         game._stats_started_at = time.monotonic()
         # Speedrun preference/PBs are front-end state reattached
@@ -11988,6 +12132,11 @@ class Game:
         if enchantment is None:
             return None
         key = gear_base_key(kind, self.level)
+        if kind == "melee_weapon":
+            # Sometimes the band's spear instead (core/leveling.py).
+            # Rolled last: every caller's stream is discarded after
+            # this call, so no other drop or spawn can shift.
+            key = spear_substitute(key, WEAPON_TIERS.index(key), rng)
         template = load_item_templates().get(key)
         if template is None:
             return None
@@ -12168,9 +12317,11 @@ class Game:
         )
         if armor_key in templates:
             plan.append(armor_key)
-        weapon_key = (
-            "axe" if self.level >= 6 else "sword" if self.level >= 3 else "dagger"
-        )
+        # The band's classic weapon, or its spear on spear floors
+        # (own stream, level seed + 33 — see core/leveling.py). The
+        # plan's length and order never change, so every other
+        # guaranteed item keeps its tile for a seed.
+        weapon_key = floor_weapon_key(self.level, self._level_seed())
         if weapon_key in templates:
             plan.append(weapon_key)
         # Blink scrolls join the guaranteed consumables from level 2
@@ -14074,9 +14225,12 @@ class Game:
             else ""
         )
         if player.weapon_bonus > 0:
+            reach = (
+                f", Reach {player.weapon_reach}" if player.weapon_reach > 1 else ""
+            )
             return (
                 f"Weapon: {player.weapon_name} (+{player.weapon_bonus})"
-                f"{forge}{sharpened}, attack {player.effective_attack}"
+                f"{reach}{forge}{sharpened}, attack {player.effective_attack}"
             )
         return f"Weapon: none{forge}{sharpened}, attack {player.effective_attack}"
 
@@ -14213,6 +14367,11 @@ class Game:
             # final heal, derived at drink time like the deltas
             # above, so the curse never touches the saved item.
             item.heal = cursed_potion_heal(item.heal, self.floor_curse)
+        if self.ascension:
+            # Bitter Draughts (ascension tier 6): the same kind of
+            # drink-time fraction, stacking with Thirst's; tier 0
+            # through 5 leave the heal untouched.
+            item.heal = ascension_potion_heal(item.heal, self.ascension)
         # One application: heal/cure plus any granted status
         # (a crafted sunblood tonic also grants regeneration).
         self.log.append(
@@ -15122,6 +15281,29 @@ class Game:
                 return enemy
         return None
 
+    def _reach_target(self, dx: int, dy: int) -> Fighter | None:
+        """The enemy a reach weapon strikes two tiles away, or None.
+
+        Reach is cardinal only, and the tile in between must be
+        passable with nothing in the way: a wall or a closed door
+        blocks the strike, and an enemy in between is simply the
+        ordinary bump target (the caller checks it first). The
+        reach comes from the hero's equipped weapon
+        (``weapon_reach``); enemies never carry it, so reach is
+        hero-only by construction.
+        """
+        if self.player.weapon_reach < 2:
+            return None
+        if (dx == 0) == (dy == 0):
+            return None  # diagonal or zero step: no reach strike
+        mid = (self.player.position[0] + dx, self.player.position[1] + dy)
+        if not is_walkable(self.grid, mid[0], mid[1]):
+            return None
+        if self.enemy_at(mid) is not None:
+            return None
+        far = (mid[0] + dx, mid[1] + dy)
+        return self.enemy_at(far)
+
     def player_move(self, dx: int, dy: int) -> None:
         """Move the hero one tile, or bump-attack an enemy in the way."""
         if self.victory_pending or self.run_finished:
@@ -15216,6 +15398,16 @@ class Game:
 
             return
         enemy = self.enemy_at(target)
+        reach_strike = False
+        if enemy is None:
+            # Spear reach: bump toward an enemy two tiles away and
+            # the strike lands in place, through the same melee
+            # funnel as an adjacent bump (affixes, lifesteal, and
+            # chain lightning all treat it as the melee hit it is).
+            reach_enemy = self._reach_target(dx, dy)
+            if reach_enemy is not None:
+                enemy = reach_enemy
+                reach_strike = True
         if enemy is not None:
             self._hint_at_run_start = False
             self.mark_hint_seen(HINT_MOVE_ATTACK)
@@ -15235,6 +15427,8 @@ class Game:
                 bonus_damage=bonus,
                 attacker_dashing=self._dash_i_frames,
             )
+            if reach_strike:
+                message = f"Reach strike! {message}"
             if bonus:
                 self.first_strike_ready = False
                 message = f"First strike! {message}"
@@ -21165,7 +21359,17 @@ def handle_key(
     and **F11** fullscreen (also the remappable ``fullscreen``
     action's default). Fullscreen toggles in every state as a free
     action; the main loop applies the display mode change.
+    **F12** (also the remappable ``screenshot`` action) is checked
+    before everything else, even the banner dismissals above: it
+    saves a PNG of the frame exactly as displayed — summary,
+    banners and all — and changes nothing else, so the capture can
+    never eat a press the state machine was waiting for.
     """
+    if key == pygame.K_F12 or (
+        action_for_key(game.keybindings, key) == "screenshot"
+    ):
+        game.save_screenshot()
+        return game
     if game.level_banner is not None:
         # Level-up banner: any keypress dismisses it, but the key
         # is NOT consumed — the banner never blocks or eats input.
@@ -21729,9 +21933,7 @@ def handle_key(
 
         elif menu_action == "language" and key not in fixed_menu_keys:
             game.cycle_language()
-        elif key == pygame.K_F12 or (
-            menu_action == "export_log" and key not in fixed_menu_keys
-        ):
+        elif menu_action == "export_log" and key not in fixed_menu_keys:
             game.export_log_to_file()
         elif key in (pygame.K_EQUALS, pygame.K_KP_PLUS):
             game.cycle_ascension(1)
@@ -22007,6 +22209,7 @@ def handle_key(
             loaded.text_spacing = game.text_spacing
             loaded.keybinding_warnings = game.keybinding_warnings
             loaded.log_export_path = game.log_export_path
+            loaded.screenshots_dir = game.screenshots_dir
             loaded.music_enabled = game.music_enabled
             loaded.music_volume = game.music_volume
             loaded.dynamic_music = game.dynamic_music
@@ -22133,6 +22336,7 @@ def handle_key(
             text_spacing=game.text_spacing,
             keybinding_warnings=game.keybinding_warnings,
             log_export_path=game.log_export_path,
+            screenshots_dir=game.screenshots_dir,
             music_enabled=game.music_enabled,
             music_volume=game.music_volume,
             dynamic_music=game.dynamic_music,
@@ -22289,6 +22493,12 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
     There is deliberately no pad restart/save/load. Always
     returns the same game object.
     """
+    if intent.kind == "screenshot":
+        # R3: capture the frame exactly as displayed, before the
+        # summary dismissal below can change what is on screen;
+        # like F12 it disturbs nothing and spends nothing.
+        game.save_screenshot()
+        return game
     # The end-of-run summary dismisses on the first pad input,
     # like on the first key (see handle_key).
     game.dismiss_run_summary()
@@ -22651,9 +22861,19 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="PATH",
         default=None,
         help=(
-            "where the plain-text log export (F12 in game) is "
+            "where the plain-text log export (Menu in game) is "
             "written; defaults to ~/.aetherfall/log-export.txt "
             "or $AETHERFALL_LOG_EXPORT."
+        ),
+    )
+    parser.add_argument(
+        "--screenshots-dir",
+        metavar="PATH",
+        default=None,
+        help=(
+            "where F12 screenshots are written; defaults to "
+            "~/.aetherfall/screenshots or "
+            "$AETHERFALL_SCREENSHOTS_DIR."
         ),
     )
     parser.add_argument(
@@ -23637,6 +23857,11 @@ async def run_game(argv: list[str] | None = None) -> int:
             Path(args.log_export_path)
             if args.log_export_path
             else default_log_export_path()
+        ),
+        screenshots_dir=(
+            Path(args.screenshots_dir)
+            if args.screenshots_dir
+            else default_screenshots_dir()
         ),
         music_enabled=music_enabled,
         music_volume=music_volume,

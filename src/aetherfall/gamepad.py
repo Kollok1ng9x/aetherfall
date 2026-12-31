@@ -25,6 +25,9 @@ free, and the world waits while it is open).
  6   Back      help overlay
  7   Start     pause/menu (settings overlay)
  8   L3        potion (heal; left-stick click)
+ 9   R3        screenshot (fixed, like movement: not itself
+               remappable, but a remap of another intent onto
+               R3 claims the button and wins)
 ===  ========  ==============================================
 
 The layout above is the *default*: the ``"gamepad"`` section of
@@ -125,6 +128,16 @@ _BUTTON_ALIASES = {
 # well under this; the cap keeps a typo'd number from binding an
 # intent to a button no pad has.
 MAX_PAD_BUTTON = 15
+
+# Right-stick click (R3) takes a screenshot. Like movement, the
+# screenshot button is fixed rather than a remappable intent: it
+# is not part of PAD_ACTIONS/DEFAULT_PAD_BINDINGS (so the remap
+# table's bijection is untouched and R3 stays the free button a
+# config can claim for any intent). GamepadState layers it under
+# the player's bindings — a remap onto R3 wins, and R3 is a
+# screenshot only while nothing else owns it.
+SCREENSHOT_BUTTON = 9
+SCREENSHOT_INTENT = "screenshot"
 
 
 def parse_pad_button(value: object) -> int | None:
@@ -286,6 +299,11 @@ class GamepadState:
             dict(button_intents)
             if button_intents is not None
             else dict(BUTTON_INTENTS)
+        )
+        # R3 screenshots unless the player's layout claims the
+        # button for a real intent (setdefault: a remap wins).
+        self.button_intents.setdefault(
+            SCREENSHOT_BUTTON, SCREENSHOT_INTENT
         )
         self._hat = (0, 0)
         self._stick = (0.0, 0.0)

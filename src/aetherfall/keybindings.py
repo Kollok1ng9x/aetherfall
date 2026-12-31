@@ -79,6 +79,7 @@ ACTIONS = (
     "export_log",
     "profile_sync",
     "fullscreen",
+    "screenshot",
     "music",
     "companion",
     "hints",
@@ -167,20 +168,38 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     # (free action); F8 is the music toggle here.
     "language": (pygame.K_CAPSLOCK,),
     # Accessibility actions on the remaining function keys:
-    # F10 animation speed, F12 plain-text log export. F11 remains
-    # a fixed fullscreen fallback in handle_key (anti-soft-lock),
-    # and is also the remappable fullscreen action's default.
+    # F10 animation speed. F11 remains a fixed fullscreen
+    # fallback in handle_key (anti-soft-lock), and is also the
+    # remappable fullscreen action's default. F12 is the fixed
+    # screenshot key (and the screenshot action's default): it
+    # held the log export until 0.45.0, when the export moved
+    # to the Menu key so F12 could take the screenshot job
+    # players expect from it (Steam's key). A config that
+    # explicitly binds export_log keeps working wherever the
+    # binding lands.
     "animation_speed": (pygame.K_F10,),
     # PageDown: dyslexia-friendly text spacing (letter/word/
     # line tracking), free like large text. The branch's F8 is
     # the music toggle in the merged keymap.
     "text_spacing": (pygame.K_PAGEDOWN,),
-    "export_log": (pygame.K_F12,),
+    # Menu exports the log as plain text (screen readers, bug
+    # reports); it held F12 until the screenshot took that key.
+    # Every letter and F-key is claimed (and the free letters
+    # are the remap targets players reach for), so the export
+    # joined the other system actions on a dedicated key —
+    # NumLock profile sync, ScrollLock save slot, Pause
+    # speedrun, PrintScreen codex, and now Menu for the log.
+    "export_log": (pygame.K_MENU,),
     # NumLock opens the profile-sync overlay (export/import the
     # whole profile bundle; core/profile_bundle.py). Free
     # action. The branch's F8 is the music toggle here.
     "profile_sync": (pygame.K_NUMLOCK,),
     "fullscreen": (pygame.K_F11,),
+    # F12 saves a PNG of the current frame to the screenshots
+    # folder; also a fixed fallback in handle_key, like F11, so
+    # the capture works in every state (menu, overlays, end
+    # screens) even after a remap moves the action elsewhere.
+    "screenshot": (pygame.K_F12,),
     # F8 toggles the ambient music loop (F7 is left free).
     "music": (pygame.K_F8,),
     # End toggles the aether sprite companion (free action).
