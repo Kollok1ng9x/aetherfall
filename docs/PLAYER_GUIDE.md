@@ -174,9 +174,11 @@ and rolls one affix — Vampiric (heals for half the damage it deals),
 Thorned (melee attackers take 1 thorn damage), Swift (an extra
 movement tile, never an extra attack), Armored (+2 defense),
 Explosive (its corpse bursts on the marked tiles 2 turns after
-death — move clear), or Barbed (half the damage it takes from melee
+death — move clear), Barbed (half the damage it takes from melee
 hits is reflected back at you, blunted by your armor, max 5 per
-hit — shoot it from range instead). Inspect (L) explains the affix in game.
+hit — shoot it from range instead), or Regenerating (mends 2 HP
+at the start of its turn; poison or venom in its veins stops the
+mending, so dose it and keep hitting). Inspect (L) explains the affix in game.
 
 ## Items
 
@@ -207,6 +209,7 @@ automatically and drop what they replaced.
 | Adrenaline Draught | Foes act every other turn for 5 turns; then fatigue (-2 defense) for 4 turns (U) |
 | Sunblood Tonic | Heal 20 HP, cure poison, and regenerate (E) |
 | Scroll of Reveal | Map the whole floor; every foe is alerted for 8 turns (U) |
+| Scroll of Mapping | Chart the whole floor's layout on the map — geometry only: no markers for stairs, shrines, or chests, and nothing is alerted (U) |
 | Vanishing Scroll | Blink plus smoke: no enemy aim for 3 turns (B) |
 | Dense Smoke Bomb | Clears enemy aim; foes cannot aim for 6 turns (V) |
 | Tempest Bomb | Range 6; stuns and freezes at once (G/X) |
@@ -263,6 +266,13 @@ automatically and drop what they replaced.
 - **Locked doors** (level 2+) guard a loot alcove; a brass key is
   guaranteed somewhere reachable on the floor. The stairs never
   need the key.
+- **Secret rooms** (level 2+): some floors hide a small chamber
+  behind a fake wall, holding a treasure cache — or a mimic
+  guarding one. A cold draft hints when you stand beside the
+  wall; bump the wall to grind it open, or inspect beside it to
+  spot the cracks first. Nothing marks the spot until you find
+  it. Bump the chest inside to open it, and the end-of-run
+  summary counts the secret rooms you found.
 - **Traps** hide until you step beside one: spikes (6 damage),
   snares (stun), dart traps (click, then fire down their row next
   turn — step up or down), alarm bells (alert nearby enemies), and
