@@ -6,6 +6,70 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-31
+
+### Added
+
+- **Sixth hero class: the Ranger** — the bow specialist, picked
+  with key **9** on the run-start menu (or `--class ranger`).
+  A fast, thin-skinned archer (36 HP, attack 7, defense 1,
+  speed 11) with the deepest quiver of any class (20 arrows),
+  whose **Deadeye** trait adds +1 bow damage and +1 bow range
+  to every shot: the damage rides the existing
+  ``bow_damage_bonus`` the Pyromancer carries, and the range
+  rides a new ``bow_range_bonus`` applied where the Longshot
+  talent adds its own, so the short bow reaches 7 tiles for the
+  Ranger. Melee, knives, and bombs are untouched, and no
+  difficulty numbers change — the same seed builds the same
+  dungeon for every class. The Ranger gets the full class
+  footprint: per-class records, its own sprite silhouette
+  (feathered hood, quiver, hunting bow, arrow badge) in every
+  palette, flavored ability names (Fleet Dash, Thorn Cyclone),
+  and Portuguese/Spanish names and trait text (Patrulheiro /
+  Explorador). Older saves load unchanged; the menu's class-key
+  hint now reads 4/5/6/7/8/9.
+- **Portal pairs** — on some non-boss floors from level 3
+  (30%), two linked gates (`Θ`, teal) stand in two different
+  rooms beyond the spawn room, placed on their own RNG stream
+  so no seed's layout or spawns change. Stepping onto one gate
+  moves the hero out of its twin in the same move — the turn is
+  spent as usual, exactly like a teleport trap — and the pair
+  works both ways for the whole floor. Following the teleport
+  precedent that a teleport never lands the hero on an occupied
+  tile, a gate whose twin is blocked (an enemy, a wanderer, the
+  merchant, the tinker, or the co-op partner) refuses with a
+  plain log line instead of stacking fighters. Enemies never
+  use portals. Both gates share one glyph and color on the
+  board and an hourglass marker on the minimap once explored;
+  the pair saves additively, so older saves load with none.
+- **Embermancer boss** — a sixth boss joins the fifth-level
+  rotation as cycle slot 4, first met at depth 30: a
+  brazier-crowned fire caster (base HP 52, attack 8, defense 2)
+  whose signature is the floor itself. Every few engaged turns it
+  kindles a cross of tiles around the hero — the hero's tile plus
+  the walkable cardinal neighbours — and the kindled tiles erupt
+  at the start of its next turn for attack +2 through the normal
+  funnel; between eruptions it uses a plain ranged attack (range
+  6, attack 6, no status). Fairness is structural, as with the
+  Gloom Herald's marks: one steppable neighbour is always left
+  unkindled and diagonals are never kindled, stunning or a phase
+  change cancels pending zones, and the zones are saved
+  additively mid-fight. It has no half-HP event of its own — the
+  shared boss enrage applies to it normally, with pending zones
+  counting as a telegraph in flight so the rage buff defers
+  until the eruption resolves as promised. The rotation is a
+  pure cycle, so the first four boss floors are unchanged
+  (5 Warden, 10 Tyrant, 15 Revenant, 25 Herald) and the cycle
+  now runs Warden, Tyrant, Revenant, Herald, Embermancer,
+  repeating every five non-final boss floors (the Null Sovereign
+  still holds every twentieth depth). The boss is defined in
+  code (core/embermancer.py, stats included) rather than in
+  data/enemies.json — that file's roster is the contributor
+  good-first-issue surface (issue #56) — with a codex entry,
+  sprite and palette entries, phase adds (ember imps, then an
+  imp and a cultist), inspect text, and arrival/defeat lines in
+  English, Portuguese, and Spanish.
+
 ## [0.51.0] - 2026-12-31
 
 ### Added
