@@ -124,7 +124,7 @@ def test_expedition_victory_at_depth_15_and_continue():
     lines = game.victory_banner_lines()
     assert "Victory" in lines[0]
     assert "Expedition" in lines[1] and "victory" in lines[1]
-    assert "continue endless" in lines[2]
+    assert "descend into loop 1" in lines[2]
     # Input waits on the win screen.
     position, turns = game.player.position, game.turn_count
     handle_key(pygame.K_d, game)
