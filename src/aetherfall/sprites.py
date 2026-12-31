@@ -106,6 +106,7 @@ from typing import Protocol
 import pygame
 
 from aetherfall.core.aether_font import AetherFont
+from aetherfall.core.alchemist import Alchemist
 from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
 from aetherfall.core.bloom import VIGNETTE_FEATHER_START, vignette_alpha
@@ -3548,6 +3549,109 @@ def draw_cartographer(
 
 
 
+
+
+def draw_alchemist(
+    screen: pygame.Surface,
+    alchemist: Alchemist,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The alchemist: a bench of bubbling flasks.
+
+    Silhouette (a low bench with two round flasks, no awning or
+    drafting board) plus the ``Æ`` glyph distinguish the
+    alchemist from the merchant's stall, the tinker's bench, and
+    the cartographer's table in both modes and palettes; a spent
+    alchemist's flasks are stoppered and still (no bubbles, a
+    dimmer bench). Memory draws are dimmed like the merchant's.
+    Only explored alchemists are ever passed here.
+    """
+    draw_shadow(screen, alchemist.position, tile=tile, mode=mode, scale=1.1)
+    left = alchemist.position[0] * tile + offset[0]
+    top = alchemist.position[1] * tile + offset[1]
+    center = (
+        _center(alchemist.position, tile)[0] + offset[0],
+        _center(alchemist.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "alchemist")
+    color = dim(base, 2) if dimmed or alchemist.spent else base
+    wood = dim(COLOR_WOOD, 2) if dimmed else COLOR_WOOD
+    if mode == RENDERER_SPRITES:
+        try:
+            # Keeper behind the bench: head and shoulders.
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            pygame.draw.circle(screen, pale, (center[0], top + 10), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (center[0], top + 10), 3, 1)
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (center[0] - 4, top + 13, 8, tile - 22),
+            )
+            # The bench across the lower tile: a flat top on legs.
+            pygame.draw.rect(
+                screen, wood, (left + 3, top + tile - 12, tile - 6, 3)
+            )
+            pygame.draw.rect(
+                screen, COLOR_OUTLINE, (left + 3, top + tile - 12, tile - 6, 3), 1
+            )
+            for leg in (5, tile - 7):
+                pygame.draw.rect(screen, wood, (left + leg, top + tile - 9, 2, 7))
+            brew = dim((120, 235, 160), 2) if dimmed else (120, 235, 160)
+            for flask_x, flask_r in ((left + 9, 4), (left + tile - 12, 3)):
+                # Neck and round body of a brewing flask, filled
+                # with bright liquor while the bench is ready.
+                pygame.draw.rect(
+                    screen, color,
+                    (flask_x - 1, top + tile - 19, 2, 4),
+                )
+                pygame.draw.circle(
+                    screen, color, (flask_x, top + tile - 13), flask_r
+                )
+                pygame.draw.circle(
+                    screen, brew, (flask_x, top + tile - 12), max(1, flask_r - 2)
+                )
+                if not alchemist.spent:
+                    # Bubbles rise in a working brew.
+                    pygame.draw.circle(
+                        screen, brew, (flask_x - 2, top + tile - 21), 1
+                    )
+                    pygame.draw.circle(
+                        screen, brew, (flask_x + 2, top + tile - 24), 1
+                    )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: flask backing — a narrow neck over a wide round
+        # body, distinct from the cartographer's diamond and the
+        # tinker's round bench before the Æ glyph is read.
+        body = [
+            (center[0] - 2, top + 3),
+            (center[0] + 2, top + 3),
+            (center[0] + 3, center[1] - 2),
+            (left + tile - 4, top + tile - 3),
+            (left + 4, top + tile - 3),
+            (center[0] - 3, center[1] - 2),
+        ]
+        pygame.draw.polygon(screen, dim(color, 2), body)
+        pygame.draw.polygon(screen, color, body, 2)
+    glyph = font.render(alchemist.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
 
 
 def draw_npc(
@@ -7086,6 +7190,29 @@ def draw_minimap(
                 screen,
                 semantic_color(palette, "minimap_cartographer"),
                 marker_points("cartographer", center, 5),
+                2,
+            )
+
+    alchemist = markers.get("alchemist")
+    if alchemist is not None:
+        position, spent = alchemist
+        center = marker_center(position)
+        # Flask outline: the alchemist. Bright and larger while
+        # his bench is open, gray/smaller/thinner once he has
+        # brewed his one transmutation — the shrine ready/spent
+        # language, in the flask silhouette.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("alchemist", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_alchemist"),
+                marker_points("alchemist", center, 5),
                 2,
             )
 

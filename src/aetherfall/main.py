@@ -78,6 +78,17 @@ from aetherfall.core.aether_font import (
     boon_summary,
     place_aether_font,
 )
+from aetherfall.core.alchemist import (
+    ALCHEMIST_STREAM_OFFSET,
+    TRANSMUTE_STREAM_OFFSET,
+    Alchemist,
+    AlchemistSettings,
+    alchemist_settings_from_template,
+    alchemist_transmute_cost,
+    carried_brewables,
+    choose_transmutation,
+    place_alchemist,
+)
 from aetherfall.core.ambient import ambient_particles, color_grade
 from aetherfall.core.amulets import equip_amulet, floor_amulet_key
 from aetherfall.core.amulets import gold_bonus as amulet_gold_bonus
@@ -324,6 +335,7 @@ from aetherfall.core.enchantments import (
     FROST_STREAM_OFFSET,
     STORM_STREAM_OFFSET,
     VENOM_STREAM_OFFSET,
+    VOID_STREAM_OFFSET,
     EnchantDropSettings,
     Enchantment,
     apply_enchantment,
@@ -336,6 +348,7 @@ from aetherfall.core.enchantments import (
     roll_frost_proc,
     roll_storm_proc,
     roll_venom_proc,
+    roll_void_proc,
 )
 from aetherfall.core.endgame import (
     ENDGAME_DEPTH,
@@ -772,6 +785,8 @@ from aetherfall.core.savegame import (
     SaveError,
     aether_font_from_dict,
     aether_font_to_dict,
+    alchemist_from_dict,
+    alchemist_to_dict,
     campfire_from_dict,
     campfire_to_dict,
     cartographer_from_dict,
@@ -982,9 +997,13 @@ from aetherfall.core.web_platform import is_web_platform
 from aetherfall.core.weekly_challenges import (
     WeeklyModifier,
     golden_drop_chance,
+    hoarders_chest_loot,
     modifier_for_week,
     week_from_weekly_seed,
     week_key,
+    weekly_enemy_speed,
+    weekly_hero_attack,
+    weekly_hero_defense,
     weekly_modifier_for_key,
     weekly_potion_heal,
 )
@@ -1061,6 +1080,7 @@ from aetherfall.sprites import (
     RENDERER_SPRITES,
     cached_sys_font,
     draw_aether_font,
+    draw_alchemist,
     draw_biome_feature,
     draw_campfire,
     draw_cartographer,
@@ -1715,6 +1735,11 @@ def load_status_templates() -> dict:
             "duration": 5,
             "reflect_damage": 2,
         },
+        "weakened": {
+            "name": "Weakened",
+            "duration": 3,
+            "attack_delta": -2,
+        },
     }
 
 
@@ -1835,6 +1860,16 @@ def load_cartographer_settings() -> CartographerSettings:
         return cartographer_settings_from_template(None)
     return cartographer_settings_from_template(
         templates.get("cartographer")
+    )
+
+
+def load_alchemist_settings() -> AlchemistSettings:
+    """Alchemist tuning from data/alchemist.json (defaults if absent)."""
+    templates = _load_data("alchemist.json")
+    if templates is None:
+        return alchemist_settings_from_template(None)
+    return alchemist_settings_from_template(
+        templates.get("alchemist")
     )
 
 
@@ -2712,6 +2747,11 @@ class Game:
         self.merchant: Merchant | None = None
         self.tinker: Tinker | None = None
         self.cartographer: Cartographer | None = None
+        self.alchemist: Alchemist | None = None
+        # The alchemist's pending first offering (an item key)
+        # while his choice overlay is open. Transient UI state
+        # like the overlay itself; never saved.
+        self.alchemist_offer: str | None = None
         # Shop overlay mode: False buys (the default every time the
         # shop opens), True sells carried consumables back. Transient
         # UI state like the overlay itself; never saved.
@@ -3715,7 +3755,9 @@ class Game:
         player 1: +max HP / +attack / steadied, exactly one perk,
         never in the tutorial. A Fragile daily halves max HP here
         too (applied after the perk bonus), so the modifier can
-        never be dodged or double-applied. Single player is index
+        never be dodged or double-applied; a Glass Cannon weekly
+        takes its +2 attack / -1 defense at the same point, for
+        the same reason. Single player is index
         0 named "Hero" in the classic gold, exactly as before;
         co-op names/tints P1/P2 so log lines and the board always
         say who acted. Generation and spawns never see any of it.
@@ -3734,8 +3776,13 @@ class Game:
             name=player_label(index) if self.coop else "Hero",
             hp=max_hp,
             max_hp=max_hp,
-            attack=settings.attack + (perk.attack_bonus if perk else 0),
-            defense=settings.defense,
+            attack=weekly_hero_attack(
+                settings.attack + (perk.attack_bonus if perk else 0),
+                self.weekly_modifier,
+            ),
+            defense=weekly_hero_defense(
+                settings.defense, self.weekly_modifier
+            ),
             speed=settings.speed,
             color=PLAYER_COLORS[index] if self.coop else COLOR_PLAYER,
             armor_bonus=settings.armor_bonus,
@@ -5928,6 +5975,8 @@ class Game:
             return self.tinker_lines()
         if self.overlay == "cartographer":
             return self.cartographer_lines()
+        if self.overlay == "alchemist":
+            return self.alchemist_lines()
         if self.overlay == "dialogue" and self.dialogue_npc is not None:
             return dialogue_lines(
                 self.dialogue_npc,
@@ -9244,6 +9293,11 @@ class Game:
                 if self.cartographer is not None
                 else None
             ),
+            "alchemist": (
+                alchemist_to_dict(self.alchemist)
+                if self.alchemist is not None
+                else None
+            ),
 
             "difficulty": self.difficulty,
             "ascension": self.ascension,
@@ -10624,6 +10678,44 @@ class Game:
             ):
                 raise SaveError(
                     "Save has a cartographer on an impossible tile."
+                )
+
+        # Alchemist is an additive field: older saves load with
+        # none. Placement guarantees the tile is never the stairs,
+        # a trap, a door/alcove, a shrine, the merchant, the
+        # tinker, or the cartographer, so overlap with any of
+        # those means a corrupt save.
+        alchemist_data = data.get("alchemist")
+        game.alchemist = (
+            alchemist_from_dict(alchemist_data, "alchemist")
+            if alchemist_data is not None
+            else None
+        )
+        if game.alchemist is not None:
+            require_floor(
+                game.grid, game.alchemist.position, "alchemist.position"
+            )
+            if (
+                game.alchemist.position == game.stairs
+                or game.alchemist.position in trap_positions
+                or game.alchemist.position in door_tiles
+                or game.alchemist.position in shrine_positions
+                or (
+                    game.merchant is not None
+                    and game.alchemist.position == game.merchant.position
+                )
+                or (
+                    game.tinker is not None
+                    and game.alchemist.position == game.tinker.position
+                )
+                or (
+                    game.cartographer is not None
+                    and game.alchemist.position
+                    == game.cartographer.position
+                )
+            ):
+                raise SaveError(
+                    "Save has an alchemist on an impossible tile."
                 )
 
 
@@ -12056,6 +12148,12 @@ class Game:
         # or spawns. See core/cartographer.py.
         self.cartographer = self._spawn_cartographer()
 
+        # Alchemist (level 3+, some floors): placed after the
+        # cartographer with its own RNG stream (level seed + 44)
+        # on a tile nothing else claimed, so it never changes a
+        # seed's layout or spawns. See core/alchemist.py.
+        self.alchemist = self._spawn_alchemist()
+
 
         # Campfire last of all (own stream, level seed + 24), on a
         # tile nothing else claimed — decor included — so it never
@@ -12101,6 +12199,7 @@ class Game:
             self.npc_offer = None
         self._npc_announced = False
         self.dialogue_npc = None
+        self.alchemist_offer = None
 
         # Aether Font truly last of all (own stream, level seed
         # + 30), on a tile nothing else claimed — layout, spawns,
@@ -12122,6 +12221,8 @@ class Game:
             font_occupied.add(self.tinker.position)
         if self.cartographer is not None:
             font_occupied.add(self.cartographer.position)
+        if self.alchemist is not None:
+            font_occupied.add(self.alchemist.position)
         font_occupied.update(npc.position for npc in self.npcs)
         self.aether_font = place_aether_font(
             self.grid,
@@ -12149,9 +12250,12 @@ class Game:
                 occupied=chest_occupied,
             )
             if chest_position is not None:
-                loot = roll_curse_chest_loot(
-                    seed=self._level_seed() + CURSE_CHEST_STREAM_OFFSET,
-                    level=self.level,
+                loot = hoarders_chest_loot(
+                    roll_curse_chest_loot(
+                        seed=self._level_seed() + CURSE_CHEST_STREAM_OFFSET,
+                        level=self.level,
+                    ),
+                    self.weekly_modifier,
                 )
                 self.cursed_chest = {
                     "position": chest_position,
@@ -12457,6 +12561,15 @@ class Game:
             self.player.max_hp - self.player.hp,
         )
         healed = max(0, healed)
+        if (
+            self.weekly_modifier is not None
+            and self.weekly_modifier.full_heal_on_descend
+        ):
+            # Second Wind weekly: the stairs restore the hero
+            # outright, in place of the usual descend heal above
+            # (difficulty/class/talent/relic/patron terms and
+            # all) — the one heal this descent pays is a full one.
+            healed = self.player.max_hp - self.player.hp
         self.player.hp += healed
         if relic is not None and relic.descend_arrows > 0:
             self.inventory["arrows"] = (
@@ -12707,7 +12820,9 @@ class Game:
                 max_hp=hp,
                 attack=template["attack"] + attack_bonus,
                 defense=template["defense"],
-                speed=template["speed"],
+                speed=weekly_enemy_speed(
+                    template["speed"], self.weekly_modifier
+                ),
                 position=vault.guardian,
                 color=tuple(template["color"]),
                 key=key,
@@ -12772,7 +12887,9 @@ class Game:
                             max_hp=hp,
                             attack=template["attack"] + attack_bonus,
                             defense=template["defense"],
-                            speed=template["speed"],
+                            speed=weekly_enemy_speed(
+                                template["speed"], self.weekly_modifier
+                            ),
                             position=position,
                             color=tuple(template["color"]),
                             key=key,
@@ -12976,7 +13093,9 @@ class Game:
             max_hp=hp,
             attack=template["attack"] + attack_bonus,
             defense=template["defense"],
-            speed=template["speed"],
+            speed=weekly_enemy_speed(
+                template["speed"], self.weekly_modifier
+            ),
             position=position,
             color=tuple(template["color"]),
             key=key,
@@ -13545,6 +13664,38 @@ class Game:
         if message:
             self.log.append(message)
 
+    def _voidbrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Voidbrand weaken on a hit.
+
+        Called from the bump/reach melee funnel for a surviving
+        target (the same funnel lifesteal, Frostbrand, and
+        Venombrand ride; bow, knives, and whirlwind never proc
+        it). The roll rides its own seeded stream — level seed +
+        VOID_STREAM_OFFSET, mixed with the turn count and the
+        target tile like the other brand rolls — so saving and
+        reloading before a hit can never re-roll it. The weaken
+        itself goes through the status system (apply_status with
+        the ``weakened`` template), so wards turn it aside,
+        reapplying refreshes instead of stacking per the status
+        system's own rule, and the log line is the status
+        system's own.
+        """
+        rng = random.Random(
+            self._level_seed()
+            + VOID_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_void_proc(rng, self.player.weapon_void_chance):
+            return
+        template = status_template("weakened")
+        if template is None:
+            return
+        message = apply_status(enemy, template)
+        if message:
+            self.log.append(message)
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -13700,7 +13851,10 @@ class Game:
         # the total reward is unchanged — it is claimed in the
         # open, not granted silently. Contents are rolled once,
         # here, and saved with the chest.
-        loot = choose_chest_loot(self._level_seed(), self.level)
+        loot = hoarders_chest_loot(
+            choose_chest_loot(self._level_seed(), self.level),
+            self.weekly_modifier,
+        )
         self.boss_chest = {
             "position": boss.position,
             "gear_key": loot["gear_key"],
@@ -14359,6 +14513,34 @@ class Game:
             boss_floor=self.level % 5 == 0,
         )
 
+    def _spawn_alchemist(self) -> Alchemist | None:
+        """Place this floor's alchemist, if the floor has one.
+
+        Own RNG stream (level seed + 44), placed after the
+        cartographer and avoiding every claimed tile including
+        the shrines, the merchant, the tinker, and the
+        cartographer, so the alchemist never moves a seed's
+        layout, spawns, shrines, merchant, tinker, or
+        cartographer. See core/alchemist.py.
+        """
+        occupied = self._shrine_occupied()
+        occupied.update(shrine.position for shrine in self.shrines)
+        if self.merchant is not None:
+            occupied.add(self.merchant.position)
+        if self.tinker is not None:
+            occupied.add(self.tinker.position)
+        if self.cartographer is not None:
+            occupied.add(self.cartographer.position)
+        return place_alchemist(
+            self.grid,
+            self.rooms,
+            load_alchemist_settings(),
+            seed=self._level_seed() + ALCHEMIST_STREAM_OFFSET,
+            level=self.level,
+            occupied=occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
     def _step_on_shrine(self, shrine: Shrine) -> None:
         """Use (or decline) a shrine the hero just stepped onto.
 
@@ -14861,6 +15043,7 @@ class Game:
         self.player.weapon_storm_damage = imbued.storm_damage
         self.player.weapon_storm_range = imbued.storm_range
         self.player.weapon_venom_chance = imbued.venom_chance
+        self.player.weapon_void_chance = imbued.void_chance
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -14924,6 +15107,10 @@ class Game:
             or (
                 self.cartographer is not None
                 and self.cartographer.position == destination
+            )
+            or (
+                self.alchemist is not None
+                and self.alchemist.position == destination
             )
         )
         if blocked:
@@ -15195,6 +15382,7 @@ class Game:
         self.player.weapon_storm_damage = rebuilt.storm_damage
         self.player.weapon_storm_range = rebuilt.storm_range
         self.player.weapon_venom_chance = rebuilt.venom_chance
+        self.player.weapon_void_chance = rebuilt.void_chance
         return True
 
     def choose_tinker_remove(self) -> bool:
@@ -15470,6 +15658,198 @@ class Game:
             return False
         self.overlay = None
         self.log.append(self.t("cartographer_left"))
+        return True
+
+    # -- the alchemist (core/alchemist.py) --------------------
+
+    def alchemist_adjacent(self) -> bool:
+        """True when the hero stands beside (or on) the alchemist."""
+        if self.alchemist is None:
+            return False
+        return (
+            max(
+                abs(
+                    self.player.position[0]
+                    - self.alchemist.position[0]
+                ),
+                abs(
+                    self.player.position[1]
+                    - self.alchemist.position[1]
+                ),
+            )
+            <= 1
+        )
+
+    def open_alchemist(self) -> bool:
+        """Open the alchemist's choice overlay; free, like the shop.
+
+        Bumping the alchemist (or standing beside him) opens the
+        bench. A spent alchemist has brewed his one
+        transmutation: the bump only logs his quiet line.
+        """
+        if not self.player.is_alive or self.alchemist is None:
+            return False
+        if not self.alchemist_adjacent():
+            return False
+        if self.alchemist.spent:
+            self.log.append(self.t("alchemist_spent"))
+            return False
+        self.log.append(self.t("alchemist_arrive"))
+        self._play("shrine")
+        self.alchemist_offer = None
+        self.overlay = "alchemist"
+        return True
+
+    def _alchemist_choices(self) -> list[tuple[str, int]]:
+        """Selectable offerings right now, as ``(key, count)``.
+
+        The carried drinkables (see ``core/alchemist.py``) less
+        the pending first offering: a kind offered once needs a
+        second copy in the pack to be chosen again. Capped at
+        nine, the overlay's digit range.
+        """
+        choices = []
+        for key, count in carried_brewables(
+            self.inventory, load_item_templates()
+        ):
+            if key == self.alchemist_offer:
+                count -= 1
+            if count > 0:
+                choices.append((key, count))
+        return choices[:9]
+
+    def _alchemist_item_name(self, key: str) -> str:
+        templates = load_item_templates()
+        return str(templates.get(key, {}).get("name", key))
+
+    def alchemist_lines(self) -> list[str]:
+        """Alchemist overlay text (free to read/choose).
+
+        Names the rule and the fee in plain words, then the
+        numbered drinkables on offer; with fewer than two
+        drinkables carried it says so instead of offering a
+        service, like the forge shrine's empty states.
+        """
+        lines = [self.t("alchemist_title")]
+        if self.alchemist is None or self.alchemist.spent:
+            lines.append(self.t("alchemist_decline"))
+            return lines
+        settings = load_alchemist_settings()
+        cost = alchemist_transmute_cost(settings, self.level)
+        total = sum(
+            count
+            for _key, count in carried_brewables(
+                self.inventory, load_item_templates()
+            )
+        )
+        if total < 2:
+            lines.append(self.t("alchemist_few"))
+        elif self.alchemist_offer is not None:
+            lines.append(
+                self.t(
+                    "alchemist_first",
+                    item=self._alchemist_item_name(self.alchemist_offer),
+                    cost=cost,
+                )
+            )
+            for index, (key, count) in enumerate(
+                self._alchemist_choices(), start=1
+            ):
+                lines.append(
+                    f"{index}. {self._alchemist_item_name(key)}"
+                    f" (x{count})"
+                )
+        else:
+            lines.append(
+                self.t(
+                    "alchemist_offer", cost=cost, gold=self.gold
+                )
+            )
+            for index, (key, count) in enumerate(
+                self._alchemist_choices(), start=1
+            ):
+                lines.append(
+                    f"{index}. {self._alchemist_item_name(key)}"
+                    f" (x{count})"
+                )
+        lines.append(self.t("alchemist_decline"))
+        return lines
+
+    def choose_alchemist_offering(self, index: int) -> bool:
+        """Offer the numbered drinkable (digit keys); free to decline.
+
+        The first press names the first offering and spends
+        nothing. The second press settles the service: the fee
+        is charged, both drinkables are consumed, one fine brew
+        (drawn from the floor's own stream, level seed + 45, so
+        the result is fixed for the floor and cannot be fished)
+        joins the pack, and the alchemist goes dormant — one
+        service per bench. A hero who cannot pay the fee at the
+        second press is refused plainly; nothing is consumed and
+        the bench stays ready.
+        """
+        if (
+            self.overlay != "alchemist"
+            or self.alchemist is None
+            or self.alchemist.spent
+            or not self.player.is_alive
+        ):
+            return False
+        choices = self._alchemist_choices()
+        if index < 0 or index >= len(choices):
+            return False
+        key = choices[index][0]
+        if self.alchemist_offer is None:
+            total = sum(
+                count
+                for _key, count in carried_brewables(
+                    self.inventory, load_item_templates()
+                )
+            )
+            if total < 2:
+                # Two drinkables are the price of admission:
+                # refuse plainly and free, like the lines say.
+                self.log.append(self.t("alchemist_few"))
+                return False
+            self.alchemist_offer = key
+            return True
+        first = self.alchemist_offer
+        settings = load_alchemist_settings()
+        cost = alchemist_transmute_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("alchemist_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        result = choose_transmutation(
+            random.Random(self._level_seed() + TRANSMUTE_STREAM_OFFSET)
+        )
+        for offered in (first, key):
+            self.inventory[offered] -= 1
+        self.inventory[result] = self.inventory.get(result, 0) + 1
+        self.gold -= cost
+        self.alchemist.spent = True
+        self.alchemist_offer = None
+        self.overlay = None
+        self.log.append(
+            self.t(
+                "alchemist_done",
+                first=self._alchemist_item_name(first),
+                second=self._alchemist_item_name(key),
+                cost=cost,
+                result=self._alchemist_item_name(result),
+            )
+        )
+        self._play("pickup")
+        return True
+
+    def decline_alchemist(self) -> bool:
+        """Close the choice; the alchemist stays ready. Free."""
+        if self.overlay != "alchemist":
+            return False
+        self.overlay = None
+        self.alchemist_offer = None
+        self.log.append(self.t("alchemist_left"))
         return True
 
 
@@ -18130,6 +18510,15 @@ class Game:
             self.cancel_targeting(log=False)
             self.open_cartographer()
             return
+        if (
+            self.alchemist is not None
+            and target == self.alchemist.position
+        ):
+            # Bumping the alchemist opens his bench; no turn
+            # spent, like bumping the merchant.
+            self.cancel_targeting(log=False)
+            self.open_alchemist()
+            return
 
 
         npc = npc_at(self.npcs, target)
@@ -18194,6 +18583,11 @@ class Game:
                 # target may be poisoned — adjacent and reach
                 # strikes alike, since both land through this funnel.
                 self._venombrand_proc(enemy)
+            if enemy.is_alive and self.player.weapon_void_chance > 0:
+                # Voidbrand (enchanted melee weapon): a surviving
+                # target may be weakened — adjacent and reach
+                # strikes alike, since both land through this funnel.
+                self._voidbrand_proc(enemy)
             if not enemy.is_alive:
                 # Stormcaller chain lightning: a melee kill arcs
                 # (see _chain_lightning). The hit's damage is what
@@ -19686,6 +20080,7 @@ class Game:
             "gamblers_chest",
             "tinker",
             "cartographer",
+            "alchemist",
         ):
             # Death in the enemy phase after stepping on a god or
             # forge shrine (or the gambler's chest): never trap
@@ -20581,6 +20976,10 @@ class Game:
                         self.cartographer is None
                         or step != self.cartographer.position
                     )
+                    and (
+                        self.alchemist is None
+                        or step != self.alchemist.position
+                    )
                     and npc_at(self.npcs, step) is None
                 ):
 
@@ -20914,6 +21313,14 @@ class Game:
                 (self.cartographer.position, self.cartographer.spent)
                 if self.cartographer is not None
                 and self.cartographer.position in self.explored
+                else None
+            ),
+            # Explored alchemist only, with his spent state, like
+            # the cartographer; never hinted at before seen.
+            "alchemist": (
+                (self.alchemist.position, self.alchemist.spent)
+                if self.alchemist is not None
+                and self.alchemist.position in self.explored
                 else None
             ),
             # Portal gates mark once explored, each end on its
@@ -21370,6 +21777,17 @@ class Game:
             state = "SPENT" if self.cartographer.spent else "READY"
             effects.append(
                 f"CARTOGRAPHER {self.cartographer.glyph} {state}"
+            )
+        # An explored alchemist is named in the HUD (ready vs
+        # spent) like the cartographer; an unexplored one is
+        # never hinted at.
+        if (
+            self.alchemist is not None
+            and self.alchemist.position in self.explored
+        ):
+            state = "SPENT" if self.alchemist.spent else "READY"
+            effects.append(
+                f"ALCHEMIST {self.alchemist.glyph} {state}"
             )
         explored_fires = [
             fire for fire in self.campfires
@@ -23000,6 +23418,21 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
         )
+    if (
+        game.alchemist is not None
+        and game.alchemist.position in game.visible
+    ):
+        draw_glow(
+            board, game.alchemist.position,
+            semantic_color(palette, "alchemist"),
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms,
+                game.alchemist.position[0] * 31
+                + game.alchemist.position[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     for item in game.items:
         if item.position in game.visible:
             draw_glow(
@@ -23288,6 +23721,22 @@ def draw(
             lambda: draw_cartographer(
                 board, cartographer, font, tile=TILE_SIZE, mode=mode,
                 dimmed=cartographer.position not in game.visible,
+                palette=palette,
+            ),
+        ))
+
+    if (
+        game.alchemist is not None
+        and game.alchemist.position in game.explored
+    ):
+        # Explored alchemist stays drawn from memory (dimmed),
+        # like the merchant; unexplored alchemists draw nothing.
+        alchemist = game.alchemist
+        entities.append((
+            alchemist.position[1], alchemist.position[0], 2,
+            lambda: draw_alchemist(
+                board, alchemist, font, tile=TILE_SIZE, mode=mode,
+                dimmed=alchemist.position not in game.visible,
                 palette=palette,
             ),
         ))
@@ -24916,6 +25365,30 @@ def handle_key(
             game.choose_cartographer_chart()
         elif key == pygame.K_ESCAPE or cartographer_action == "cancel":
             game.decline_cartographer()
+        return game
+
+    if game.overlay == "alchemist":
+        # Bench choice: digits 1-9 (or numpad) offer the numbered
+        # drinkable — the first press names the first offering,
+        # the second settles the brew — Esc/cancel declines free
+        # (alchemist stays ready), F11 already handled above,
+        # every other key waits.
+        alchemist_action = action_for_key(game.keybindings, key)
+        digit_keys = {
+            pygame.K_1: 0, pygame.K_KP1: 0,
+            pygame.K_2: 1, pygame.K_KP2: 1,
+            pygame.K_3: 2, pygame.K_KP3: 2,
+            pygame.K_4: 3, pygame.K_KP4: 3,
+            pygame.K_5: 4, pygame.K_KP5: 4,
+            pygame.K_6: 5, pygame.K_KP6: 5,
+            pygame.K_7: 6, pygame.K_KP7: 6,
+            pygame.K_8: 7, pygame.K_KP8: 7,
+            pygame.K_9: 8, pygame.K_KP9: 8,
+        }
+        if key in digit_keys:
+            game.choose_alchemist_offering(digit_keys[key])
+        elif key == pygame.K_ESCAPE or alchemist_action == "cancel":
+            game.decline_alchemist()
         return game
 
 
