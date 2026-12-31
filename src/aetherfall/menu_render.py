@@ -45,6 +45,7 @@ from aetherfall.core.end_screen import (
     summary_accent_rect,
 )
 from aetherfall.core.menu import (
+    ROW_INSET,
     SUBTITLE_TEXT,
     TITLE_TEXT,
     death_layout,
@@ -52,6 +53,8 @@ from aetherfall.core.menu import (
     menu_layout,
     menu_particles,
     row_rect,
+    secondary_start,
+    secondary_text_color,
     selection_marker,
     text_max_width,
     title_bob,
@@ -203,24 +206,25 @@ def _backdrop_tile_color(
     return shade(wall, _WALL_SHADES[shade_index])
 
 
-def _draw_title_backdrop(
+def _paint_backdrop_tiles(
     screen: pygame.Surface,
-    backdrop: TitleBackdrop,
+    tiles: tuple,
     *,
     board_size: tuple[int, int],
     palette: str,
     sprites_mode: bool,
 ) -> None:
-    """Dim dungeon silhouette framing the panel (drawn under it).
+    """Paint the near-black base and every silhouette tile.
 
-    Opaque near-black base replaces the live board behind the
-    menu; torches/fog exist only out here, never behind text.
-    Shapes mode: flat tiles + flat flame marks, no glow/fog.
+    Everything here is a pure function of the board size, palette,
+    and renderer mode -- the tiles are clock-independent -- so the
+    result is cached as one surface (``_static_backdrop``) instead
+    of re-issuing ~1,100 rect/line draws every menu frame.
     """
     wall = semantic_color(palette, "wall")
     floor = semantic_color(palette, "floor")
     pygame.draw.rect(screen, (10, 10, 18), (0, 0, *board_size))
-    for tile in backdrop.tiles:
+    for tile in tiles:
         x, y, width, height = tile.rect
         color = _backdrop_tile_color(
             tile.kind, tile.shade_index, wall, floor
@@ -269,6 +273,73 @@ def _draw_title_backdrop(
                 pygame.draw.rect(
                     screen, shade(floor, 1.45), (x + dx, y + dy, 3, 2)
                 )
+
+
+# Static menu layers (see ``_paint_backdrop_tiles``): built once per
+# (size, palette, mode) and blitted read-only, so pixels are identical
+# to repainting them. Few distinct keys exist in practice (palette x
+# renderer x text size), and the cap keeps a resize-happy session
+# from growing without bound.
+_STATIC_LAYERS: dict[tuple, pygame.Surface] = {}
+_STATIC_LAYER_CAP = 8
+
+
+def _cached_layer(key: tuple, build) -> pygame.Surface:
+    layer = _STATIC_LAYERS.get(key)
+    if layer is None:
+        layer = build()
+        if len(_STATIC_LAYERS) >= _STATIC_LAYER_CAP:
+            _STATIC_LAYERS.clear()
+        _STATIC_LAYERS[key] = layer
+    return layer
+
+
+def _static_backdrop(
+    tiles: tuple,
+    *,
+    board_size: tuple[int, int],
+    palette: str,
+    sprites_mode: bool,
+) -> pygame.Surface:
+    """The opaque base + silhouette tiles as a ready-to-blit surface."""
+
+    def build() -> pygame.Surface:
+        layer = pygame.Surface(board_size)
+        _paint_backdrop_tiles(
+            layer, tiles, board_size=board_size, palette=palette,
+            sprites_mode=sprites_mode,
+        )
+        return layer
+
+    return _cached_layer(
+        ("backdrop", board_size, palette, sprites_mode), build
+    )
+
+
+def _draw_title_backdrop(
+    screen: pygame.Surface,
+    backdrop: TitleBackdrop,
+    *,
+    board_size: tuple[int, int],
+    palette: str,
+    sprites_mode: bool,
+) -> None:
+    """Dim dungeon silhouette framing the panel (drawn under it).
+
+    Opaque near-black base replaces the live board behind the
+    menu; torches/fog exist only out here, never behind text.
+    Shapes mode: flat tiles + flat flame marks, no glow/fog.
+    The static base and tiles are one cached blit; only the fog
+    banks and torch flames (which move) are drawn per frame.
+    """
+    wall = semantic_color(palette, "wall")
+    screen.blit(
+        _static_backdrop(
+            backdrop.tiles, board_size=board_size, palette=palette,
+            sprites_mode=sprites_mode,
+        ),
+        (0, 0),
+    )
     if sprites_mode:
         for bank in backdrop.fog:
             rx, ry = bank.radii
@@ -341,19 +412,27 @@ def _draw_backdrop_interior(
     left, top, width, height = panel
     wall = semantic_color(palette, "wall")
     floor = semantic_color(palette, "floor")
-    overlay = pygame.Surface((width, height), pygame.SRCALPHA)
-    for tile in backdrop.tiles:
-        x, y, tile_w, tile_h = tile.rect
-        rect = pygame.Rect(x - left, y - top, tile_w, tile_h).clip(
-            overlay.get_rect()
-        )
-        if rect.width <= 0 or rect.height <= 0:
-            continue
-        color = wall if tile.kind != "floor" else floor
-        pygame.draw.rect(
-            overlay, (*color, INTERIOR_ALPHAS[tile.kind]), rect
-        )
-    screen.blit(overlay, (left, top))
+
+    def build() -> pygame.Surface:
+        overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+        for tile in backdrop.tiles:
+            x, y, tile_w, tile_h = tile.rect
+            rect = pygame.Rect(x - left, y - top, tile_w, tile_h).clip(
+                overlay.get_rect()
+            )
+            if rect.width <= 0 or rect.height <= 0:
+                continue
+            color = wall if tile.kind != "floor" else floor
+            pygame.draw.rect(
+                overlay, (*color, INTERIOR_ALPHAS[tile.kind]), rect
+            )
+        return overlay
+
+    # The tiles are clock-independent, so the overlay depends only on
+    # the panel rect and palette: cached, then one blit per frame.
+    screen.blit(
+        _cached_layer(("interior", panel, palette), build), (left, top)
+    )
 
 
 def draw_difficulty_menu(
@@ -420,6 +499,13 @@ def draw_difficulty_menu(
     color_hero = semantic_color(palette, "hero")
     background = (0, 0, 0) if large_text else (18, 18, 30)
     body_color = (255, 255, 255) if large_text else text_color
+    # The settings block under the last heading reads one step
+    # quieter than the hero/difficulty steps (never below AA
+    # contrast; large text stays full white).
+    secondary_from = secondary_start(header_rows)
+    secondary_color = secondary_text_color(
+        body_color, background, large_text=large_text
+    )
 
     # Dungeon-silhouette backdrop behind the panel (both
     # renderers; shapes draws it flat). Torches/fog stay outside
@@ -517,11 +603,30 @@ def draw_difficulty_menu(
             screen, color_target, selection_marker(rect)
         )
 
+    if secondary_from is not None and secondary_from in visual_start:
+        rule_y = (
+            layout.rows_top
+            + visual_start[secondary_from] * layout.row_spacing
+            - 4
+        )
+        pygame.draw.line(
+            screen,
+            shade(color_target, 0.45),
+            (left + ROW_INSET, rule_y),
+            (left + width - ROW_INSET, rule_y),
+            1,
+        )
+
     for visual_index, (index, text) in enumerate(visual):
         heading = index in header_rows
         selected = index == selected_row
         row_font = bold_font if heading or selected else font
-        color = color_target if heading or selected else body_color
+        if heading or selected:
+            color = color_target
+        elif secondary_from is not None and index > secondary_from:
+            color = secondary_color
+        else:
+            color = body_color
         fitted = fit_spaced_line(row_font, text, max_width, tracking)
         screen.blit(
             render_spaced_text(row_font, fitted, color, tracking),

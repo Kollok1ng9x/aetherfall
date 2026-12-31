@@ -76,6 +76,48 @@ class MenuLayout:
     title_font_size: int
 
 
+# Visual hierarchy: the settings block under the last heading (MORE
+# OPTIONS) is reference material, so it reads one step quieter than
+# the hero/difficulty steps. Dimming never goes below WCAG AA text
+# contrast, and large text (the high-contrast mode) is never dimmed.
+SECONDARY_DIM = 0.78
+MIN_SECONDARY_CONTRAST = 4.5
+
+
+def secondary_start(header_rows: tuple[int, ...]) -> int | None:
+    """Row index of the last heading; rows after it are secondary.
+
+    ``_menu_build`` emits STEP 1/2, HOW TO PLAY, STEP 3, then MORE
+    OPTIONS last, so the final heading opens the settings block.
+    ``None`` when the menu has no headings (nothing to demote).
+    """
+    return max(header_rows) if header_rows else None
+
+
+def secondary_text_color(
+    body_color: Color, background: Color, *, large_text: bool = False
+) -> Color:
+    """``body_color`` one notch dimmer for the settings block.
+
+    Steps the dimming back toward the full body color until the
+    text clears ``MIN_SECONDARY_CONTRAST`` against ``background``;
+    if even that cannot be met (a body color that was already low
+    contrast) the body color itself is returned unchanged.
+    """
+    from aetherfall.core.minimap import contrast_ratio
+    from aetherfall.core.visuals import shade
+
+    if large_text:
+        return body_color
+    factor = SECONDARY_DIM
+    while factor < 1.0:
+        candidate = shade(body_color, factor)
+        if contrast_ratio(candidate, background) >= MIN_SECONDARY_CONTRAST:
+            return candidate
+        factor += 0.04
+    return body_color
+
+
 def panel_width(large_text: bool) -> int:
     """Menu panel width for the text size."""
     return PANEL_WIDTH_LARGE if large_text else PANEL_WIDTH

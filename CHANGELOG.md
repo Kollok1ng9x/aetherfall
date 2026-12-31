@@ -6,6 +6,44 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The buff/debuff and ability-cooldown panel no longer lands under
+  the on-screen action buttons. The panel parks in the board corner
+  opposite the hero, which for a hero in the top-left quadrant is
+  the bottom-right corner — exactly where the Potion/Bow/Wait/
+  Inspect/Descend buttons live — so the Dash/Whirl rows rendered
+  underneath Inspect and Descend. Placement is now a pure function
+  (`status_panel_origin` in `core/hud_polish.py`) that lifts a
+  bottom-anchored panel clear of the button rects; every other
+  corner, and the boss-bar offset, behave exactly as before. A test
+  sweeps every hero tile at both text sizes and asserts the panel
+  never overlaps a button or leaves the board.
+- The title menu's settings line read "(F11 toggles)Sprite: on" —
+  a stray blank line between two f-strings dropped the separator.
+  It now reads "(F11 toggles)  Sprite: on" like its neighbors.
+
+### Changed
+
+- Title-menu hierarchy: the settings block under MORE OPTIONS now
+  reads one step quieter than the hero/difficulty steps, with a thin
+  rule above it, so the three steps lead the screen. Presentation
+  only — the menu text, keys, and every line the tests read are
+  unchanged. The dimmed color is stepped back toward full brightness
+  until it clears WCAG AA text contrast (4.5:1) on the panel, and
+  large text (the high-contrast mode) is never dimmed.
+- Title-menu rendering is about 30% cheaper (mean 29.8 ms → 20.8 ms,
+  worst frame 34.2 ms → 25.3 ms in `tools/frame_time.py`, same
+  machine). The silhouette backdrop's tiles and the panel's
+  interior trace are clock-independent, so they are now built once
+  per (size, palette, renderer) and blitted instead of re-issuing
+  about 1,100 rect/line draws every frame; only the fog and torch
+  flames, which move, are drawn live. The output is pixel-identical
+  (verified byte-for-byte across three palettes, both text sizes,
+  both motion modes, both renderers, and several clock values),
+  and a test pins cold-cache and warm-cache frames to the same
+  bytes.
+
 ## [0.58.0] - 2026-12-31
 
 ### Added

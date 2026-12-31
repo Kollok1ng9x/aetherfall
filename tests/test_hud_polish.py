@@ -366,3 +366,99 @@ def test_help_names_forecast():
         "Targeting forecasts damage" in line
         for line in game.overlay_lines()
     )
+
+
+# -- status panel placement (never under the touch buttons) ------------------
+
+
+def test_rects_overlap_is_strict_about_touching_edges():
+    from aetherfall.core.hud_polish import rects_overlap
+
+    assert rects_overlap((0, 0, 10, 10), (5, 5, 10, 10))
+    assert not rects_overlap((0, 0, 10, 10), (10, 0, 10, 10))  # share an edge
+    assert not rects_overlap((0, 0, 10, 10), (0, 10, 10, 10))
+    assert not rects_overlap((0, 0, 10, 10), (20, 20, 5, 5))
+
+
+def test_panel_origin_without_obstacles_keeps_opposite_corner_rule():
+    from aetherfall.core.hud_polish import PANEL_EDGE, status_panel_origin
+
+    common = {
+        "board_width": 1056, "board_height": 672, "panel_width": 200,
+        "panel_height": 70, "grid_size": (44, 28),
+    }
+    # Hero top-left -> panel bottom-right; bottom-right -> top-left.
+    assert status_panel_origin(hero_tile=(3, 3), **common) == (
+        1056 - 200 - PANEL_EDGE, 672 - 70 - PANEL_EDGE
+    )
+    assert status_panel_origin(hero_tile=(40, 25), **common) == (
+        PANEL_EDGE, PANEL_EDGE
+    )
+    # Top-anchored panels honor a lowered margin (boss bar latched).
+    assert status_panel_origin(
+        hero_tile=(40, 25), top_margin=96, **common
+    ) == (PANEL_EDGE, 96)
+
+
+def test_panel_origin_lifts_above_an_obstacle_it_would_cover():
+    from aetherfall.core.hud_polish import (
+        PANEL_CLEARANCE,
+        rects_overlap,
+        status_panel_origin,
+    )
+
+    button_row = (544, 626, 504, 38)
+    left, top = status_panel_origin(
+        board_width=1056, board_height=672, panel_width=200,
+        panel_height=70, hero_tile=(3, 3), grid_size=(44, 28),
+        obstacles=(button_row,),
+    )
+    assert not rects_overlap((left, top, 200, 70), button_row)
+    # Sits just above the row, not floating far away.
+    assert top == button_row[1] - 70 - PANEL_CLEARANCE
+    # An obstacle the panel does not touch changes nothing.
+    assert status_panel_origin(
+        board_width=1056, board_height=672, panel_width=200,
+        panel_height=70, hero_tile=(40, 3), grid_size=(44, 28),
+        obstacles=(button_row,),
+    ) == (8, 672 - 70 - 8)
+
+
+@pytest.mark.parametrize("large_text", [False, True])
+def test_status_panel_never_overlaps_touch_buttons_anywhere(large_text):
+    """Exhaustive over hero tiles: the cooldown rows used to land under
+    the Inspect/Descend buttons whenever the hero stood top-left."""
+    from aetherfall.core.hud_polish import rects_overlap, status_panel_origin
+    from aetherfall.core.touch import button_layout
+
+    pygame.font.init()
+    font = pygame.font.SysFont(None, 24 if large_text else 20, bold=large_text)
+    chips = status_chips(
+        [
+            StatusEffect("poison", "Poison", 1, 3),
+            StatusEffect("stun", "Stun", 0, 2, skips_turn=True),
+        ]
+    )
+    cooldowns = [
+        cooldown_pips("dash", "Dash", "O", remaining=0, total=5),
+        cooldown_pips("whirl", "Whirl", ";", remaining=3, total=8),
+    ]
+    _l, _t, panel_width, panel_height = status_panel_rect(
+        chips, cooldowns, font, large_text=large_text
+    )
+    board_width, board_height = GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+    buttons = tuple(b.rect for b in button_layout(board_width, board_height))
+    for hero_y in range(GRID_HEIGHT):
+        for hero_x in range(GRID_WIDTH):
+            left, top = status_panel_origin(
+                board_width=board_width, board_height=board_height,
+                panel_width=panel_width, panel_height=panel_height,
+                hero_tile=(hero_x, hero_y), grid_size=(GRID_WIDTH, GRID_HEIGHT),
+                obstacles=buttons,
+            )
+            rect = (left, top, panel_width, panel_height)
+            assert 0 <= left and left + panel_width <= board_width
+            assert 0 <= top and top + panel_height <= board_height
+            assert not any(rects_overlap(rect, b) for b in buttons), (
+                hero_x, hero_y
+            )
