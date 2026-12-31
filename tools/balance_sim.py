@@ -402,7 +402,8 @@ class _Bot:
             if npc.position in game.visible
         }
         # The merchant, the tinker, the cartographer, the
-        # alchemist, and the beastmaster block their tiles the
+        # alchemist, the beastmaster, and the jeweler block
+        # their tiles the
         # same way (bump =
         # shop/bench/table, no turn spent, and none of them ever
         # moves). They are stationary, so once the bot has seen
@@ -418,6 +419,7 @@ class _Bot:
             game.cartographer,
             game.alchemist,
             game.beastmaster,
+            game.jeweler,
         ):
             if (
                 friendly is not None
