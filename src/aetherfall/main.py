@@ -98,11 +98,15 @@ from aetherfall.core.arena import (
     ArenaBest,
     arena_summary_line,
     default_arena_records_path,
+    endless_wave_enemy_count,
+    endless_wave_scaling_level,
     heal_choice_amount,
     kill_score,
     load_arena_best,
+    load_arena_endless_best,
     press_on_bonus,
     update_arena_best,
+    update_arena_endless_best,
     wave_clear_bonus,
     wave_enemy_count,
     wave_is_boss,
@@ -130,6 +134,15 @@ from aetherfall.core.ascension import (
     next_unlock_text,
     normalize_ascension,
     unlocked_ascension,
+)
+from aetherfall.core.beastmaster import (
+    BEASTMASTER_STREAM_OFFSET,
+    Beastmaster,
+    BeastmasterSettings,
+    beastmaster_empower_cost,
+    beastmaster_recruit_cost,
+    beastmaster_settings_from_template,
+    place_beastmaster,
 )
 from aetherfall.core.biome_mechanics import (
     FEATURE_KINDS,
@@ -212,8 +225,10 @@ from aetherfall.core.companion import (
     COMPANION_KINDS,
     COMPANION_NAME,
     FETCH_ARROW_BUNDLE,
+    FETCH_HEAL,
     PUP_NAME,
     ZAP_DAMAGE,
+    ZAP_EMPOWER_BONUS,
     ZAP_RANGE,
     CompanionState,
     beside_hero,
@@ -332,6 +347,7 @@ from aetherfall.core.embermancer import (
 )
 from aetherfall.core.embermancer import ZONE_COOLDOWN as EMBER_ZONE_COOLDOWN
 from aetherfall.core.enchantments import (
+    DAWN_STREAM_OFFSET,
     FROST_STREAM_OFFSET,
     STORM_STREAM_OFFSET,
     VENOM_STREAM_OFFSET,
@@ -345,6 +361,7 @@ from aetherfall.core.enchantments import (
     enchantment_label,
     enchantments_from_templates,
     gear_base_key,
+    roll_dawn_proc,
     roll_frost_proc,
     roll_storm_proc,
     roll_venom_proc,
@@ -787,6 +804,8 @@ from aetherfall.core.savegame import (
     aether_font_to_dict,
     alchemist_from_dict,
     alchemist_to_dict,
+    beastmaster_from_dict,
+    beastmaster_to_dict,
     campfire_from_dict,
     campfire_to_dict,
     cartographer_from_dict,
@@ -1081,6 +1100,7 @@ from aetherfall.sprites import (
     cached_sys_font,
     draw_aether_font,
     draw_alchemist,
+    draw_beastmaster,
     draw_biome_feature,
     draw_campfire,
     draw_cartographer,
@@ -1873,6 +1893,16 @@ def load_alchemist_settings() -> AlchemistSettings:
     )
 
 
+def load_beastmaster_settings() -> BeastmasterSettings:
+    """Beastmaster tuning from data/beastmaster.json (defaults if absent)."""
+    templates = _load_data("beastmaster.json")
+    if templates is None:
+        return beastmaster_settings_from_template(None)
+    return beastmaster_settings_from_template(
+        templates.get("beastmaster")
+    )
+
+
 def load_elite_settings() -> EliteSettings:
     """Elite modifiers from data/elites.json (defaults if absent)."""
     templates = _load_data("elites.json")
@@ -2006,6 +2036,7 @@ class Game:
         player_name: str = "",
         quest: bool = True,
         arena: bool = False,
+        arena_endless: bool = False,
         arena_records_path: Path | None = None,
         final_boss: bool = True,
 
@@ -2309,6 +2340,11 @@ class Game:
             if arena_records_path is not None
             else None
         )
+        self.arena_endless_best: ArenaBest | None = (
+            load_arena_endless_best(arena_records_path)
+            if arena_records_path is not None
+            else None
+        )
         # Run replay recording: the front end passes the replays
         # directory so a finished run saves seed + difficulty +
         # canonical inputs there (see core/replay.py). Direct
@@ -2606,7 +2642,14 @@ class Game:
         # started from the menu (A) or --arena. ``level`` mirrors
         # the wave (biome/scaling read it); saved additively so a
         # mid-wave or between-wave save resumes the attempt.
-        self.arena_active = bool(arena) and not self.tutorial_active
+        # Endless Arena (menu F or --arena-endless) is the same
+        # mode with the endless flag: waves past 10 use the
+        # endless formulas and the best lands in arena.json's
+        # endless section instead of the fixed one.
+        self.arena_active = (
+            bool(arena) or bool(arena_endless)
+        ) and not self.tutorial_active
+        self.arena_endless = bool(arena_endless) and self.arena_active
         self.arena_wave = 1
         self.arena_score = 0
         self.arena_waves_cleared = 0
@@ -2752,6 +2795,7 @@ class Game:
         # while his choice overlay is open. Transient UI state
         # like the overlay itself; never saved.
         self.alchemist_offer: str | None = None
+        self.beastmaster: Beastmaster | None = None
         # Shop overlay mode: False buys (the default every time the
         # shop opens), True sells carried consumables back. Transient
         # UI state like the overlay itself; never saved.
@@ -3002,6 +3046,7 @@ class Game:
         if not self.choosing_difficulty:
             return False
         self.arena_active = False
+        self.arena_endless = False
         self.tutorial_active = True
         self.tutorial_step = TUTORIAL_STEPS[0]
         self.choosing_difficulty = False
@@ -3118,12 +3163,47 @@ class Game:
         inventory["health_potion"] = inventory.get("health_potion", 0) + 1
         return inventory
 
+    def _arena_wave_count(self, wave: int) -> int:
+        """Enemy count for ``wave`` in the active arena variant."""
+        if self.arena_endless:
+            return endless_wave_enemy_count(wave)
+        return wave_enemy_count(wave)
+
+    def _arena_wave_scaling(self, wave: int) -> int:
+        """Scaling level for ``wave`` in the active arena variant."""
+        if self.arena_endless:
+            return endless_wave_scaling_level(wave)
+        return wave_scaling_level(wave)
+
     def _arena_best_text(self) -> str:
         if self.arena_best is None:
             return "no arena best yet"
         return f"arena best: {self.arena_best.describe()}"
 
+    def _arena_endless_best_text(self) -> str:
+        if self.arena_endless_best is None:
+            return "no endless arena best yet"
+        return (
+            f"endless arena best: "
+            f"{self.arena_endless_best.describe()}"
+        )
+
     def _arena_opening_log(self) -> list[str]:
+        if self.arena_endless:
+            return [
+                (
+                    "Endless Arena — one room, waves without end, "
+                    "score for every kill and cleared wave. A boss "
+                    "every fifth wave; past wave 10 the waves keep "
+                    "growing where the fixed arena levels off. "
+                    "Between waves: mend, take supplies, or press "
+                    f"on for bonus score. {self.seed_label}. "
+                    f"Difficulty: {self.difficulty_label}. "
+                    f"Class: {self.hero_class_label}. "
+                    f"Best: {self._arena_endless_best_text()}."
+                ),
+                self._arena_wave_line(),
+            ]
         return [
             (
                 "Arena — one room, escalating waves, score for "
@@ -3138,7 +3218,7 @@ class Game:
         ]
 
     def _arena_wave_line(self) -> str:
-        count = wave_enemy_count(self.arena_wave)
+        count = self._arena_wave_count(self.arena_wave)
         if wave_is_boss(self.arena_wave):
             return (
                 f"Wave {self.arena_wave}: a boss and {count} "
@@ -3150,17 +3230,19 @@ class Game:
             "the arena!"
         )
 
-    def start_arena(self) -> bool:
-        """Start arena mode from the run-start menu (A).
+    def start_arena(self, *, endless: bool = False) -> bool:
+        """Start arena mode from the run-start menu (A, or F endless).
 
         Uses the difficulty/class/seed currently selected on the
         menu. The attempt is separate from dungeon runs: it never
         writes best-run records or past-runs history, only the
-        arena best in its own file.
+        arena best in its own file — the fixed section, or the
+        endless section for an endless attempt.
         """
         if not self.choosing_difficulty:
             return False
         self.arena_active = True
+        self.arena_endless = bool(endless)
         # Ironman stakes belong to dungeon runs; an arena attempt
         # is separate (its own best file, its own score), so the
         # flag never follows the player into the arena.
@@ -3202,7 +3284,7 @@ class Game:
         """Between-wave choice overlay text (keys 1/2/3)."""
         heal = heal_choice_amount(self.player.max_hp)
         next_wave = self.arena_wave + 1
-        next_count = wave_enemy_count(next_wave)
+        next_count = self._arena_wave_count(next_wave)
         next_text = (
             f"a boss and {next_count} minions"
             if wave_is_boss(next_wave)
@@ -3322,7 +3404,12 @@ class Game:
         self._play("pickup")
 
     def _record_arena_best(self) -> None:
-        """Persist the arena best once (death or quitting by restart)."""
+        """Persist the arena best once (death or quitting by restart).
+
+        An endless attempt records into arena.json's endless
+        section (and celebrates as an endless best); a fixed
+        attempt uses the fixed section, exactly as before.
+        """
         if (
             not self.arena_active
             or self._arena_best_recorded
@@ -3341,9 +3428,28 @@ class Game:
                 difficulty=self.difficulty,
                 hero_class=self.hero_class,
             )
-            if candidate.beats(self.arena_best):
+            if self.arena_endless:
+                if candidate.beats(self.arena_endless_best):
+                    self.arena_endless_best = candidate
+                    self._new_record_note = "New endless arena best!"
+            elif candidate.beats(self.arena_best):
                 self.arena_best = candidate
                 self._new_record_note = "New arena best!"
+            return
+        if self.arena_endless:
+            update = update_arena_endless_best(
+                self.arena_records_path,
+                score=self.arena_score,
+                wave=self.arena_wave,
+                kills=self.enemies_defeated,
+                turns=self.turn_count,
+                seed=self.seed,
+                difficulty=self.difficulty,
+                hero_class=self.hero_class,
+            )
+            if update.is_new_best:
+                self.arena_endless_best = update.current
+                self._new_record_note = "New endless arena best!"
             return
         update = update_arena_best(
             self.arena_records_path,
@@ -5288,10 +5394,18 @@ class Game:
         )
         if target is not None:
             self.companion.spend_cooldown()
-            target.hp = max(0, target.hp - ZAP_DAMAGE)
+            # A beastmaster-trained sprite zaps harder (see
+            # core/beastmaster.py); an untrained one strikes
+            # for the plain ZAP_DAMAGE it always has.
+            zap_damage = ZAP_DAMAGE + (
+                ZAP_EMPOWER_BONUS
+                if self.companion.empowered_kind == "sprite"
+                else 0
+            )
+            target.hp = max(0, target.hp - zap_damage)
             self.log.append(
                 f"Your {COMPANION_NAME.lower()} zaps {target.name} "
-                f"for {ZAP_DAMAGE} damage."
+                f"for {zap_damage} damage."
             )
             self.visual_effects.queue_burst("pickup", target.position)
             self._play("shoot")
@@ -5385,6 +5499,18 @@ class Game:
             self.log.append(
                 self.t("pup_fetch_arrows", count=FETCH_ARROW_BUNDLE)
             )
+        if self.companion.empowered_kind == "pup":
+            # A beastmaster-trained pup's fetch also heals on
+            # delivery (see core/beastmaster.py), never above
+            # max HP; a full-health hero simply gets the supply.
+            healed = min(
+                FETCH_HEAL, self.player.max_hp - self.player.hp
+            )
+            if healed > 0:
+                self.player.hp += healed
+                self.log.append(
+                    self.t("pup_fetch_heal", amount=healed)
+                )
         self.visual_effects.queue_burst("pickup", self.companion.position)
         self._play("pickup")
 
@@ -5977,6 +6103,8 @@ class Game:
             return self.cartographer_lines()
         if self.overlay == "alchemist":
             return self.alchemist_lines()
+        if self.overlay == "beastmaster":
+            return self.beastmaster_lines()
         if self.overlay == "dialogue" and self.dialogue_npc is not None:
             return dialogue_lines(
                 self.dialogue_npc,
@@ -7148,7 +7276,8 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily, W weekly, 0 tutorial, A arena, 4/5/6/7/8/9 class,"
+                "D daily, W weekly, 0 tutorial, A arena, "
+                "F endless, 4-9 class,"
             ),
             (
                 "F1 help, F2 lighting, F3 motion, F4 fx, "
@@ -7843,6 +7972,10 @@ class Game:
             lines.append(f"{label}: {best_text(self.records, key)}")
         if self.arena_best is not None:
             lines.append(f"Arena: {self._arena_best_text()}")
+        if self.arena_endless_best is not None:
+            lines.append(
+                f"Endless Arena: {self._arena_endless_best_text()}"
+            )
         if self.daily_records:
             latest_day = max(self.daily_records)
             latest = self.daily_records[latest_day]
@@ -7940,11 +8073,12 @@ class Game:
         else:
             # An arena-best line above takes one row; show one
             # fewer history entry so the panel still fits. The
-            # daily-today, weekly-this-week and ironman lines take
-            # a row the same way.
+            # endless-arena, daily-today, weekly-this-week and
+            # ironman lines take a row the same way.
             shown = self.history[
                 :10
                 - (1 if self.arena_best else 0)
+                - (1 if self.arena_endless_best else 0)
                 - (1 if today_line is not None else 0)
                 - (1 if week_line is not None else 0)
                 - (1 if ironman_line is not None else 0)
@@ -8172,7 +8306,10 @@ class Game:
         )
         if self.arena_active:
             outcome = self.t(
-                "summary_outcome_arena", wave=self.arena_wave
+                "summary_outcome_arena_endless"
+                if self.arena_endless
+                else "summary_outcome_arena",
+                wave=self.arena_wave,
             )
             depth_label = self.t("summary_wave")
             depth = self.arena_wave
@@ -8858,6 +8995,7 @@ class Game:
         self.difficulty = difficulty
         self.menu_difficulty = difficulty
         self.arena_active = False
+        self.arena_endless = False
         self.tutorial_active = False
         self.tutorial_step = TUTORIAL_DONE
         self.choosing_difficulty = False
@@ -9204,7 +9342,8 @@ class Game:
         else:
             add(
                 "Arrows + Enter start. "
-                "4/5/6/7/8/9 class, 1/2/3 diff., A arena, "
+                "4-9 class, 1-3 diff., A arena, "
+                "F endless. "
                 "O achievements. "
                 f"{self._key_text('settings')} settings. "
                 f"{self._key_text('codex')} codex."
@@ -9245,6 +9384,7 @@ class Game:
             "tutorial_active": self.tutorial_active,
             "tutorial_step": self.tutorial_step,
             "arena_active": self.arena_active,
+            "arena_endless": self.arena_endless,
             "arena_wave": self.arena_wave,
             "arena_score": self.arena_score,
             "arena_waves_cleared": self.arena_waves_cleared,
@@ -9296,6 +9436,11 @@ class Game:
             "alchemist": (
                 alchemist_to_dict(self.alchemist)
                 if self.alchemist is not None
+                else None
+            ),
+            "beastmaster": (
+                beastmaster_to_dict(self.beastmaster)
+                if self.beastmaster is not None
                 else None
             ),
 
@@ -9617,6 +9762,19 @@ class Game:
                 "Save cannot be both a tutorial and an arena attempt."
             )
         game.arena_active = arena_active
+        # Endless is additive too: older arena saves load as the
+        # fixed arena, and an endless flag without the arena is
+        # corrupt rather than a free variant.
+        arena_endless = data.get("arena_endless", False)
+        if not isinstance(arena_endless, bool):
+            raise SaveError(
+                "Save field 'arena_endless' must be true or false."
+            )
+        if arena_endless and not arena_active:
+            raise SaveError(
+                "Save cannot be endless without an arena attempt."
+            )
+        game.arena_endless = arena_endless
         for field, minimum in (
             ("arena_wave", 1),
             ("arena_score", 0),
@@ -10074,6 +10232,7 @@ class Game:
         game.leaderboard_rank = None
         game.arena_records_path = None
         game.arena_best = None
+        game.arena_endless_best = None
         # A loaded run has no recorded inputs before the load, so
         # it cannot produce a faithful replay; recording stays off
         # for it (handle_key still carries the directory so the
@@ -10716,6 +10875,48 @@ class Game:
             ):
                 raise SaveError(
                     "Save has an alchemist on an impossible tile."
+                )
+
+        # Beastmaster is an additive field: older saves load with
+        # none. Placement guarantees the tile is never the stairs,
+        # a trap, a door/alcove, a shrine, the merchant, the
+        # tinker, the cartographer, or the alchemist, so overlap
+        # with any of those means a corrupt save.
+        beastmaster_data = data.get("beastmaster")
+        game.beastmaster = (
+            beastmaster_from_dict(beastmaster_data, "beastmaster")
+            if beastmaster_data is not None
+            else None
+        )
+        if game.beastmaster is not None:
+            require_floor(
+                game.grid, game.beastmaster.position, "beastmaster.position"
+            )
+            if (
+                game.beastmaster.position == game.stairs
+                or game.beastmaster.position in trap_positions
+                or game.beastmaster.position in door_tiles
+                or game.beastmaster.position in shrine_positions
+                or (
+                    game.merchant is not None
+                    and game.beastmaster.position == game.merchant.position
+                )
+                or (
+                    game.tinker is not None
+                    and game.beastmaster.position == game.tinker.position
+                )
+                or (
+                    game.cartographer is not None
+                    and game.beastmaster.position
+                    == game.cartographer.position
+                )
+                or (
+                    game.alchemist is not None
+                    and game.beastmaster.position == game.alchemist.position
+                )
+            ):
+                raise SaveError(
+                    "Save has a beastmaster on an impossible tile."
                 )
 
 
@@ -11665,7 +11866,7 @@ class Game:
             hp = template["hp"] + settings.boss_hp_bonus(boss_number)
             attack_bonus = settings.boss_attack_bonus(boss_number)
         else:
-            scaling = wave_scaling_level(self.arena_wave)
+            scaling = self._arena_wave_scaling(self.arena_wave)
             hp = template["hp"] + settings.enemy_hp_bonus(scaling)
             attack_bonus = settings.enemy_attack_bonus(scaling)
         ranged_attack = template.get("ranged_attack")
@@ -11714,7 +11915,7 @@ class Game:
         ]
         if not pool:  # a data file with only bosses still fields a wave
             pool = sorted(templates)
-        count = wave_enemy_count(self.arena_wave)
+        count = self._arena_wave_count(self.arena_wave)
         keys = [rng.choice(pool) for _ in range(count)]
         # From wave 2, guarantee a ranged threat when the pool has
         # one, so telegraph play matters in every later wave.
@@ -12154,6 +12355,12 @@ class Game:
         # seed's layout or spawns. See core/alchemist.py.
         self.alchemist = self._spawn_alchemist()
 
+        # Beastmaster (level 2+, some floors): placed after the
+        # alchemist with its own RNG stream (level seed + 46)
+        # on a tile nothing else claimed, so it never changes a
+        # seed's layout or spawns. See core/beastmaster.py.
+        self.beastmaster = self._spawn_beastmaster()
+
 
         # Campfire last of all (own stream, level seed + 24), on a
         # tile nothing else claimed — decor included — so it never
@@ -12223,6 +12430,8 @@ class Game:
             font_occupied.add(self.cartographer.position)
         if self.alchemist is not None:
             font_occupied.add(self.alchemist.position)
+        if self.beastmaster is not None:
+            font_occupied.add(self.beastmaster.position)
         font_occupied.update(npc.position for npc in self.npcs)
         self.aether_font = place_aether_font(
             self.grid,
@@ -13696,6 +13905,44 @@ class Game:
         if message:
             self.log.append(message)
 
+    def _dawnbrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Dawnbrand heal on a kill.
+
+        Called from the bump/reach melee funnel when the strike
+        killed — the hook lifesteal hangs on (the same funnel the
+        per-hit brands ride, but rolled per kill instead of per
+        hit; bow, throwing-knife, whirlwind, status-tick, and
+        thorns-reflect kills never reach this funnel's kill site,
+        so they never proc it — the boundary lifesteal keeps). The
+        roll rides its own seeded stream — level seed +
+        DAWN_STREAM_OFFSET, mixed with the turn count and the
+        slain target's tile like the other brand rolls — so
+        saving and reloading before the blow can never re-roll
+        it. On a proc the hero restores the brand's flat heal,
+        capped at max HP like lifesteal's heal; a kill at full HP
+        heals nothing and logs nothing, so the brand never spams
+        a wasted proc line.
+        """
+        rng = random.Random(
+            self._level_seed()
+            + DAWN_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_dawn_proc(rng, self.player.weapon_dawn_chance):
+            return
+        healed = min(
+            self.player.weapon_dawn_heal,
+            self.player.max_hp - self.player.hp,
+        )
+        if healed > 0:
+            self.player.hp += healed
+            self.log.append(
+                f"Your {self.player.weapon_name} kindles with "
+                f"dawnlight: +{healed} HP."
+            )
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -14541,6 +14788,37 @@ class Game:
             boss_floor=self.level % 5 == 0,
         )
 
+    def _spawn_beastmaster(self) -> Beastmaster | None:
+        """Place this floor's beastmaster, if the floor has one.
+
+        Own RNG stream (level seed + 46), placed after the
+        alchemist and avoiding every claimed tile including
+        the shrines, the merchant, the tinker, the
+        cartographer, and the alchemist, so the beastmaster
+        never moves a seed's layout, spawns, shrines, merchant,
+        tinker, cartographer, or alchemist. See
+        core/beastmaster.py.
+        """
+        occupied = self._shrine_occupied()
+        occupied.update(shrine.position for shrine in self.shrines)
+        if self.merchant is not None:
+            occupied.add(self.merchant.position)
+        if self.tinker is not None:
+            occupied.add(self.tinker.position)
+        if self.cartographer is not None:
+            occupied.add(self.cartographer.position)
+        if self.alchemist is not None:
+            occupied.add(self.alchemist.position)
+        return place_beastmaster(
+            self.grid,
+            self.rooms,
+            load_beastmaster_settings(),
+            seed=self._level_seed() + BEASTMASTER_STREAM_OFFSET,
+            level=self.level,
+            occupied=occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
     def _step_on_shrine(self, shrine: Shrine) -> None:
         """Use (or decline) a shrine the hero just stepped onto.
 
@@ -15044,6 +15322,8 @@ class Game:
         self.player.weapon_storm_range = imbued.storm_range
         self.player.weapon_venom_chance = imbued.venom_chance
         self.player.weapon_void_chance = imbued.void_chance
+        self.player.weapon_dawn_chance = imbued.dawn_chance
+        self.player.weapon_dawn_heal = imbued.dawn_heal
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -15111,6 +15391,10 @@ class Game:
             or (
                 self.alchemist is not None
                 and self.alchemist.position == destination
+            )
+            or (
+                self.beastmaster is not None
+                and self.beastmaster.position == destination
             )
         )
         if blocked:
@@ -15383,6 +15667,8 @@ class Game:
         self.player.weapon_storm_range = rebuilt.storm_range
         self.player.weapon_venom_chance = rebuilt.venom_chance
         self.player.weapon_void_chance = rebuilt.void_chance
+        self.player.weapon_dawn_chance = rebuilt.dawn_chance
+        self.player.weapon_dawn_heal = rebuilt.dawn_heal
         return True
 
     def choose_tinker_remove(self) -> bool:
@@ -15850,6 +16136,227 @@ class Game:
         self.overlay = None
         self.alchemist_offer = None
         self.log.append(self.t("alchemist_left"))
+        return True
+
+    # -- the beastmaster (core/beastmaster.py) --------------------
+
+    def beastmaster_adjacent(self) -> bool:
+        """True when the hero stands beside (or on) the beastmaster."""
+        if self.beastmaster is None:
+            return False
+        return (
+            max(
+                abs(
+                    self.player.position[0]
+                    - self.beastmaster.position[0]
+                ),
+                abs(
+                    self.player.position[1]
+                    - self.beastmaster.position[1]
+                ),
+            )
+            <= 1
+        )
+
+    def companion_trained(self) -> bool:
+        """True when the travelling companion carries the training.
+
+        The beastmaster's boost is recorded per companion kind
+        on the companion's run state (see core/beastmaster.py):
+        only the kind she trained is empowered, and only while
+        that kind travels with the hero.
+        """
+        return (
+            self.companion_enabled
+            and self.companion.empowered_kind == self.companion_kind
+        )
+
+    def open_beastmaster(self) -> bool:
+        """Open the beastmaster's choice overlay; free, like the shop.
+
+        Bumping the beastmaster (or standing beside her) opens
+        the camp. A spent beastmaster has done her one service:
+        the bump only logs her quiet line.
+        """
+        if not self.player.is_alive or self.beastmaster is None:
+            return False
+        if not self.beastmaster_adjacent():
+            return False
+        if self.beastmaster.spent:
+            self.log.append(self.t("beastmaster_spent"))
+            return False
+        self.log.append(self.t("beastmaster_arrive"))
+        self._play("shrine")
+        self.overlay = "beastmaster"
+        return True
+
+    def beastmaster_lines(self) -> list[str]:
+        """Beastmaster overlay text (free to read/choose).
+
+        With a companion travelling, the one offer is its
+        training, named with its fee and its per-kind boost; a
+        companion already trained by kind says so instead of
+        offering a purchase. Travelling alone, the offers are
+        the two recruitments, numbered for the digit keys.
+        """
+        lines = [self.t("beastmaster_title")]
+        if self.beastmaster is None or self.beastmaster.spent:
+            lines.append(self.t("beastmaster_decline"))
+            return lines
+        settings = load_beastmaster_settings()
+        if self.companion_enabled:
+            if self.companion_trained():
+                lines.append(
+                    self.t(
+                        "beastmaster_trained",
+                        companion=self.companion_name,
+                    )
+                )
+            else:
+                cost = beastmaster_empower_cost(settings, self.level)
+                lines.append(
+                    self.t(
+                        "beastmaster_offer_empower",
+                        companion=self.companion_name,
+                        cost=cost,
+                        gold=self.gold,
+                    )
+                )
+                lines.append(
+                    self.t(
+                        "beastmaster_boost_pup"
+                        if self.companion_kind == "pup"
+                        else "beastmaster_boost_sprite"
+                    )
+                )
+                lines.append(
+                    f"1 {self.t('beastmaster_train_option', companion=self.companion_name)}"
+                )
+        else:
+            cost = beastmaster_recruit_cost(settings, self.level)
+            lines.append(
+                self.t(
+                    "beastmaster_offer_recruit",
+                    cost=cost,
+                    gold=self.gold,
+                )
+            )
+            lines.append(f"1 {self.t('beastmaster_recruit_sprite')}")
+            lines.append(f"2 {self.t('beastmaster_recruit_pup')}")
+        lines.append(self.t("beastmaster_decline"))
+        return lines
+
+    def choose_beastmaster_empower(self) -> bool:
+        """Train the travelling companion (key 1); free to decline.
+
+        Pays the depth-scaled fee and records the training on
+        the companion's run state for the kind travelling now
+        (see core/beastmaster.py), then spends the beastmaster
+        — one service per camp. Refusals (that kind already
+        trained, too little gold) spend nothing and leave her
+        ready.
+        """
+        if (
+            self.overlay != "beastmaster"
+            or self.beastmaster is None
+            or self.beastmaster.spent
+            or not self.player.is_alive
+            or not self.companion_enabled
+        ):
+            return False
+        if self.companion_trained():
+            self.log.append(
+                self.t(
+                    "beastmaster_trained",
+                    companion=self.companion_name,
+                )
+            )
+            return False
+        settings = load_beastmaster_settings()
+        cost = beastmaster_empower_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("beastmaster_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        self.gold -= cost
+        self.companion.empowered_kind = self.companion_kind
+        self.beastmaster.spent = True
+        self.overlay = None
+        self.log.append(
+            self.t(
+                "beastmaster_empowered",
+                companion=self.companion_name,
+                cost=cost,
+            )
+        )
+        self._play("pickup")
+        return True
+
+    def choose_beastmaster_recruit(self, kind: str) -> bool:
+        """Recruit a companion mid-run (keys 1/2, alone only).
+
+        Pays the steeper recruit fee and summons the chosen
+        companion exactly as answering the companion choice
+        does (see ``choose_companion``): the kind is set, the
+        companion appears beside the hero at once, and the
+        choice is persisted as a preference. Then the
+        beastmaster is spent — one service per camp. A hero
+        who cannot pay is refused plainly; nothing is spent
+        and she stays ready. A recruited companion arrives
+        untrained.
+        """
+        if (
+            self.overlay != "beastmaster"
+            or self.beastmaster is None
+            or self.beastmaster.spent
+            or not self.player.is_alive
+            or self.companion_enabled
+        ):
+            return False
+        settings = load_beastmaster_settings()
+        cost = beastmaster_recruit_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("beastmaster_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        self.gold -= cost
+        self.beastmaster.spent = True
+        self.overlay = None
+        self.companion_kind = normalize_companion_kind(kind)
+        self.companion_enabled = True
+        if self.grid:
+            self.companion.position = beside_hero(
+                self.grid, self.player.position
+            )
+        message = self.t(
+            "beastmaster_recruited",
+            companion=self.companion_name,
+            cost=cost,
+        )
+        if self.palette_path is not None:
+            saved = save_companion_preference(
+                self.companion_enabled, self.palette_path
+            )
+            saved = (
+                save_companion_kind_preference(
+                    self.companion_kind, self.palette_path
+                )
+                and saved
+            )
+            if not saved:
+                message += self.t("pref_save_failed")
+        self.log.append(message)
+        self._play("pickup")
+        return True
+
+    def decline_beastmaster(self) -> bool:
+        """Close the choice; the beastmaster stays ready. Free."""
+        if self.overlay != "beastmaster":
+            return False
+        self.overlay = None
+        self.log.append(self.t("beastmaster_left"))
         return True
 
 
@@ -18519,6 +19026,15 @@ class Game:
             self.cancel_targeting(log=False)
             self.open_alchemist()
             return
+        if (
+            self.beastmaster is not None
+            and target == self.beastmaster.position
+        ):
+            # Bumping the beastmaster opens her camp; no turn
+            # spent, like bumping the merchant.
+            self.cancel_targeting(log=False)
+            self.open_beastmaster()
+            return
 
 
         npc = npc_at(self.npcs, target)
@@ -18611,6 +19127,12 @@ class Game:
                         f"Your {self.player.weapon_name} drinks deep: "
                         f"+{healed} HP."
                     )
+            if not enemy.is_alive and self.player.weapon_dawn_chance > 0:
+                # Dawnbrand (enchanted melee weapon): a chance to
+                # heal on a melee kill only — the same kill site
+                # lifesteal hangs on, so bow, knife, whirlwind,
+                # status-tick, and thorns kills never feed it.
+                self._dawnbrand_proc(enemy)
             self._check_boss_defeat()
             self._tutorial_advance("attack")
         elif is_walkable(self.grid, target[0], target[1]):
@@ -19697,8 +20219,11 @@ class Game:
         """
         enemy_word = "enemy" if self.enemies_defeated == 1 else "enemies"
         if self.arena_active:
+            mode_name = (
+                "Endless Arena" if self.arena_endless else "Arena"
+            )
             summary = (
-                f"Arena summary: {self.difficulty_label} "
+                f"{mode_name} summary: {self.difficulty_label} "
                 f"{self.hero_class_label}, wave {self.arena_wave}, "
                 f"score {self.arena_score}, "
                 f"{self.enemies_defeated} {enemy_word} defeated, "
@@ -19765,6 +20290,9 @@ class Game:
                 score=self.arena_score,
                 kills=self.enemies_defeated,
                 turns=self.turn_count,
+                mode_label=(
+                    "Endless Arena" if self.arena_endless else "Arena"
+                ),
             )
         scored = (
             self.run_mode != DEFAULT_RUN_MODE
@@ -19812,7 +20340,10 @@ class Game:
         """
         self._sync_run_stats()
         title = (
-            f"Arena — fallen on wave {self.arena_wave} "
+            f"Endless Arena — fallen on wave {self.arena_wave} "
+            f"(score {self.arena_score})"
+            if self.arena_active and self.arena_endless
+            else f"Arena — fallen on wave {self.arena_wave} "
             f"(score {self.arena_score})"
             if self.arena_active
             else self.t("death_title")
@@ -19850,7 +20381,10 @@ class Game:
             footer += f" {self.replay_note}"
         return [
             (
-                f"Arena — fallen on wave {self.arena_wave} "
+                f"Endless Arena — fallen on wave {self.arena_wave} "
+                f"(score {self.arena_score})"
+                if self.arena_active and self.arena_endless
+                else f"Arena — fallen on wave {self.arena_wave} "
                 f"(score {self.arena_score})"
                 if self.arena_active
                 else "Both heroes have fallen"
@@ -20081,6 +20615,7 @@ class Game:
             "tinker",
             "cartographer",
             "alchemist",
+            "beastmaster",
         ):
             # Death in the enemy phase after stepping on a god or
             # forge shrine (or the gambler's chest): never trap
@@ -20980,6 +21515,10 @@ class Game:
                         self.alchemist is None
                         or step != self.alchemist.position
                     )
+                    and (
+                        self.beastmaster is None
+                        or step != self.beastmaster.position
+                    )
                     and npc_at(self.npcs, step) is None
                 ):
 
@@ -21323,6 +21862,14 @@ class Game:
                 and self.alchemist.position in self.explored
                 else None
             ),
+            # Explored beastmaster only, with her spent state,
+            # like the alchemist; never hinted at before seen.
+            "beastmaster": (
+                (self.beastmaster.position, self.beastmaster.spent)
+                if self.beastmaster is not None
+                and self.beastmaster.position in self.explored
+                else None
+            ),
             # Portal gates mark once explored, each end on its
             # own tile (both ends share the hourglass marker);
             # unexplored gates are never hinted at.
@@ -21594,6 +22141,7 @@ class Game:
         effects = []
         if self.arena_active:
             effects.append(
+                f"{'ENDLESS ' if self.arena_endless else ''}"
                 f"ARENA WAVE {self.arena_wave} SCORE "
                 f"{self.arena_score}"
                 + (
@@ -21789,6 +22337,17 @@ class Game:
             effects.append(
                 f"ALCHEMIST {self.alchemist.glyph} {state}"
             )
+        # An explored beastmaster is named in the HUD (ready vs
+        # spent) like the alchemist; an unexplored one is never
+        # hinted at.
+        if (
+            self.beastmaster is not None
+            and self.beastmaster.position in self.explored
+        ):
+            state = "SPENT" if self.beastmaster.spent else "READY"
+            effects.append(
+                f"BEASTMASTER {self.beastmaster.glyph} {state}"
+            )
         explored_fires = [
             fire for fire in self.campfires
             if fire.position in self.explored
@@ -21834,7 +22393,11 @@ class Game:
             status_text = "  ".join([*effects, ability_text])
 
         if self.arena_active:
-            level_tag = f"Arena W{self.arena_wave}"
+            level_tag = (
+                f"Endless W{self.arena_wave}"
+                if self.arena_endless
+                else f"Arena W{self.arena_wave}"
+            )
             seed_tag = f"Score {self.arena_score}"
         else:
             level_tag = self.t("hud_level", level=self.level)
@@ -23433,6 +23996,21 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
         )
+    if (
+        game.beastmaster is not None
+        and game.beastmaster.position in game.visible
+    ):
+        draw_glow(
+            board, game.beastmaster.position,
+            semantic_color(palette, "beastmaster"),
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms,
+                game.beastmaster.position[0] * 31
+                + game.beastmaster.position[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     for item in game.items:
         if item.position in game.visible:
             draw_glow(
@@ -23737,6 +24315,23 @@ def draw(
             lambda: draw_alchemist(
                 board, alchemist, font, tile=TILE_SIZE, mode=mode,
                 dimmed=alchemist.position not in game.visible,
+                palette=palette,
+            ),
+        ))
+
+    if (
+        game.beastmaster is not None
+        and game.beastmaster.position in game.explored
+    ):
+        # Explored beastmaster stays drawn from memory (dimmed),
+        # like the alchemist; unexplored beastmasters draw
+        # nothing.
+        beastmaster = game.beastmaster
+        entities.append((
+            beastmaster.position[1], beastmaster.position[0], 2,
+            lambda: draw_beastmaster(
+                board, beastmaster, font, tile=TILE_SIZE, mode=mode,
+                dimmed=beastmaster.position not in game.visible,
                 palette=palette,
             ),
         ))
@@ -25391,6 +25986,25 @@ def handle_key(
             game.decline_alchemist()
         return game
 
+    if game.overlay == "beastmaster":
+        # Camp choice: with a companion travelling, 1 (or numpad
+        # 1) pays and trains it; travelling alone, 1 recruits the
+        # sprite and 2 the pup — Esc/cancel declines free
+        # (beastmaster stays ready), F11 already handled above,
+        # every other key waits.
+        beastmaster_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            if game.companion_enabled:
+                game.choose_beastmaster_empower()
+            else:
+                game.choose_beastmaster_recruit("sprite")
+        elif key in (pygame.K_2, pygame.K_KP2):
+            if not game.companion_enabled:
+                game.choose_beastmaster_recruit("pup")
+        elif key == pygame.K_ESCAPE or beastmaster_action == "cancel":
+            game.decline_beastmaster()
+        return game
+
 
 
     if game.overlay == "arena":
@@ -25688,7 +26302,8 @@ def handle_key(
         fixed_menu_keys = {
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
             pygame.K_w,
-            pygame.K_0, pygame.K_a, pygame.K_e, pygame.K_b,
+            pygame.K_0, pygame.K_a, pygame.K_f, pygame.K_e,
+            pygame.K_b,
             pygame.K_h, pygame.K_7, pygame.K_8, pygame.K_9,
             pygame.K_c, pygame.K_t, pygame.K_EQUALS, pygame.K_MINUS,
             pygame.K_KP_PLUS, pygame.K_KP_MINUS,
@@ -25827,6 +26442,11 @@ def handle_key(
             # Fixed menu key: arena mode (A is move-left in game,
             # but menu keys take precedence while the menu is open).
             game.start_arena()
+        elif key == pygame.K_f:
+            # Fixed menu key: endless arena mode (F is shoot in
+            # game, but menu keys take precedence while the menu
+            # is open, exactly like A/D/W/S).
+            game.start_arena(endless=True)
         elif key == pygame.K_c:
             game.toggle_palette()
         elif key == pygame.K_t:
@@ -26137,6 +26757,7 @@ def handle_key(
             loaded.leaderboard_filter = game.leaderboard_filter
             loaded.arena_records_path = game.arena_records_path
             loaded.arena_best = game.arena_best
+            loaded.arena_endless_best = game.arena_endless_best
             loaded.replay_dir = game.replay_dir
 
             loaded.codex_path = game.codex_path
@@ -26227,6 +26848,7 @@ def handle_key(
         fresh.leaderboard = list(game.leaderboard)
         fresh.leaderboard_filter = game.leaderboard_filter
         fresh.arena_best = game.arena_best
+        fresh.arena_endless_best = game.arena_endless_best
         # Keep the in-memory history too: it may hold a run whose
         # history write failed, which a reload would lose.
         fresh.history = list(game.history)
@@ -26820,6 +27442,19 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--arena-endless",
+        action="store_true",
+        help=(
+            "start endless arena mode: the arena without end — "
+            "waves 1-10 match the fixed arena, then composition "
+            "and stat scaling keep growing past the fixed caps "
+            "until the hero falls. Its best wave/score lives in "
+            "arena.json's endless section, separate from the "
+            "fixed arena best; pressing F on the menu does the "
+            "same. --seed/--class still apply."
+        ),
+    )
+    parser.add_argument(
         "--speedrun",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -27380,6 +28015,8 @@ def should_auto_tutorial(
     """
     if getattr(args, "arena", False):
         return False
+    if getattr(args, "arena_endless", False):
+        return False
     explicit = getattr(args, "tutorial", None)
     if explicit is not None:
         return bool(explicit)
@@ -27706,17 +28343,19 @@ async def run_game(argv: list[str] | None = None) -> int:
     tutorial = should_auto_tutorial(
         args, load_tutorial_seen_preference(settings_path)
     )
+    arena_mode = args.arena or args.arena_endless
     game = Game(
         seed=seed,
         hero_class=args.hero_class or DEFAULT_HERO_CLASS,
         run_mode=getattr(args, "run_mode", None) or DEFAULT_RUN_MODE,
         # An arena attempt is never an ironman dungeon run.
-        ironman=args.ironman and not args.arena,
+        ironman=args.ironman and not arena_mode,
         keybindings=keybindings,
         gamepad_bindings=pad_bindings,
-        choosing_difficulty=not tutorial and not args.arena,
+        choosing_difficulty=not tutorial and not arena_mode,
         tutorial=tutorial,
         arena=args.arena,
+        arena_endless=args.arena_endless,
         arena_records_path=default_arena_records_path(),
         seed_message=seed_message,
         records_path=default_records_path(),
@@ -27730,9 +28369,9 @@ async def run_game(argv: list[str] | None = None) -> int:
         history_path=default_history_path(),
         # An arena attempt is never a daily dungeon run, even if
         # --daily supplied its seed.
-        daily=daily and not args.arena,
+        daily=daily and not arena_mode,
         # An arena attempt is never a weekly dungeon run either.
-        weekly=weekly and not args.arena,
+        weekly=weekly and not arena_mode,
         fullscreen=fullscreen,
         lighting=lighting,
         reduced_motion=reduced_motion,
@@ -27743,7 +28382,7 @@ async def run_game(argv: list[str] | None = None) -> int:
         lang=lang,
         # The tutorial is the first-launch introduction; the lore
         # page would only bury its first prompt.
-        show_intro=not tutorial and not args.arena,
+        show_intro=not tutorial and not arena_mode,
         animation_speed=animation_speed,
         speedrun=speedrun,
         speedrun_path=default_speedrun_path(),

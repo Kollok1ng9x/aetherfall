@@ -107,6 +107,7 @@ import pygame
 
 from aetherfall.core.aether_font import AetherFont
 from aetherfall.core.alchemist import Alchemist
+from aetherfall.core.beastmaster import Beastmaster
 from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
 from aetherfall.core.bloom import VIGNETTE_FEATHER_START, vignette_alpha
@@ -3640,6 +3641,126 @@ def draw_alchemist(
         pygame.draw.polygon(screen, dim(color, 2), body)
         pygame.draw.polygon(screen, color, body, 2)
     glyph = font.render(alchemist.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+def draw_beastmaster(
+    screen: pygame.Surface,
+    beastmaster: Beastmaster,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The beastmaster: a keeper standing with her hound.
+
+    Silhouette (an upright keeper beside a four-legged hound,
+    no bench, stall, or table) plus the ``Þ`` glyph distinguish
+    the beastmaster from the merchant, the tinker, the
+    cartographer, and the alchemist in both modes and palettes;
+    a spent beastmaster's hound lies down and her camp is
+    still. Memory draws are dimmed like the merchant's. Only
+    explored beastmasters are ever passed here.
+    """
+    draw_shadow(screen, beastmaster.position, tile=tile, mode=mode, scale=1.1)
+    left = beastmaster.position[0] * tile + offset[0]
+    top = beastmaster.position[1] * tile + offset[1]
+    center = (
+        _center(beastmaster.position, tile)[0] + offset[0],
+        _center(beastmaster.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "beastmaster")
+    color = dim(base, 2) if dimmed or beastmaster.spent else base
+    if mode == RENDERER_SPRITES:
+        try:
+            # Keeper at the back of the tile: head and shoulders.
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            keeper_x = center[0] - tile // 5
+            pygame.draw.circle(screen, pale, (keeper_x, top + 8), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (keeper_x, top + 8), 3, 1)
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (keeper_x - 4, top + 11, 8, tile - 20),
+            )
+            # The hound beside her: body, head, ear, and legs.
+            # Ready: standing tall, tail up. Spent: lying down,
+            # body low and tail flat.
+            hound = color
+            if beastmaster.spent:
+                body_y = top + tile - 10
+                pygame.draw.ellipse(
+                    screen, hound, (center[0] - 2, body_y, tile // 2, 6)
+                )
+                pygame.draw.circle(
+                    screen, hound, (center[0] + tile // 2 - 3, body_y + 2), 3
+                )
+                pygame.draw.line(
+                    screen, hound,
+                    (center[0] - 2, body_y + 3),
+                    (center[0] - 7, body_y + 5), 2,
+                )
+            else:
+                body_y = top + tile - 16
+                pygame.draw.ellipse(
+                    screen, hound, (center[0] - 2, body_y, tile // 2, 7)
+                )
+                pygame.draw.circle(
+                    screen, hound, (center[0] + tile // 2 - 3, body_y + 1), 4
+                )
+                # A pricked ear above the head.
+                pygame.draw.polygon(
+                    screen, hound,
+                    [
+                        (center[0] + tile // 2 - 5, body_y - 2),
+                        (center[0] + tile // 2 - 2, body_y - 6),
+                        (center[0] + tile // 2 - 1, body_y - 1),
+                    ],
+                )
+                for leg_x in (center[0] + 1, center[0] + tile // 2 - 6):
+                    pygame.draw.rect(
+                        screen, hound, (leg_x, body_y + 6, 2, 5)
+                    )
+                # Tail up while the camp is open.
+                pygame.draw.line(
+                    screen, hound,
+                    (center[0] - 2, body_y + 2),
+                    (center[0] - 7, body_y - 4), 2,
+                )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: beast-head backing — a wide head with two
+        # pricked ears and a narrow muzzle, distinct from the
+        # cartographer's diamond and the alchemist's flask
+        # before the Þ glyph is read.
+        body = [
+            (left + 5, top + 4),
+            (left + 8, top + 9),
+            (center[0] - 5, top + 7),
+            (left + tile - 8, top + 7),
+            (left + tile - 5, top + 4),
+            (left + tile - 4, top + tile - 8),
+            (center[0] + 3, top + tile - 3),
+            (center[0] - 3, top + tile - 3),
+            (left + 4, top + tile - 8),
+        ]
+        pygame.draw.polygon(screen, dim(color, 2), body)
+        pygame.draw.polygon(screen, color, body, 2)
+    glyph = font.render(beastmaster.glyph, True, color)
     if mode == RENDERER_SPRITES:
         screen.blit(
             glyph,
@@ -7214,6 +7335,29 @@ def draw_minimap(
                 semantic_color(palette, "minimap_alchemist"),
                 marker_points("alchemist", center, 5),
                 2,
+            )
+
+    beastmaster = markers.get("beastmaster")
+    if beastmaster is not None:
+        position, spent = beastmaster
+        center = marker_center(position)
+        # Claw slashes: the beastmaster — three segments, drawn
+        # pairwise like the trap's X. Bright and larger while
+        # her camp is open, gray/smaller/thinner once she has
+        # done her one service — the shrine ready/spent
+        # language, in the claw silhouette.
+        if spent:
+            claw_points = marker_points("beastmaster", center, 3)
+            claw_color = semantic_color(palette, "minimap_shrine_spent")
+            claw_width = 1
+        else:
+            claw_points = marker_points("beastmaster", center, 5)
+            claw_color = semantic_color(palette, "minimap_beastmaster")
+            claw_width = 2
+        for index in range(0, len(claw_points), 2):
+            pygame.draw.line(
+                screen, claw_color,
+                claw_points[index], claw_points[index + 1], claw_width,
             )
 
     for position in markers.get("portals", []):
