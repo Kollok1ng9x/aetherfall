@@ -62,6 +62,7 @@ from aetherfall.core.doors import LockedDoor
 from aetherfall.core.enemy_ai import AI_STATES, BEHAVIORS
 from aetherfall.core.enemy_wave2 import BEHAVIORS as WAVE2_BEHAVIORS
 from aetherfall.core.forge import FORGE_CHOICES, FORGE_MAX_TIER, Forge
+from aetherfall.core.gloom_herald import MAX_MARKS as HERALD_MAX_MARKS
 from aetherfall.core.gods import GodShrine, validate_offered
 from aetherfall.core.items import Item
 from aetherfall.core.leveling import (
@@ -130,6 +131,8 @@ def status_to_dict(status: StatusEffect) -> JsonObject:
         "turns_remaining": status.turns_remaining,
         "skips_turn": status.skips_turn,
         "breaks_on_damage": status.breaks_on_damage,
+        "foes_half_pace": status.foes_half_pace,
+        "defense_delta": status.defense_delta,
     }
 
 
@@ -163,6 +166,7 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "boss_fight_turns": fighter.boss_fight_turns,
         "boss_enrage": fighter.boss_enrage,
         "boss_phase_triggered": fighter.boss_phase_triggered,
+        "herald_marks": [list(tile) for tile in fighter.herald_marks],
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
         "elite_drop_claimed": fighter.elite_drop_claimed,
@@ -482,6 +486,14 @@ def _status_from_dict(data: JsonObject, field: str) -> StatusEffect:
         breaks_on_damage=_as_bool(
             data.get("breaks_on_damage", False), f"{field}.breaks_on_damage"  # type: ignore[union-attr]
         ),
+        # Additive: saves written before adrenaline/fatigue existed
+        # simply omit both fields and load with the inert defaults.
+        foes_half_pace=_as_bool(
+            data.get("foes_half_pace", False), f"{field}.foes_half_pace"  # type: ignore[union-attr]
+        ),
+        defense_delta=_as_int(
+            data.get("defense_delta", 0), f"{field}.defense_delta", minimum=-99  # type: ignore[union-attr]
+        ),
     )
 
 
@@ -532,6 +544,34 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
     _require(
         is_boss or not boss_phase_triggered,
         f"Save field '{field}' has a boss phase but is not a boss.",
+    )
+    # Gloom Herald marks are additive: older saves load with no
+    # marks pending. Only a boss may carry them.
+    raw_marks = data.get("herald_marks", [])  # type: ignore[union-attr]
+    _require(
+        isinstance(raw_marks, list) and len(raw_marks) <= HERALD_MAX_MARKS,
+        f"Save field '{field}.herald_marks' must be a short list.",
+    )
+    herald_marks: list[tuple[int, int]] = []
+    for entry in raw_marks:  # type: ignore[union-attr]
+        _require(
+            isinstance(entry, list)
+            and len(entry) == 2
+            and all(
+                isinstance(value, int) and not isinstance(value, bool)
+                and -1 <= value <= MAX_GRID_DIMENSION
+                for value in entry
+            ),
+            f"Save field '{field}.herald_marks' must hold [x, y] tiles.",
+        )
+        herald_marks.append((entry[0], entry[1]))
+    _require(
+        len(set(herald_marks)) == len(herald_marks),
+        f"Save field '{field}.herald_marks' has duplicate tiles.",
+    )
+    _require(
+        is_boss or not herald_marks,
+        f"Save field '{field}' has gloom marks but is not a boss.",
     )
     # Champion fields are additive: older saves load with no
     # champions. A champion is never also boss or elite.
@@ -739,6 +779,7 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         boss_fight_turns=boss_fight_turns,
         boss_enrage=boss_enrage,
         boss_phase_triggered=boss_phase_triggered,
+        herald_marks=tuple(herald_marks),
         is_elite=is_elite,
         elite_drop=elite_drop,
         elite_drop_claimed=_as_bool(

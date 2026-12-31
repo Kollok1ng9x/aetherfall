@@ -56,6 +56,11 @@ class Fighter:
     # core/bosses.py): set when it triggers so it can never repeat,
     # including across save/load. Always False for non-bosses.
     boss_phase_triggered: bool = False
+    # Gloom Herald marks (core/gloom_herald.py): the floor tiles
+    # the Herald has telegraphed around the hero, erupting at the
+    # start of its next turn. Empty when nothing is pending; only
+    # the Herald ever carries marks. Saved additively.
+    herald_marks: tuple[tuple[int, int], ...] = ()
     # Elite variant (see core/elites.py): scaled stats, prefixed name,
     # star marker, and a guaranteed drop. ``elite_drop`` names the item
     # key dropped on death; ``elite_drop_claimed`` makes the drop
@@ -143,7 +148,8 @@ class Fighter:
     # Temporary consumable-buff deltas (core/consumables.py): haste
     # and feast drowsiness lower defense, stone skin raises it and
     # lowers melee attack. Derived from the game layer's buff
-    # counters and recomputed on use/tick/load — never saved on the
+    # counters — plus any status-carried defense_delta (fatigue) —
+    # and recomputed on use/tick/load — never saved on the
     # fighter, so a save can never disagree with its counters.
     attack_modifier: int = 0
     defense_modifier: int = 0

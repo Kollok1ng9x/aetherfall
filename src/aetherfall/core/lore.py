@@ -120,6 +120,15 @@ LORE: dict[str, dict[str, str]] = {
             "The Revenant thaws into still water. "
             "\"Thank you,\" it whispers. \"It was so cold.\""
         ),
+        "boss.gloom_herald.arrival": (
+            "The Gloom Herald tolls its bell once, for you: "
+            "\"I mark the ground you stand on. Mind it.\""
+        ),
+        "boss.gloom_herald.defeat": (
+            "The bell falls silent mid-toll. "
+            "\"Then ring it yourself,\" the Herald sighs, "
+            "\"when your turn comes.\""
+        ),
         "boss.null_sovereign.arrival": (
             "The Null Sovereign inclines its crown: "
             "\"Twenty floors. How persistent. How brief.\""
@@ -156,6 +165,7 @@ LORE: dict[str, dict[str, str]] = {
         "item.brass_key": "Warm, though nothing here should be.",
         "item.smoke_bomb": "Smells of wet leaves and bad decisions.",
         "item.haste_draught": "Your heartbeat files a complaint.",
+        "item.adrenaline_draught": "Five turns of thunder, then the bill.",
         "item.stone_skin_elixir": "Tastes of quarry dust and patience.",
         "item.reveal_scroll": "Every secret, announced at full volume.",
         "item.poison_arrows": "Handle by the fletching. Only the fletching.",
@@ -256,6 +266,15 @@ LORE: dict[str, dict[str, str]] = {
             "O Espectro derrete em água parada. "
             "\"Obrigado\", sussurra. \"Estava tão frio.\""
         ),
+        "boss.gloom_herald.arrival": (
+            "O Arauto do Luto toca seu sino uma vez, para você: "
+            "\"Eu marco o chão sob seus pés. Cuidado com ele.\""
+        ),
+        "boss.gloom_herald.defeat": (
+            "O sino silencia no meio do toque. "
+            "\"Então toque você mesmo\", suspira o Arauto, "
+            "\"quando chegar a sua vez.\""
+        ),
         "boss.null_sovereign.arrival": (
             "O Soberano Nulo inclina a coroa: "
             "\"Vinte andares. Que persistência. Que brevidade.\""
@@ -292,6 +311,7 @@ LORE: dict[str, dict[str, str]] = {
         "item.brass_key": "Morna, embora nada aqui devesse estar.",
         "item.smoke_bomb": "Cheira a folhas molhadas e más decisões.",
         "item.haste_draught": "Seu coração registra uma reclamação.",
+        "item.adrenaline_draught": "Cinco turnos de trovão, depois a conta.",
         "item.stone_skin_elixir": "Tem gosto de poeira de pedreira e paciência.",
         "item.reveal_scroll": "Cada segredo, anunciado em volume máximo.",
         "item.poison_arrows": "Segure pelas penas. Só pelas penas.",
@@ -392,6 +412,15 @@ LORE: dict[str, dict[str, str]] = {
             "El Espectro se derrite en agua quieta. "
             "\"Gracias\", susurra. \"Hacía tanto frío.\""
         ),
+        "boss.gloom_herald.arrival": (
+            "El Heraldo de la Penumbra tañe su campana una vez, "
+            "por ti: \"Marco el suelo bajo tus pies. Cuídalo.\""
+        ),
+        "boss.gloom_herald.defeat": (
+            "La campana se apaga a mitad del tañido. "
+            "\"Tócala tú, entonces\", suspira el Heraldo, "
+            "\"cuando llegue tu turno.\""
+        ),
         "boss.null_sovereign.arrival": (
             "El Soberano Nulo inclina su corona: "
             "\"Veinte pisos. Qué persistencia. Qué brevedad.\""
@@ -421,6 +450,7 @@ LORE: dict[str, dict[str, str]] = {
             "Tan compacta que puedes perder un pasillo dentro."
         ),
         "item.haste_draught": "Tu corazón presenta una queja formal.",
+        "item.adrenaline_draught": "Cinco turnos de trueno; luego, la factura.",
         "item.hearty_feast": "Aún caliente. Nadie pregunta cómo.",
         "item.poison_arrows": (
             "Agárralas por las plumas. Solo por las plumas."

@@ -13,6 +13,13 @@ Rules are intentionally small and predictable:
   layer decides exactly when that is for the hero and for enemies.
 * Healing effects tick before damaging effects. Regeneration can therefore
   keep a poisoned fighter alive, after which poison may still kill them.
+* Two fields carry game-layer mechanics instead of tick effects:
+  ``foes_half_pace`` (adrenaline) makes the afflicted hero's foes act
+  only every other hero turn — the game's speed model is relative
+  action cadence, and this is its status-driven form — and
+  ``defense_delta`` (fatigue, negative) folds into the hero's derived
+  defense modifier. Both ride the status so they save, tick, refresh,
+  and expire exactly like every other status.
 * Poison damage ignores defense and regeneration never exceeds max HP.
   If a tick defeats the fighter, later statuses do not tick and the
   fighter does not act that turn.
@@ -50,6 +57,10 @@ class StatusEffect:
     healing_per_turn: int = 0
     skips_turn: bool = False
     breaks_on_damage: bool = False
+    # Game-layer mechanics carried by the status (see module
+    # docstring): adrenaline's half-pace foes, fatigue's defense cut.
+    foes_half_pace: bool = False
+    defense_delta: int = 0
 
     def copy(self) -> StatusEffect:
         return replace(self)
@@ -65,6 +76,8 @@ def status_from_template(key: str, template: dict) -> StatusEffect:
         healing_per_turn=int(template.get("healing_per_turn", 0)),
         skips_turn=bool(template.get("skips_turn", False)),
         breaks_on_damage=bool(template.get("breaks_on_damage", False)),
+        foes_half_pace=bool(template.get("foes_half_pace", False)),
+        defense_delta=int(template.get("defense_delta", 0)),
     )
 
 
@@ -115,6 +128,12 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     existing.breaks_on_damage = (
         existing.breaks_on_damage or template.breaks_on_damage
     )
+    existing.foes_half_pace = (
+        existing.foes_half_pace or template.foes_half_pace
+    )
+    if template.defense_delta != 0:
+        # A refresh reasserts the template's delta; it never stacks.
+        existing.defense_delta = template.defense_delta
     existing.turns_remaining = max(
         existing.turns_remaining, template.turns_remaining
     )

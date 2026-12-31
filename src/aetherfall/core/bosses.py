@@ -1,7 +1,8 @@
 """Boss-specific mechanics beyond the shared stair-ward rules.
 
-The three fifth-level bosses rotate by data ``boss_cycle`` (Aether
-Warden, Pyre Tyrant, Rime Revenant). The Warden poisons from range
+The four fifth-level bosses rotate by data ``boss_cycle`` (Aether
+Warden, Pyre Tyrant, Rime Revenant, Gloom Herald — the Herald's
+gloom marks live in core/gloom_herald.py). The Warden poisons from range
 and the Tyrant stuns up close; the Revenant is the long-range freezer
 (range 7, lighter shot) with one extra, fully telegraphed trick:
 

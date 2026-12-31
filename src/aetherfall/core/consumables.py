@@ -1,5 +1,5 @@
 """Item wave 2: six tradeoff consumables (haste, stone skin, reveal,
-poison arrows, ward, feast).
+poison arrows, ward, feast) — plus the wave-3 Adrenaline Draught.
 
 Pure rules only: the catalog, the numbers, the spawn rotation, and
 the attack/defense modifier math. The game layer owns the counters
@@ -30,6 +30,17 @@ the item is described so the trade is never a silent number change:
   drowsiness costs ``FEAST_PENALTY`` attack and defense for
   ``FEAST_TURNS`` turns. Refused at full health with no poison, so
   it is never wasted by accident.
+* **Adrenaline Draught** — the wave-3 entry, and the one
+  status-driven consumable: drinking applies the ``adrenaline``
+  status (``data/status_effects.json``) for ``ADRENALINE_TURNS``
+  turns — foes act only every other hero turn, the same cadence
+  lever as haste but with no defense cost while it lasts. The cost
+  lands afterwards: when adrenaline expires it crashes into the
+  ``fatigue`` status, ``-FATIGUE_DEFENSE_PENALTY`` defense (carried
+  as the status's ``defense_delta``) for ``FATIGUE_TURNS`` turns.
+  There is no counter for it — the status itself is the timer, so
+  it shows in the status pips and saves like any other status; the
+  game layer owns the phase parity and the expiry crash.
 
 Buff counters tick once per finished hero turn (after the enemy
 phase they covered) and persist across floors; re-using an item
@@ -42,7 +53,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Catalog order is the use-item overlay's numbering (1-6); it is
+# Catalog order is the use-item overlay's numbering (1-7); it is
 # stable so muscle memory survives balance tweaks.
 CONSUMABLE_ORDER = (
     "haste_draught",
@@ -51,6 +62,7 @@ CONSUMABLE_ORDER = (
     "poison_arrows",
     "ward_charm",
     "hearty_feast",
+    "adrenaline_draught",
 )
 
 # Items used from the overlay. Poison arrows are ammunition: they
@@ -72,9 +84,17 @@ WARD_TURNS = 10
 FEAST_HEAL = 18
 FEAST_TURNS = 6
 FEAST_PENALTY = 1
+# Adrenaline Draught: durations mirror data/status_effects.json
+# (the status templates are authoritative at runtime); the defense
+# penalty is the fatigue status's defense_delta, repeated here so
+# the spec summary and log lines can state the trade up front.
+ADRENALINE_TURNS = 5
+FATIGUE_TURNS = 4
+FATIGUE_DEFENSE_PENALTY = 2
 
 # Counter attribute names on the game object, by item key. Reveal
-# and poison arrows have no counter (instant / ammunition).
+# and poison arrows have no counter (instant / ammunition), and
+# neither does the adrenaline draught (its status is the timer).
 COUNTER_FIELDS = {
     "haste_draught": "haste_turns",
     "stone_skin_elixir": "stone_skin_turns",
@@ -167,6 +187,17 @@ CONSUMABLES: dict[str, ConsumableSpec] = {
         summary=(
             f"heal {FEAST_HEAL} HP and cure poison; drowsy "
             f"-{FEAST_PENALTY} attack/defense for {FEAST_TURNS} turns"
+        ),
+    ),
+    "adrenaline_draught": ConsumableSpec(
+        key="adrenaline_draught",
+        name="Adrenaline Draught",
+        kind="consumable",
+        effect="adrenaline",
+        summary=(
+            f"foes act every other turn for {ADRENALINE_TURNS} "
+            f"turns; then fatigue -{FATIGUE_DEFENSE_PENALTY} "
+            f"defense for {FATIGUE_TURNS} turns"
         ),
     ),
 }

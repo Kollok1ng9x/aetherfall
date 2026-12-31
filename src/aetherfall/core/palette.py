@@ -112,6 +112,10 @@ _COLORBLIND_ENEMIES: dict[str, Color] = {
     # brighter than the golem's blue; the crowned silhouette, R
     # glyph, and BOSS label carry the rest.
     "frost_revenant": (110, 190, 255),
+    # Muted indigo: darker and greyer than the rift caller's bright
+    # violet and the warden's reddish purple; the hooded silhouette,
+    # G glyph, and BOSS label carry the rest.
+    "gloom_herald": (130, 120, 215),
 
     # Amber-brown: the chest it pretends to be; fangs and the M
     # glyph carry the rest.
@@ -141,6 +145,10 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     "poison_arrows": (150, 220, 0),
     "ward_charm": (200, 200, 255),
     "hearty_feast": (230, 160, 90),
+    # Hot rose: the stimulant's rush, kept clear of the haste
+    # draught's pale cyan and regeneration's sky blue (the kind
+    # fallback it would otherwise share).
+    "adrenaline_draught": (255, 80, 130),
 
     # Bluish green: distinct from health vermillion, regen sky
     # blue, and elixir yellow; the vial + cross glyph carry the rest.
@@ -196,6 +204,11 @@ _COLORBLIND_STATUSES: dict[str, Color] = {
     "stun": _YELLOW,
     "frozen": _SKY_BLUE,
     "venom": (150, 220, 0),
+    # The rush and its crash: hot rose while adrenal, a dull
+    # grey-rose while fatigued — brightness separates them even
+    # where hue does not.
+    "adrenaline": (255, 80, 130),
+    "fatigue": (150, 110, 120),
 }
 
 # High contrast: maximum-luminance saturated colors on black. Every
@@ -215,6 +228,7 @@ _HIGH_CONTRAST_ENEMIES: dict[str, Color] = {
     "aether_warden": (255, 0, 255),
     "pyre_tyrant": (255, 0, 0),
     "frost_revenant": (0, 255, 255),
+    "gloom_herald": (150, 130, 255),
     "null_sovereign": (255, 255, 128),
 
     "thornback_beetle": (255, 215, 0),
@@ -241,6 +255,7 @@ _HIGH_CONTRAST_ITEMS: dict[str, Color] = {
     "poison_arrows": (173, 255, 47),
     "ward_charm": (200, 200, 255),
     "hearty_feast": (255, 165, 0),
+    "adrenaline_draught": (255, 80, 130),
 
     "sunblood_tonic": (0, 255, 170),
     "tempest_bomb": (140, 220, 255),
@@ -279,6 +294,8 @@ _HIGH_CONTRAST_STATUSES: dict[str, Color] = {
     "regeneration": (0, 191, 255),
     "stun": (255, 255, 0),
     "frozen": (173, 216, 255),
+    "adrenaline": (255, 80, 130),
+    "fatigue": (190, 130, 140),
 }
 
 # Front-end semantic colors that are not tied to a data entry. The

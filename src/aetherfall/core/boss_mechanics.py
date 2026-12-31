@@ -61,6 +61,10 @@ ADD_KEYS: dict[tuple[str, int], tuple[str, str]] = {
     ("aether_warden", 3): ("skeleton_archer", "cave_bat"),
     ("pyre_tyrant", 2): ("goblin_skirmisher", "goblin_skirmisher"),
     ("pyre_tyrant", 3): ("ember_imp", "goblin_skirmisher"),
+    # The Gloom Herald's congregation: bats it has marked the dark
+    # with, then its chanting cultists and a bone usher.
+    ("gloom_herald", 2): ("cave_bat", "cultist"),
+    ("gloom_herald", 3): ("cultist", "skeleton_archer"),
 }
 FALLBACK_ADDS = ("goblin_skirmisher", "goblin_skirmisher")
 # Never flood the floor: phase adds are skipped while this many
