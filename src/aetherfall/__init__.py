@@ -1,3 +1,3 @@
 """Aetherfall: a data-driven, turn-based tactical roguelite."""
 
-__version__ = "0.49.0"
+__version__ = "0.50.0"

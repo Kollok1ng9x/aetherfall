@@ -243,6 +243,7 @@ from aetherfall.core.cursed_floors import (
     curse_for_key,
     cursed_floor_settings_from_template,
     cursed_potion_heal,
+    forced_floor_curse,
     place_curse_chest,
     roll_curse_chest_loot,
     roll_floor_curse,
@@ -631,7 +632,9 @@ from aetherfall.core.quests import quest_to_dict as floor_quest_to_dict
 from aetherfall.core.ranged import can_ranged_attack, distance
 from aetherfall.core.records import (
     BestRecord,
+    HallOfFameEntry,
     PastRun,
+    append_hall_of_fame,
     append_history,
     ascension_best_text,
     best_text,
@@ -642,11 +645,13 @@ from aetherfall.core.records import (
     load_ascension_records,
     load_class_records,
     load_daily_records,
+    load_hall_of_fame,
     load_history,
     load_ironman_records,
     load_mode_records,
     load_records,
     load_victories,
+    load_weekly_records,
     mode_best_text,
     new_best_note,
     run_summary_line,
@@ -784,7 +789,12 @@ from aetherfall.core.secret_rooms import (
     secret_at_chest,
     secret_at_door,
 )
-from aetherfall.core.seeds import daily_seed, random_seed, resolve_seed
+from aetherfall.core.seeds import (
+    daily_seed,
+    random_seed,
+    resolve_seed,
+    weekly_seed,
+)
 from aetherfall.core.settings_screen import SettingRow, on_off
 from aetherfall.core.settings_screen import (
     settings_lines as format_settings_lines,
@@ -887,6 +897,10 @@ from aetherfall.core.ui_scale import (
     ui_scale_label,
     wrap_lines,
 )
+from aetherfall.core.victory_loop import (
+    loop_target_depth,
+    normalize_loop_count,
+)
 from aetherfall.core.visuals import (
     VisualEffects,
     ao_edges,
@@ -899,6 +913,15 @@ from aetherfall.core.visuals import (
 from aetherfall.core.wall_variety import resolve_wall_dressing
 from aetherfall.core.weather import weather_marks
 from aetherfall.core.web_platform import is_web_platform
+from aetherfall.core.weekly_challenges import (
+    WeeklyModifier,
+    golden_drop_chance,
+    modifier_for_week,
+    week_from_weekly_seed,
+    week_key,
+    weekly_modifier_for_key,
+    weekly_potion_heal,
+)
 from aetherfall.core.wet_floor import reflection_streaks, wet_tiles
 from aetherfall.core.wild_magic import (
     is_wild_depth,
@@ -1807,6 +1830,9 @@ class Game:
         daily: bool = False,
         daily_modifier: str | None = None,
         daily_date: date | None = None,
+        weekly: bool = False,
+        weekly_modifier: str | None = None,
+        weekly_date: date | None = None,
         fullscreen: bool = False,
         lighting: bool = True,
         reduced_motion: bool = False,
@@ -1888,6 +1914,34 @@ class Game:
         if not self.daily:
             self.daily_date = None
             self.daily_modifier = None
+        # Weekly challenge: the daily's sibling at week scale —
+        # the seed came from the ISO week (see
+        # core/seeds.weekly_seed) and carries that week's
+        # challenge modifier (core/weekly_challenges.py). When
+        # only the flag is given (the --weekly launch), the week
+        # and modifier are recovered from the YYYYWW seed itself.
+        # A run is never both daily and weekly: the weekly flag
+        # wins and clears the daily one.
+        self.weekly = bool(weekly)
+        self.weekly_date: date | None = weekly_date
+        self.weekly_modifier: WeeklyModifier | None = (
+            weekly_modifier_for_key(weekly_modifier)
+        )
+        if self.weekly and self.weekly_date is None:
+            self.weekly_date = week_from_weekly_seed(seed)
+        if (
+            self.weekly
+            and self.weekly_modifier is None
+            and self.weekly_date
+        ):
+            self.weekly_modifier = modifier_for_week(self.weekly_date)
+        if not self.weekly:
+            self.weekly_date = None
+            self.weekly_modifier = None
+        if self.weekly:
+            self.daily = False
+            self.daily_date = None
+            self.daily_modifier = None
         self.difficulty = (
             difficulty
             if isinstance(difficulty, str) and difficulty in DIFFICULTIES
@@ -1906,7 +1960,8 @@ class Game:
         # it — only scaling numbers do.
         self.ascension = normalize_ascension(ascension)
         # Run mode (core/run_modes.py): Expedition wins at depth
-        # 15 (then may continue endless); Endless is score attack
+        # 15 (then may claim the win or descend into the victory
+        # loop, core/victory_loop.py); Endless is score attack
         # with no victory interruption. Saved additively; older
         # saves load as the Expedition they were played as.
         # Generation/spawns never depend on it.
@@ -1920,6 +1975,11 @@ class Game:
         # Generation/spawns never depend on it.
         self.ironman = normalize_ironman(ironman)
         self.victory_achieved = False
+        # Victory loop (core/victory_loop.py): how many times the
+        # player has banked a victory and descended again. Each
+        # loop re-arms the victory offer LOOP_SPAN depths deeper.
+        # Saved additively; older saves load unlooped.
+        self.loop_count = 0
         # Win screen is showing: input waits for continue/finish.
         self.victory_pending = False
         # Run ended by finishing at the win screen (hero alive).
@@ -2000,6 +2060,18 @@ class Game:
         )
         self.daily_records = (
             load_daily_records(records_path)
+            if records_path is not None
+            else {}
+        )
+        # Hall of Fame: victorious runs remembered in the records
+        # file (additive section); no records path keeps it empty.
+        self.hall_of_fame: list[HallOfFameEntry] = (
+            load_hall_of_fame(records_path)
+            if records_path is not None
+            else []
+        )
+        self.weekly_records = (
+            load_weekly_records(records_path)
             if records_path is not None
             else {}
         )
@@ -3220,6 +3292,7 @@ class Game:
                 seed=self.seed,
                 difficulty=self.difficulty,
                 daily=self.daily,
+                weekly=self.weekly,
                 game_version=__version__,
             )
             if self.replay_dir is not None
@@ -3435,6 +3508,82 @@ class Game:
         return self.t(
             "records_daily_today_best",
             date=key,
+            modifier=label,
+            result=result,
+        )
+
+    @property
+    def weekly_modifier_label(self) -> str | None:
+        return (
+            self.weekly_modifier.label if self.weekly_modifier else None
+        )
+
+    def weekly_modifier_text(self) -> tuple[str, str] | None:
+        """Localized (label, description) for this week's modifier.
+
+        The string table carries the modifier names in every
+        language (``weekly_mod_<key>_label``/``_desc``); the
+        dataclass text is the English fallback, exactly the
+        table's English values.
+        """
+        modifier = self.weekly_modifier
+        if modifier is None:
+            return None
+        return (
+            self.t(f"weekly_mod_{modifier.key}_label"),
+            self.t(f"weekly_mod_{modifier.key}_desc"),
+        )
+
+    def weekly_best_text(self, on: date | None = None) -> str:
+        """Best weekly result for a week (default: this run's/today)."""
+        day = on or self.weekly_date or date.today()
+        record = self.weekly_records.get(week_key(day))
+        if record is None:
+            return "no best yet"
+        modifier = weekly_modifier_for_key(record.modifier)
+        label = modifier.label if modifier else record.modifier
+        return f"best: {record.describe()} ({label})"
+
+    def weekly_this_week_line(self, on: date | None = None) -> str | None:
+        """This week's weekly status for the records screen, or ``None``.
+
+        ``None`` when the player has no weekly history at all (the
+        records screen stays exactly as it was) or when this
+        week's best is the latest weekly record, which
+        ``records_lines`` already shows. Otherwise the line names
+        this week — the player's local date, injectable via
+        ``on`` for tests — as not attempted yet, or with this
+        week's best when a later week is the latest on file.
+        """
+        if not self.weekly_records:
+            return None
+        day = on if on is not None else date.today()
+        key = week_key(day)
+        record = self.weekly_records.get(key)
+        if record is not None and max(self.weekly_records) == key:
+            return None
+        if record is None:
+            return self.t(
+                "records_weekly_week_none",
+                week=key,
+                modifier=self.t(
+                    f"weekly_mod_{modifier_for_week(day).key}_label"
+                ),
+            )
+        modifier = weekly_modifier_for_key(record.modifier)
+        label = (
+            self.t(f"weekly_mod_{record.modifier}_label")
+            if modifier is not None
+            else record.modifier
+        )
+        result = (
+            f"{record.describe()} "
+            f"({DIFFICULTIES[record.difficulty].label} "
+            f"{HERO_CLASSES[record.hero_class].label})"
+        )
+        return self.t(
+            "records_weekly_week_best",
+            week=key,
             modifier=label,
             result=result,
         )
@@ -3753,6 +3902,8 @@ class Game:
         """Menu/log seed wording, naming a daily seed as daily."""
         if self.daily:
             return self.t("daily_seed", seed=self.seed)
+        if self.weekly:
+            return self.t("weekly_seed", seed=self.seed)
         return self.t("seed", seed=self.seed)
 
     @property
@@ -6426,6 +6577,7 @@ class Game:
                 f"{self.difficulty} / {self.hero_class} / "
                 f"{self.biome.key} / event {event}"
                 f"{' / daily' if self.daily else ''}"
+                f"{' / weekly' if self.weekly else ''}"
                 f"{' / tutorial' if self.tutorial_active else ''}"
             ),
             (
@@ -6819,7 +6971,7 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily, E mode, 0 tutorial, A arena, 4/5/6/7/8 class,"
+                "D daily, W weekly, 0 tutorial, A arena, 4/5/6/7/8 class,"
             ),
             (
                 "F1 help, F2 lighting, F3 motion, F4 fx, "
@@ -7512,6 +7664,25 @@ class Game:
         today_line = self.daily_today_line()
         if today_line is not None:
             lines.append(today_line)
+        if self.weekly_records:
+            latest_week = max(self.weekly_records)
+            latest_weekly = self.weekly_records[latest_week]
+            weekly_mod = weekly_modifier_for_key(latest_weekly.modifier)
+            weekly_label = (
+                weekly_mod.label if weekly_mod else latest_weekly.modifier
+            )
+            lines.append(
+                f"Weekly best {latest_week} ({weekly_label}): "
+                f"{latest_weekly.describe()} "
+                f"({DIFFICULTIES[latest_weekly.difficulty].label} "
+                f"{HERO_CLASSES[latest_weekly.hero_class].label})"
+            )
+        # This week's weekly status rides along when the
+        # latest-week line above doesn't already cover it (see
+        # weekly_this_week_line).
+        week_line = self.weekly_this_week_line()
+        if week_line is not None:
+            lines.append(week_line)
         lines.append(f"Class bests on {self.difficulty_label}:")
         for hero_class in HERO_CLASS_ORDER:
             label = HERO_CLASSES[hero_class].label
@@ -7550,18 +7721,39 @@ class Game:
             )
             lines.append(ironman_line)
 
+        # Hall of Fame: the newest remembered victories (the file
+        # keeps twenty; the panel shows three). The header — and
+        # the empty line when no run has won yet — are single rows
+        # the panel absorbs; each shown entry trades against a
+        # history row below, like the other extra lines.
+        hall_shown = self.hall_of_fame[:3]
+        lines.append(self.t("records_hall_title"))
+        if hall_shown:
+            for entry in hall_shown:
+                lines.append(
+                    entry.describe(
+                        DIFFICULTIES[entry.difficulty].label,
+                        HERO_CLASSES[entry.hero_class].label,
+                    )
+                )
+        else:
+            lines.append(self.t("records_hall_empty"))
+
         if not self.history:
             lines.append(self.t("records_empty_1"))
             lines.append(self.t("records_empty_2"))
         else:
             # An arena-best line above takes one row; show one
             # fewer history entry so the panel still fits. The
-            # daily-today and ironman lines take a row the same way.
+            # daily-today, weekly-this-week and ironman lines take
+            # a row the same way.
             shown = self.history[
                 :10
                 - (1 if self.arena_best else 0)
                 - (1 if today_line is not None else 0)
+                - (1 if week_line is not None else 0)
                 - (1 if ironman_line is not None else 0)
+                - len(hall_shown)
             ]
             lines.append(
                 self.t(
@@ -7832,6 +8024,7 @@ class Game:
             "cursed": self.t("summary_cursed"),
             "imbues": self.t("summary_imbues"),
             "secrets": self.t("summary_secrets"),
+            "loop": self.t("summary_loop"),
             "score": self.t("summary_score"),
             "seed": self.t("summary_seed"),
         }
@@ -7856,6 +8049,7 @@ class Game:
                 cursed_floors_survived=stats.cursed_floors_survived,
                 forge_imbues=stats.forge_imbues,
                 secrets_found=stats.secrets_found,
+                loop_count=self.loop_count,
                 hero_level_line=self.t(
                     "summary_hero_level",
                     level=self.hero_level,
@@ -7870,6 +8064,15 @@ class Game:
                         seed=self.seed,
                     )
                     if self.daily and self.daily_date
+                    else None
+                ),
+                weekly_line=(
+                    self.t(
+                        "summary_weekly",
+                        week=week_key(self.weekly_date),
+                        seed=self.seed,
+                    )
+                    if self.weekly and self.weekly_date
                     else None
                 ),
                 footer=self.t(
@@ -7935,12 +8138,16 @@ class Game:
 
     @property
     def leaderboard_mode(self) -> str:
-        """Leaderboard mode for this run (daily vs standard).
+        """Leaderboard mode for this run (daily/weekly vs standard).
 
         Named apart from ``run_mode`` (core/run_modes.py's
         Expedition/Endless goal), which it predates as a property.
         """
-        return "daily" if self.daily else "standard"
+        if self.daily:
+            return "daily"
+        if self.weekly:
+            return "weekly"
+        return "standard"
 
     def offer_leaderboard(self, outcome: str = "fallen") -> bool:
         """Prompt for a leaderboard name if this run qualifies.
@@ -8229,6 +8436,18 @@ class Game:
                 + challenge
                 + f" Best today: {self.daily_best_text()}."
             )
+        if self.weekly:
+            challenge = (
+                f" Challenge: {self.weekly_modifier.describe()}."
+                if self.weekly_modifier
+                else ""
+            )
+            lines.append(
+                "Weekly run: this week's ISO week is the seed "
+                "(YYYYWW), so everyone gets this dungeon all week."
+                + challenge
+                + f" Best this week: {self.weekly_best_text()}."
+            )
         perk = self.run_perk
         if perk is not None:
             lines.append(
@@ -8473,6 +8692,7 @@ class Game:
         self.dash_mode = False
         self._dash_i_frames = False
         self.victory_achieved = False
+        self.loop_count = 0
         self.victory_pending = False
         self.run_finished = False
         self._run_recorded = False
@@ -8504,6 +8724,10 @@ class Game:
         self.daily = False
         self.daily_date = None
         self.daily_modifier = None
+        # Nor is it the weekly seed, for the same reason.
+        self.weekly = False
+        self.weekly_date = None
+        self.weekly_modifier = None
         self.heroes[0] = self._starting_hero(0, self.hero_classes[0])
         self.inventories[0] = self.class_settings.starting_inventory
         self._sync_active_hero()
@@ -8534,6 +8758,10 @@ class Game:
         self.daily = True
         self.daily_date = day
         self.daily_modifier = modifier_for_date(day)
+        # A run is never both daily and weekly.
+        self.weekly = False
+        self.weekly_date = None
+        self.weekly_modifier = None
         self.seed_message = None
         self.entering_seed = False
         self.seed_entry = ""
@@ -8547,6 +8775,41 @@ class Game:
         return (
             f"Daily seed: {self.seed}. "
             f"Challenge: {self.daily_modifier.describe()}."
+        )
+
+    def start_weekly(self, on: date | None = None) -> str:
+        """Set the run seed to this week's weekly seed; returns a message.
+
+        Only valid while the menu is open (press **W** there, or
+        launch with ``--weekly``). The floor regenerates from the
+        weekly seed under that week's challenge modifier and the
+        menu stays open so the player still picks a difficulty;
+        the run then names itself a weekly challenge in the menu,
+        HUD, and log. ``on`` is injectable for tests.
+        """
+        if not self.choosing_difficulty:
+            return self.t("weekly_only_menu")
+        day = on if on is not None else date.today()
+        self.seed = weekly_seed(day)
+        self.weekly = True
+        self.weekly_date = day
+        self.weekly_modifier = modifier_for_week(day)
+        # A run is never both daily and weekly.
+        self.daily = False
+        self.daily_date = None
+        self.daily_modifier = None
+        self.seed_message = None
+        self.entering_seed = False
+        self.seed_entry = ""
+        self.level = 1
+        self.heroes[0] = self._starting_hero(0, self.hero_classes[0])
+        self.inventories[0] = self.class_settings.starting_inventory
+        self._sync_active_hero()
+        self.log = self._opening_log()
+        self._generate_level()
+        return (
+            f"Weekly seed: {self.seed}. "
+            f"Challenge: {self.weekly_modifier.describe()}."
         )
 
     def _menu_build(
@@ -8636,6 +8899,25 @@ class Game:
         add(
             f"Daily challenge (D): {preview.describe()}. "
             f"Best today: {self.daily_best_text(preview_day)}."
+        )
+        # This week's challenge is previewed the same way, so W
+        # is an informed press; once weekly is chosen it names
+        # the run's own modifier instead of this week's.
+        preview_week_day = self.weekly_date or date.today()
+        preview_weekly = (
+            self.weekly_modifier or modifier_for_week(preview_week_day)
+        )
+        add(
+            self.t(
+                "menu_weekly_challenge",
+                modifier=self.t(
+                    f"weekly_mod_{preview_weekly.key}_label"
+                ),
+                description=self.t(
+                    f"weekly_mod_{preview_weekly.key}_desc"
+                ),
+                best=self.weekly_best_text(preview_week_day),
+            )
         )
         add(
             f"Speedrun timer: {self._key_text('speedrun')} "
@@ -8761,6 +9043,7 @@ class Game:
             "game_version": __version__,
             "seed": self.seed,
             "daily": self.daily,
+            "weekly": self.weekly,
             "final_boss": self.final_boss,
             "tutorial_active": self.tutorial_active,
             "tutorial_step": self.tutorial_step,
@@ -8775,6 +9058,12 @@ class Game:
             ),
             "daily_date": (
                 self.daily_date.isoformat() if self.daily_date else None
+            ),
+            "weekly_modifier": (
+                self.weekly_modifier.key if self.weekly_modifier else None
+            ),
+            "weekly_date": (
+                self.weekly_date.isoformat() if self.weekly_date else None
             ),
             "smoke_turns": self.smoke_turns,
             "haste_turns": self.haste_turns,
@@ -8807,6 +9096,7 @@ class Game:
             "run_mode": self.run_mode,
             "ironman": self.ironman,
             "victory_achieved": self.victory_achieved,
+            "loop_count": self.loop_count,
             "victory_pending": self.victory_pending,
             "run_finished": self.run_finished,
             "run_recorded": self._run_recorded,
@@ -9159,6 +9449,50 @@ class Game:
             # the run loads as the plain run it claims to be.
             game.daily_modifier = None
             game.daily_date = None
+        # Weekly is an additive field: older saves load as
+        # non-weekly.
+        weekly = data.get("weekly", False)
+        if not isinstance(weekly, bool):
+            raise SaveError("Save field 'weekly' must be true or false.")
+        game.weekly = weekly
+        # Weekly challenge is additive like the daily: older saves
+        # load with no modifier, exactly as that run was played. A
+        # modifier or date on a non-weekly save is corrupt, not a
+        # free twist.
+        weekly_modifier_key = data.get("weekly_modifier")
+        game.weekly_modifier = weekly_modifier_for_key(
+            weekly_modifier_key
+        )
+        if weekly_modifier_key is not None and game.weekly_modifier is None:
+            raise SaveError(
+                f"Save field 'weekly_modifier' is unknown: "
+                f"{weekly_modifier_key!r}."
+            )
+        weekly_date_text = data.get("weekly_date")
+        game.weekly_date = None
+        if weekly_date_text is not None:
+            if not isinstance(weekly_date_text, str):
+                raise SaveError(
+                    "Save field 'weekly_date' must be an ISO date."
+                )
+            try:
+                game.weekly_date = date.fromisoformat(weekly_date_text)
+            except ValueError:
+                raise SaveError(
+                    "Save field 'weekly_date' must be an ISO date."
+                ) from None
+        if not game.weekly:
+            # A modifier/date without the weekly flag is ignored,
+            # exactly like the daily's.
+            game.weekly_modifier = None
+            game.weekly_date = None
+        if game.weekly:
+            # A run is never both daily and weekly; a save that
+            # claims both (hand-edited) loads as the weekly it
+            # names, matching the constructor's precedence.
+            game.daily = False
+            game.daily_modifier = None
+            game.daily_date = None
         # Smoke is an additive field: older saves load with none.
         smoke_turns = data.get("smoke_turns", 0)
         if (
@@ -9336,6 +9670,11 @@ class Game:
         if not isinstance(ironman, bool):
             raise SaveError("Save field 'ironman' must be true or false.")
         game.ironman = ironman
+        # Loop count is additive: older saves load as the
+        # unlooped runs they were played as. A hand-edited count
+        # is normalized rather than rejected — it only moves the
+        # next victory offer, never the dungeon.
+        game.loop_count = normalize_loop_count(data.get("loop_count", 0))
         for flag in (
             "victory_achieved", "victory_pending",
             "run_finished", "run_recorded",
@@ -9481,6 +9820,7 @@ class Game:
         game.victories = {}
 
         game.daily_records = {}
+        game.weekly_records = {}
         game.history_path = None
         game.history = []
         # Achievements are lifetime state in the records file, not
@@ -11100,6 +11440,23 @@ class Game:
         # so spawn hooks below can read it; no event on level 1 or
         # boss floors, and event-free floors generate as before.
         self.floor_event = roll_floor_event(self._level_seed(), self.level)
+        # Weekly challenge: on a Blood Moon Rising or Eternal
+        # Night week, the week's event stands the natural roll
+        # aside on every floor it may legally fall on (its own
+        # minimum level, never a boss floor — the roll's own
+        # eligibility). The forced event's knobs combine with
+        # generation exactly like a rolled one's, and the curse
+        # precedence below still applies: a floor that rolls a
+        # curse keeps it, and a forced moon stands down there.
+        if self.weekly_modifier is not None and self.level % 5 != 0:
+            forced_event = event_for_key(
+                self.weekly_modifier.forced_event_key()
+            )
+            if (
+                forced_event is not None
+                and self.level >= forced_event.min_level
+            ):
+                self.floor_event = forced_event
         # Curse roll alongside it (own RNG stream, level seed
         # + 31): from level 4, some non-boss floors carry one
         # curse — a named penalty for richer hoards. The roll
@@ -11108,11 +11465,27 @@ class Game:
         # Frailty folds into the hero's derived defense modifier
         # here, so it holds from the floor's first frame and
         # clears the moment a descend re-rolls a curse-free floor.
+        curse_settings = load_cursed_floor_settings()
         self.floor_curse = roll_floor_curse(
             self._level_seed(),
             self.level,
-            load_cursed_floor_settings(),
+            curse_settings,
         )
+        # Weekly Cursed Depths: an eligible floor that rolled no
+        # curse carries the forced one instead (same stream, and
+        # the same kind the natural roll would have picked had
+        # it fired); its chest is placed truly last, below, like
+        # any rolled curse's.
+        if (
+            self.weekly_modifier is not None
+            and self.weekly_modifier.curse_every_floor
+            and self.floor_curse is None
+        ):
+            self.floor_curse = forced_floor_curse(
+                self._level_seed(),
+                self.level,
+                curse_settings,
+            )
         self.cursed_chest = None
         if event_yields_to_curse(
             self.floor_event, cursed=self.floor_curse is not None
@@ -11584,31 +11957,44 @@ class Game:
             )
             self._play("boss_seal")
             return
-        victory_depth = self.mode_settings.victory_depth
-        if (
-            victory_depth is not None
-            and self.level == victory_depth
-            and not self.victory_achieved
-        ):
+        victory_depth = loop_target_depth(
+            self.mode_settings.victory_depth, self.loop_count
+        )
+        if victory_depth is not None and self.level == victory_depth:
             # The victory floor is cleared: its boss has fallen (a
             # living boss seals these stairs, checked above), so
-            # taking the stairs down wins the run. The offer pauses
-            # here, before the descent's turn is spent: finishing
-            # ends the run at the victory depth, and continuing
-            # endless banks the win and lets a fresh descend take
-            # the stairs for real. Offered once per run — a run
-            # already past the victory depth never sees it.
+            # taking the stairs down wins the run — or, in a loop,
+            # clears the loop just entered. The offer pauses here,
+            # before the descent's turn is spent: claiming ends the
+            # run at this depth, and descending into the next loop
+            # banks the win and re-arms the offer LOOP_SPAN deeper
+            # (the counter moves the target, so a banked depth can
+            # never re-offer). A run already past its target depth
+            # (an old save) never sees the offer.
             self.victory_achieved = True
             self.victory_pending = True
             self.visual_effects.queue_burst(
                 "descend", self.player.position
             )
-            self.log.append(
-                f"Victory! The depth {victory_depth} boss has "
-                f"fallen and the stairs are yours — the "
-                f"{self.run_mode_label} is won ({self.score} pts). "
-                "Enter continues endless; R finishes the run."
-            )
+            if self.loop_count:
+                self.log.append(
+                    self.t(
+                        "victory_loop_cleared",
+                        loop=self.loop_count,
+                        depth=victory_depth,
+                        score=self.score,
+                        next_loop=self.loop_count + 1,
+                    )
+                )
+            else:
+                self.log.append(
+                    self.t(
+                        "victory_first_cleared",
+                        depth=victory_depth,
+                        mode=self.run_mode_label,
+                        score=self.score,
+                    )
+                )
             self._play("shrine")
             return
         # Descending takes a turn, so poison ticks before the hero leaves
@@ -11956,6 +12342,8 @@ class Game:
             count = 2 if settings.extra_spawns(self.level, index) else 1
             if self.daily_modifier is not None:
                 count += self.daily_modifier.extra_enemies_per_room
+            if self.weekly_modifier is not None:
+                count += self.weekly_modifier.extra_enemies_per_room
             for _slot in range(count):
                 position = self._free_tile(room, occupied)
                 if position is None:
@@ -15222,6 +15610,11 @@ class Game:
             # drink-time fraction, stacking with Thirst's; tier 0
             # through 5 leave the heal untouched.
             item.heal = ascension_potion_heal(item.heal, self.ascension)
+        if self.weekly_modifier is not None:
+            # Weekly Bitter Cup: the same kind of drink-time
+            # fraction again, stacking with both of the above;
+            # other weeks leave the heal untouched.
+            item.heal = weekly_potion_heal(item.heal, self.weekly_modifier)
         # One application: heal/cure plus any granted status
         # (a crafted sunblood tonic also grants regeneration).
         self.log.append(
@@ -17292,15 +17685,18 @@ class Game:
                     # Blood Moon floor boosts the same lever by
                     # the same amount; the curse is checked first
                     # because the curse wins any floor the two
-                    # would ever share.
-                    drop_chance=(
+                    # would ever share. A Golden Fever week then
+                    # doubles whatever chance the floor settled
+                    # on, through the same funnel.
+                    drop_chance=golden_drop_chance(
                         self.floor_curse.gold_drop_chance
                         if self.floor_curse is not None
                         and self.floor_curse.gold_drop_chance is not None
                         else self.floor_event.gold_drop_chance
                         if self.floor_event is not None
                         and self.floor_event.gold_drop_chance is not None
-                        else DROP_CHANCE
+                        else DROP_CHANCE,
+                        self.weekly_modifier,
                     ),
                 )
                 if dropped:
@@ -17592,6 +17988,7 @@ class Game:
             mode_label=self.run_mode_label if scored else None,
             score=self.score if scored else None,
             daily_modifier_label=self.daily_modifier_label,
+            weekly_modifier_label=self.weekly_modifier_label,
 
         )
         if self.ironman:
@@ -17670,27 +18067,62 @@ class Game:
                 f"Press {self._key_text('restart')} to play again. "
                 f"{self._key_text('records')} shows past runs."
             )
+            title = f"Victory — depth {self.level} reached!"
+        elif self.loop_count:
+            footer = (
+                f"Enter/Space: descend into loop "
+                f"{self.loop_count + 1}. "
+                f"{self._key_text('restart')}: claim victory."
+            )
+            title = (
+                f"Victory — loop {self.loop_count} cleared "
+                f"at depth {self.level}!"
+            )
         else:
             footer = (
-                "Enter/Space: continue endless. "
+                "Enter/Space: descend into loop 1. "
                 f"{self._key_text('restart')}: finish run here."
             )
+            title = f"Victory — depth {self.level} reached!"
         return [
-            f"Victory — depth {self.level} reached!",
+            title,
             self.share_summary_line(),
             footer,
         ]
 
-    def continue_endless(self) -> bool:
-        """Bank the Expedition victory and keep descending."""
+    def descend_into_loop(self) -> bool:
+        """Bank the victory and descend into the next loop.
+
+        The loop counter rises, which re-arms the victory offer
+        LOOP_SPAN depths deeper (core/victory_loop.py); a fresh
+        descend then takes the stairs for real. The run's records
+        are not written here — the run is still going, and its one
+        record lands when it finally ends, victory flag set.
+        """
         if not self.victory_pending:
             return False
         self.victory_pending = False
+        self.loop_count += 1
         self.log.append(
-            "Victory banked. The descent continues endless — "
-            f"score {self.score} pts and climbing."
+            self.t(
+                "loop_descend",
+                loop=self.loop_count,
+                depth=loop_target_depth(
+                    self.mode_settings.victory_depth, self.loop_count
+                ),
+                score=self.score,
+            )
         )
         return True
+
+    def continue_endless(self) -> bool:
+        """Bank the Expedition victory and keep descending.
+
+        The classic name for the win-screen continue choice; since
+        the victory loop it descends into the next loop (see
+        :meth:`descend_into_loop`).
+        """
+        return self.descend_into_loop()
 
     def finish_victory(self) -> bool:
         """End the run at the win screen, recording the victory."""
@@ -17704,7 +18136,12 @@ class Game:
         self._consume_ironman_save()
         self.log.append(
             f"You claim the victory at depth {self.level} "
-            f"({self.score} pts)."
+            + (
+                f"in loop {self.loop_count} "
+                if self.loop_count
+                else ""
+            )
+            + f"({self.score} pts)."
         )
         self.log.append(self.run_summary())
         self.log.append(self.share_summary_line())
@@ -17775,6 +18212,32 @@ class Game:
                 self.hero_class_label,
                 mode_label=self.run_mode_label,
             )
+            if outcome == "victory":
+                # The Hall of Fame remembers only runs that end
+                # in victory: a banked win that continues endless
+                # and later falls is recorded by the death path
+                # (victory flag and all) but never enters the
+                # hall — deaths are not remembered here.
+                relic = self.relic
+                self.hall_of_fame, _saved = append_hall_of_fame(
+                    self.records_path,
+                    self.difficulty,
+                    depth=self.level,
+                    kills=self.enemies_defeated,
+                    hero_class=self.hero_class,
+                    hero_level=self.hero_level,
+                    turns=self.turn_count,
+                    score=self.score,
+                    mode=self.run_mode,
+                    relics=(relic.name,) if relic is not None else (),
+                    ascension=self.ascension,
+                    ironman=self.ironman,
+                    daily_modifier=(
+                        self.daily_modifier.key
+                        if self.daily_modifier
+                        else ""
+                    ),
+                )
         if self.history_path is not None:
             self.history, _saved = append_history(
                 self.history_path,
@@ -17788,6 +18251,7 @@ class Game:
                 mode=self.run_mode,
                 score=self.score,
                 victory=self.victory_achieved,
+                loop_count=self.loop_count,
             )
 
     def _announce_hero_fallen(self, index: int) -> None:
@@ -17872,6 +18336,16 @@ class Game:
                         if self.daily_modifier
                         else None
                     ),
+                    weekly_week=(
+                        week_key(self.weekly_date)
+                        if self.weekly and self.weekly_date
+                        else None
+                    ),
+                    weekly_modifier=(
+                        self.weekly_modifier.key
+                        if self.weekly_modifier
+                        else None
+                    ),
                     ironman=self.ironman,
                 )
                 if update.is_new_best:
@@ -17910,6 +18384,10 @@ class Game:
                     self.daily_records = load_daily_records(
                         self.records_path
                     )
+                if update.is_new_weekly_best and self.weekly_date:
+                    self.weekly_records = load_weekly_records(
+                        self.records_path
+                    )
                 self._new_record_note = new_best_note(
                     update,
                     self.difficulty_label,
@@ -17917,6 +18395,7 @@ class Game:
                     ascension=self.ascension,
                     mode_label=self.run_mode_label,
                     daily_modifier_label=self.daily_modifier_label,
+                    weekly_modifier_label=self.weekly_modifier_label,
                 )
             if self._profile_tracked and not self.tutorial_active:
                 # Lifetime profile: totals + unlocks, exactly once
@@ -17966,6 +18445,12 @@ class Game:
                     daily_modifier=(
                         self.daily_modifier.key
                         if self.daily_modifier
+                        else ""
+                    ),
+                    loop_count=self.loop_count,
+                    weekly_modifier=(
+                        self.weekly_modifier.key
+                        if self.weekly_modifier
                         else ""
                     ),
                 )
@@ -19269,6 +19754,8 @@ class Game:
 
         if self.daily_modifier is not None:
             effects.append(self.daily_modifier.hud_tag)
+        if self.weekly_modifier is not None:
+            effects.append(self.weekly_modifier.hud_tag)
         if self.floor_event is not None:
             effects.append(self.floor_event.tag)
         if self.floor_curse is not None:
@@ -19456,7 +19943,7 @@ class Game:
         else:
             level_tag = self.t("hud_level", level=self.level)
             seed_tag = (
-                f"{'Daily seed' if self.daily else 'Seed'} {self.seed}"
+                f"{'Daily seed' if self.daily else 'Weekly seed' if self.weekly else 'Seed'} {self.seed}"
             )
         return self._coop_hud_lines([
             (
@@ -22584,7 +23071,8 @@ def handle_key(
     the hero class, 1/2/3 start on a difficulty at once, and
     Enter/Esc start on the highlighted difficulty (Normal until
     the highlight moves), S opens seed entry (digits, Backspace, Enter to
-    confirm, Esc to cancel), D sets the daily seed, C toggles
+    confirm, Esc to cancel), D sets the daily seed, W sets the
+    weekly seed, C toggles
     the palette, T toggles
     large text, M toggles sound, F8 toggles music, F2 toggles
     torch lighting, F3
@@ -22598,7 +23086,7 @@ def handle_key(
     on the menu and in seed entry unless their key
     collides with a fixed menu key. The remaining fixed keys are
     deliberate anti-soft-lock fallbacks: 1/2/3 difficulty, 4/5/6/7/8
-    class, S seed, D daily, digits/Backspace in seed entry, Esc,
+    class, S seed, D daily, W weekly, digits/Backspace in seed entry, Esc,
     and **F11** fullscreen (also the remappable ``fullscreen``
     action's default). Fullscreen toggles in every state as a free
     action; the main loop applies the display mode change.
@@ -23127,6 +23615,7 @@ def handle_key(
         }
         fixed_menu_keys = {
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
+            pygame.K_w,
             pygame.K_0, pygame.K_a, pygame.K_e, pygame.K_b,
             pygame.K_h, pygame.K_7, pygame.K_8, pygame.K_9,
             pygame.K_c, pygame.K_t, pygame.K_EQUALS, pygame.K_MINUS,
@@ -23254,6 +23743,10 @@ def handle_key(
             # Fixed menu key: D is move_right in game, but menu
             # keys take precedence while the menu is open.
             game.start_daily()
+        elif key == pygame.K_w:
+            # Fixed menu key: W is move_up in game, but menu
+            # keys take precedence while the menu is open.
+            game.start_weekly()
         elif key == pygame.K_0:
             # Fixed menu key: guided tutorial (first launch starts
             # it automatically; 0 replays it any time).
@@ -23551,6 +24044,7 @@ def handle_key(
             loaded.victories = dict(game.victories)
 
             loaded.daily_records = dict(game.daily_records)
+            loaded.weekly_records = dict(game.weekly_records)
             loaded.history_path = game.history_path
             loaded.history = list(game.history)
             loaded.achievements = AchievementState.from_data(
@@ -23692,6 +24186,7 @@ def handle_key(
         fresh.victories = dict(game.victories)
 
         fresh.daily_records = dict(game.daily_records)
+        fresh.weekly_records = dict(game.weekly_records)
         fresh.sounds = sounds
         if sounds is not None:
             sounds.set_muted(game.muted)
@@ -23711,6 +24206,7 @@ def run_replay(replay: Replay) -> Game:
         seed=replay.seed,
         difficulty=replay.difficulty,
         daily=replay.daily,
+        weekly=replay.weekly,
     )
     for action in replay.actions:
         game = handle_key(DEFAULT_KEYBINDINGS[action][0], game)
@@ -23750,8 +24246,9 @@ def replay_cli(path: Path) -> int:
         )
     game, mismatches = verify_replay(replay)
     daily = " daily" if replay.daily else ""
+    weekly = " weekly" if replay.weekly else ""
     print(
-        f"Replay: seed {replay.seed}{daily}, "
+        f"Replay: seed {replay.seed}{daily}{weekly}, "
         f"{game.difficulty_label}, {len(replay.actions)} inputs."
     )
     print(f"Result: {game.replay_result().describe()}.")
@@ -23942,6 +24439,17 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
             "start today's daily challenge: the seed is today's date as "
             "YYYYMMDD, the same for everyone today (pressing D on "
             "the difficulty menu does the same). Overrides --seed."
+        ),
+    )
+    parser.add_argument(
+        "--weekly",
+        action="store_true",
+        help=(
+            "start this week's weekly challenge: the seed is this "
+            "week's ISO year+week as YYYYWW, the same for everyone "
+            "all week, under the week's rotating challenge modifier "
+            "(pressing W on the difficulty menu does the same). "
+            "Overrides --seed; --daily wins if both are given."
         ),
     )
     parser.add_argument(
@@ -24804,6 +25312,8 @@ def should_auto_tutorial(
         return bool(explicit)
     if tutorial_seen or getattr(args, "daily", False):
         return False
+    if getattr(args, "weekly", False):
+        return False
     return getattr(args, "seed", None) is None
 
 
@@ -24927,6 +25437,11 @@ async def run_game(argv: list[str] | None = None) -> int:
 
     mod_errors = set_data_dir(resolve_data_dir(args.data_dir))
     seed, seed_message, daily = launch_seed(args)
+    # --weekly is the daily's sibling at week scale: it supplies
+    # the week's shared seed, unless --daily already won it.
+    weekly = bool(getattr(args, "weekly", False)) and not daily
+    if weekly:
+        seed, seed_message = weekly_seed(), None
     # Dev reports are print-and-exit: no window, no settings or
     # records touched. A bad depth spec is a readable error and
     # exit 2, not a traceback.
@@ -25143,6 +25658,8 @@ async def run_game(argv: list[str] | None = None) -> int:
         # An arena attempt is never a daily dungeon run, even if
         # --daily supplied its seed.
         daily=daily and not args.arena,
+        # An arena attempt is never a weekly dungeon run either.
+        weekly=weekly and not args.arena,
         fullscreen=fullscreen,
         lighting=lighting,
         reduced_motion=reduced_motion,
