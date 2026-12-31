@@ -38,6 +38,29 @@ STRINGS: dict[str, dict[str, str]] = {
         "brightness_vivid": "vivid",
         "seed": "Seed: {seed}",
         "daily_seed": "Daily seed: {seed}",
+        "weekly_seed": "Weekly seed: {seed}",
+        "weekly_mod_blood_moon_label": "Blood Moon Rising",
+        "weekly_mod_blood_moon_desc": (
+            "a blood moon rises on every floor"
+        ),
+        "weekly_mod_cursed_depths_label": "Cursed Depths",
+        "weekly_mod_cursed_depths_desc": "every floor is cursed",
+        "weekly_mod_eternal_night_label": "Eternal Night",
+        "weekly_mod_eternal_night_desc": (
+            "darkness every floor — sight reaches less far"
+        ),
+        "weekly_mod_golden_fever_label": "Golden Fever",
+        "weekly_mod_golden_fever_desc": (
+            "foes drop gold twice as often"
+        ),
+        "weekly_mod_bitter_cup_label": "Bitter Cup",
+        "weekly_mod_bitter_cup_desc": "potions heal half",
+        "weekly_mod_swarm_label": "Swarm",
+        "weekly_mod_swarm_desc": "one extra enemy per room",
+        "menu_weekly_challenge": (
+            "Weekly challenge (W): {modifier} — {description}. "
+            "Best this week: {best}."
+        ),
         "pref_save_failed": " (Could not save the preference.)",
         "quest.bounty.announce": (
             "Bounty: slay {target} — reward {reward}."
@@ -142,10 +165,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "seed_only_at_start": "Seeds can only be entered at run start.",
         "seed_set": "Seed set to {seed}.",
         "daily_only_menu": "Daily runs start from the run-start menu.",
+        "weekly_only_menu": "Weekly runs start from the run-start menu.",
         # HUD
         "hud_level": "Level {level}",
         "hud_seed": "Seed {seed}",
         "hud_daily_seed": "Daily seed {seed}",
+        "hud_weekly_seed": "Weekly seed {seed}",
         "hud_enemies": "Enemies: {count}",
         "hud_fullscreen": "Fullscreen: {state} (F11)",
         "hud_sound": "Sound: {state} ({key})",
@@ -322,6 +347,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "records_empty_2": "with your first fall; good luck down there.",
         "records_recent": "Recent runs (newest first, {shown} of {kept} kept):",
         "records_daily_today_best": "Daily today {date} ({modifier}): {result}",
+        "records_weekly_week_best": (
+            "Weekly this week {week} ({modifier}): {result}"
+        ),
+        "records_weekly_week_none": (
+            "Weekly this week {week} ({modifier}): not attempted yet"
+        ),
         "records_daily_today_none": (
             "Daily today {date} ({modifier}): not attempted yet"
         ),
@@ -333,6 +364,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "log_daily": (
             "Daily run: today's date is the seed (YYYYMMDD), "
             "so everyone gets this dungeon today."
+        ),
+        "log_weekly": (
+            "Weekly run: this week's ISO week is the seed (YYYYWW), "
+            "so everyone gets this dungeon all week."
         ),
         "log_controls": (
             "Move with {move}. {shoot} shoots; {target} targets; "
@@ -492,7 +527,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_score": "Score",
         "summary_seed": "Seed",
         "summary_daily": "Daily run: {date} (seed {seed})",
+        "summary_weekly": "Weekly run: week {week} (seed {seed})",
         "summary_ironman": "Ironman run",
+        "summary_loop": "Loop reached",
+        "victory_first_cleared": (
+            "Victory! The depth {depth} boss has fallen and the "
+            "stairs are yours — the {mode} is won ({score} pts). "
+            "Enter descends into loop 1; R finishes the run."
+        ),
+        "victory_loop_cleared": (
+            "Loop {loop} cleared! The depth {depth} boss has "
+            "fallen and the stairs are yours — victory banked "
+            "({score} pts). Enter descends into loop {next_loop}; "
+            "R claims the victory."
+        ),
+        "loop_descend": (
+            "Victory banked. You descend into loop {loop} — "
+            "clear depth {depth} to win again "
+            "(score {score} pts and climbing)."
+        ),
         "menu_ironman": (
             "Ironman: {state} (B toggles) — loading a save "
             "consumes it; score x{mult}."
@@ -502,6 +555,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "consumes it, and this run's score counts double."
         ),
         "records_ironman": "Ironman best",
+        "records_hall_title": (
+            "Hall of Fame — victorious heroes (newest first):"
+        ),
+        "records_hall_empty": "No victories yet — the hall awaits.",
         "summary_footer": (
             "Esc closes; {restart} restarts, {records} shows past runs."
         ),
@@ -721,6 +778,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "brightness_vivid": "vivo",
         "seed": "Semente: {seed}",
         "daily_seed": "Semente diária: {seed}",
+        "weekly_seed": "Semente semanal: {seed}",
+        "weekly_mod_blood_moon_label": "Lua Sangrenta",
+        "weekly_mod_blood_moon_desc": (
+            "lua de sangue em cada andar"
+        ),
+        "weekly_mod_cursed_depths_label": "Profundezas Amaldiçoadas",
+        "weekly_mod_cursed_depths_desc": (
+            "cada andar amaldiçoado"
+        ),
+        "weekly_mod_eternal_night_label": "Noite Eterna",
+        "weekly_mod_eternal_night_desc": (
+            "escuridão em cada andar — vista menor"
+        ),
+        "weekly_mod_golden_fever_label": "Febre do Ouro",
+        "weekly_mod_golden_fever_desc": (
+            "inimigos derrubam o dobro de ouro"
+        ),
+        "weekly_mod_bitter_cup_label": "Taça Amarga",
+        "weekly_mod_bitter_cup_desc": "as poções curam metade",
+        "weekly_mod_swarm_label": "Enxame",
+        "weekly_mod_swarm_desc": "um inimigo extra por sala",
+        "menu_weekly_challenge": (
+            "Desafio semanal (W): {modifier} — {description}. "
+            "Melhor desta semana: {best}."
+        ),
         "pref_save_failed": " (Não foi possível salvar a preferência.)",
         "quest.bounty.announce": (
             "Recompensa: abata {target} — recompensa: {reward}."
@@ -819,9 +901,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "seed_only_at_start": "Só dá para digitar a semente no início.",
         "seed_set": "Semente definida: {seed}.",
         "daily_only_menu": "A partida diária começa pelo menu inicial.",
+        "weekly_only_menu": "A partida semanal começa pelo menu inicial.",
         "hud_level": "Nv. {level}",
         "hud_seed": "Sem. {seed}",
         "hud_daily_seed": "Diária {seed}",
+        "hud_weekly_seed": "Semanal {seed}",
         "hud_enemies": "Inim.: {count}",
         "hud_fullscreen": "Tela cheia: {state} (F11)",
         "hud_sound": "Som: {state} ({key})",
@@ -997,6 +1081,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "records_empty_2": "começa na primeira queda; boa sorte lá embaixo.",
         "records_recent": "Recentes (novas primeiro, {shown} de {kept}):",
         "records_daily_today_best": "Diária de hoje {date} ({modifier}): {result}",
+        "records_weekly_week_best": (
+            "Semanal desta semana {week} ({modifier}): {result}"
+        ),
+        "records_weekly_week_none": (
+            "Semanal desta semana {week} ({modifier}): ainda não tentada"
+        ),
         "records_daily_today_none": (
             "Diária de hoje {date} ({modifier}): ainda não tentada"
         ),
@@ -1007,6 +1097,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "log_daily": (
             "Partida diária: a data de hoje é a semente (AAAAMMDD), "
             "então todos pegam esta masmorra hoje."
+        ),
+        "log_weekly": (
+            "Partida semanal: a semana ISO desta semana é a semente "
+            "(AAAASS), então todos pegam esta masmorra a semana toda."
         ),
         "log_controls": (
             "Mova com {move}. {shoot} atira; {target} mira; "
@@ -1164,7 +1258,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_score": "Pontuação",
         "summary_seed": "Semente",
         "summary_daily": "Partida diária: {date} (semente {seed})",
+        "summary_weekly": "Partida semanal: semana {week} (semente {seed})",
         "summary_ironman": "Partida Ironman",
+        "summary_loop": "Loop alcançado",
+        "victory_first_cleared": (
+            "Vitória! O chefe da profundidade {depth} caiu e as "
+            "escadas são suas — a {mode} está vencida "
+            "({score} pts). Enter desce para o loop 1; "
+            "R encerra a partida."
+        ),
+        "victory_loop_cleared": (
+            "Loop {loop} concluído! O chefe da profundidade "
+            "{depth} caiu e as escadas são suas — vitória "
+            "registrada ({score} pts). Enter desce para o "
+            "loop {next_loop}; R reivindica a vitória."
+        ),
+        "loop_descend": (
+            "Vitória registrada. Você desce para o loop {loop} — "
+            "conclua a profundidade {depth} para vencer de novo "
+            "(placar de {score} pts e subindo)."
+        ),
         "menu_ironman": (
             "Ironman: {state} (tecla B) — carregar um save o "
             "consome; pontuação x{mult}."
@@ -1175,6 +1288,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "vale o dobro."
         ),
         "records_ironman": "Melhor Ironman",
+        "records_hall_title": (
+            "Salão da Fama — heróis vitoriosos (mais recentes primeiro):"
+        ),
+        "records_hall_empty": "Ainda não há vitórias — o salão aguarda.",
         "summary_footer": (
             "Esc fecha; {restart} recomeça, {records} mostra partidas."
         ),
@@ -1414,6 +1531,29 @@ STRINGS: dict[str, dict[str, str]] = {
         "brightness_vivid": "vívido",
         "seed": "Semilla: {seed}",
         "daily_seed": "Semilla diaria: {seed}",
+        "weekly_seed": "Semilla semanal: {seed}",
+        "weekly_mod_blood_moon_label": "Luna Sangrienta",
+        "weekly_mod_blood_moon_desc": (
+            "una luna de sangre en cada piso"
+        ),
+        "weekly_mod_cursed_depths_label": "Profundidades Malditas",
+        "weekly_mod_cursed_depths_desc": "cada piso está maldito",
+        "weekly_mod_eternal_night_label": "Noche Eterna",
+        "weekly_mod_eternal_night_desc": (
+            "oscuridad en cada piso — menos vista"
+        ),
+        "weekly_mod_golden_fever_label": "Fiebre del Oro",
+        "weekly_mod_golden_fever_desc": (
+            "los enemigos sueltan el doble de oro"
+        ),
+        "weekly_mod_bitter_cup_label": "Copa Amarga",
+        "weekly_mod_bitter_cup_desc": "las pociones curan la mitad",
+        "weekly_mod_swarm_label": "Enjambre",
+        "weekly_mod_swarm_desc": "un enemigo extra por sala",
+        "menu_weekly_challenge": (
+            "Desafío semanal (W): {modifier} — {description}. "
+            "Mejor de esta semana: {best}."
+        ),
         "pref_save_failed": " (No se pudo guardar la preferencia.)",
         "quest.bounty.announce": (
             "Recompensa: abate a {target} — recompensa: {reward}."
@@ -1522,10 +1662,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "seed_only_at_start": "Las semillas solo se escriben al inicio de la partida.",
         "seed_set": "Semilla fijada en {seed}.",
         "daily_only_menu": "Las partidas diarias empiezan desde el menú inicial.",
+        "weekly_only_menu": (
+            "Las partidas semanales empiezan desde el menú inicial."
+        ),
         # HUD
         "hud_level": "Nv. {level}",
         "hud_seed": "Sem. {seed}",
         "hud_daily_seed": "Diaria {seed}",
+        "hud_weekly_seed": "Semanal {seed}",
         "hud_enemies": "Enem.: {count}",
         "hud_fullscreen": "Pantalla completa: {state} (F11)",
         "hud_sound": "Sonido: {state} ({key})",
@@ -1703,6 +1847,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "records_empty_2": "con tu primera caída; buena suerte ahí abajo.",
         "records_recent": "Partidas recientes (la más nueva primero, {shown} de {kept} guardadas):",
         "records_daily_today_best": "Diaria de hoy {date} ({modifier}): {result}",
+        "records_weekly_week_best": (
+            "Semanal de esta semana {week} ({modifier}): {result}"
+        ),
+        "records_weekly_week_none": (
+            "Semanal de esta semana {week} ({modifier}): aún no intentada"
+        ),
         "records_daily_today_none": (
             "Diaria de hoy {date} ({modifier}): aún no intentada"
         ),
@@ -1714,6 +1864,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "log_daily": (
             "Partida diaria: la fecha de hoy es la semilla (AAAAMMDD), "
             "así que hoy todos reciben esta mazmorra."
+        ),
+        "log_weekly": (
+            "Partida semanal: la semana ISO de esta semana es la "
+            "semilla (AAAASS), así que todos reciben esta mazmorra "
+            "toda la semana."
         ),
         "log_controls": (
             "Muévete con {move}. {shoot} dispara; {target} apunta; "
@@ -1875,7 +2030,26 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_score": "Puntuación",
         "summary_seed": "Semilla",
         "summary_daily": "Partida diaria: {date} (semilla {seed})",
+        "summary_weekly": "Partida semanal: semana {week} (semilla {seed})",
         "summary_ironman": "Partida Ironman",
+        "summary_loop": "Bucle alcanzado",
+        "victory_first_cleared": (
+            "¡Victoria! El jefe de la profundidad {depth} ha "
+            "caído y las escaleras son tuyas — la {mode} está "
+            "ganada ({score} pts). Enter desciende al bucle 1; "
+            "R termina la partida."
+        ),
+        "victory_loop_cleared": (
+            "¡Bucle {loop} completado! El jefe de la profundidad "
+            "{depth} ha caído y las escaleras son tuyas — "
+            "victoria registrada ({score} pts). Enter desciende "
+            "al bucle {next_loop}; R reclama la victoria."
+        ),
+        "loop_descend": (
+            "Victoria registrada. Desciendes al bucle {loop} — "
+            "completa la profundidad {depth} para ganar de nuevo "
+            "(puntuación de {score} pts y subiendo)."
+        ),
         "menu_ironman": (
             "Ironman: {state} (tecla B) — cargar una partida "
             "la consume; puntuación x{mult}."
@@ -1886,6 +2060,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "partida vale el doble."
         ),
         "records_ironman": "Mejor Ironman",
+        "records_hall_title": (
+            "Salón de la Fama — héroes victoriosos (el más reciente primero):"
+        ),
+        "records_hall_empty": "Aún no hay victorias — el salón aguarda.",
         "summary_footer": (
             "Esc cierra; {restart} reinicia, {records} muestra las partidas."
         ),
