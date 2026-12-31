@@ -409,4 +409,4 @@ def test_help_documents_gamepad():
     assert "Gamepad: dpad/stick move (hold to repeat);" in text
     assert "A confirm/descend, B cancel, X target, Y wait," in text
     assert "LB inventory, RB bow, Back help, Start menu," in text
-    assert "stick-click potion." in text
+    assert "L3 potion." in text

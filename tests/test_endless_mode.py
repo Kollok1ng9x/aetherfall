@@ -155,10 +155,11 @@ def test_finish_at_win_screen_records_victory_once(tmp_path):
     )
     win_at_victory_depth(game)
     game.enemies_defeated = 30
-    fresh = handle_key(pygame.K_r, game)
+    # R finishes the run at the win screen; the end-of-run
+    # summary rises over it first (test_run_summary_screen.py).
+    same = handle_key(pygame.K_r, game)
+    assert same is game and game._summary_showing
     assert game.run_finished and not game.victory_pending
-    assert fresh is not game and fresh.choosing_difficulty
-    assert fresh.run_mode == "expedition"
     assert load_victories(records) == {"normal": 1}
     mode_best = load_mode_records(records)["normal"]["expedition"]
     assert mode_best.depth == 15 and mode_best.victory
@@ -166,6 +167,11 @@ def test_finish_at_win_screen_records_victory_once(tmp_path):
     history = load_history(tmp_path / "history.json")
     assert history[0].outcome == "victory" and history[0].victory
     assert history[0].score == mode_best.score
+    # The next R dismisses the summary and restarts, as the win
+    # screen's restart always did.
+    fresh = handle_key(pygame.K_r, game)
+    assert fresh is not game and fresh.choosing_difficulty
+    assert fresh.run_mode == "expedition"
     # Recording again is a no-op.
     game.finish_victory()
     game._record_finished_run("victory")
