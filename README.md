@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.46.0). Descend floor by floor, fight what
+> Status: early development (v0.47.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -62,6 +62,13 @@ actively looked after:
   best depth, or victory) beside the per-date daily bests. The date
   is the player's local date, so time zones can put players on
   different dailies
+- **Ironman mode:** any run can be flagged ironman on the menu
+  (**B**) or with `--ironman` for real stakes: a successful load
+  consumes the save (the file is deleted as the run loads, so it
+  can never be re-loaded), the run's end deletes any save it still
+  has, and death is final. In return the run's score counts
+  double, the summary marks it Ironman, and the records screen
+  keeps a per-difficulty Ironman best
 - Field-of-view with fog of war: unseen tiles are hidden, explored tiles
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face

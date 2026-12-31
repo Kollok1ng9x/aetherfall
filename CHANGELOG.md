@@ -6,6 +6,55 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-31
+
+### Added
+
+- **Forge Shrines** (`†`, level 3+, some floors): a third shrine
+  kind, placed with the others on its own RNG stream (level
+  seed + 36), so no seed's layout, spawns, or other shrines ever
+  move. Stepping onto one opens a choice (the step is the turn;
+  the choice is free): pay gold — 30 + 10 per depth — to imbue
+  your equipped melee weapon with the enchantment the forge
+  rolled for this floor from the usual weapon enchantments. If
+  your weapon already carries the offered enchantment, the forge
+  re-rolls its offer once (stored on the shrine, so reopening
+  can never fish); when nothing else is legal at that depth the
+  offer is void and nothing can be bought. Replacing a different
+  enchantment names both in the overlay and happens only on your
+  explicit confirm — declining is free and the shrine stays
+  ready. One successful imbue spends the shrine. The run summary
+  counts forge imbues, the minimap marks forge shrines with an
+  anvil silhouette (bright while ready, gray once spent), and
+  the shrine's strings are localized in English, Portuguese,
+  and Spanish. Saves are additive: older saves load with no
+  offer recorded.
+- **Ironman mode** — an opt-in stakes modifier for any run,
+  toggled with **B** on the run-start menu or launched with
+  `--ironman`. The exact rule: saving works normally, but a
+  *successful load consumes the save* — the file and its
+  rotated backups are deleted the moment the run is loaded, so
+  the run can never be re-loaded; and when an ironman run ends,
+  in death or at the win screen, any save it still has is
+  deleted too, so death is final. The flag is part of the run
+  from its first floor and can never change mid-run. Saves
+  carry it additively (older saves load as the non-ironman runs
+  they were). Compensation: an ironman run's score counts
+  **double** (x2) everywhere a score is shown, the end-of-run
+  summary and share line mark the run "Ironman", ironman runs
+  are scored even in the default Expedition mode, and the
+  records screen keeps a per-difficulty **Ironman best**,
+  ranked by score like the mode bests.
+- Traps can now be disarmed: stand beside a spotted trap and
+  press `-` (remappable like every other action; no gamepad
+  button was free, so the pad keeps its existing layout). The
+  attempt costs a turn and succeeds 60% of the time, +3% per
+  hero level (capped at 95%), paying 5 XP — half a tier-1 kill —
+  on success; a failed attempt springs the trap on the hero at
+  once. Hidden traps can never be disarmed blind. Disarmed
+  traps render crossed out, and the state saves additively so
+  old saves load unchanged.
+
 ## [0.46.0] - 2026-12-31
 
 ### Added
