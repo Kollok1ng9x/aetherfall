@@ -146,7 +146,14 @@ bosses rotate:
   every 20 floors after): the toughest crown in the deep, ranged
   and freezing. Base HP 56, attack 10, defense 2.
 
-Boss stats grow on deeper boss floors and with difficulty. Beating a
+Boss stats grow on deeper boss floors and with difficulty. Bled to
+half HP, every boss but the Revenant flies into a one-time **rage**:
++2 attack and +1 defense for the rest of the fight, announced in
+the log the moment it happens — even a poison tick can set it off.
+(The Revenant's gravefrost shell shattering at half HP is its
+version of the same moment.) A special already wound up when the
+rage hits still lands with its old numbers; the rage only bites
+from the boss's next fresh action. Beating a
 boss unseals the stairs and drops a reward bundle. Prepare before
 you descend onto a boss floor: full-ish HP, arrows stocked, a smoke
 or stun bomb in hand, and dash ready for the aim turns. The boss
@@ -182,7 +189,7 @@ mending, so dose it and keep hitting). Inspect (L) explains the affix in game.
 
 ## Items
 
-Walk over an item to pick it up; better armor/weapons equip
+Walk over an item to pick it up; better armor/weapons/amulets equip
 automatically and drop what they replaced.
 
 | Item | What it does |
@@ -195,6 +202,10 @@ automatically and drop what they replaced.
 | Dagger / Sword / Axe | +1 / +2 / +3 melee attack when equipped |
 | Short Spear / Spear / War Spear | +1 / +1 / +2 melee attack, **Reach 2**: bump toward an enemy two tiles away in a straight (non-diagonal) line to strike it without moving; the tile between must be clear. Reach counts toward a weapon's equip value, so a spear and its band's classic weapon are sidegrades — damage versus reach |
 | Leather Armor / Chainmail / Plate Armor | +1 / +2 / +3 defense when equipped |
+| Vitality Amulet | +5 max HP while worn (the amulet slot; equipping grants the health) |
+| Wardstone Amulet | +1 defense while worn |
+| Gilded Amulet | Foes drop 10% more gold while worn (rounded up) |
+| Briar Amulet | Melee attackers take 1 damage while worn (stacks with thorned armor) |
 | Stun Bomb | Range 6; victim loses its next action (G) |
 | Frost Bomb | Range 6; freezes for 2 actions, shatters on damage (X) |
 | Smoke Bomb | Clears enemy aim; ranged foes cannot aim for 3 turns (V) |
@@ -202,6 +213,7 @@ automatically and drop what they replaced.
 | Brass Key | Walk into a locked door to unlock it; key is spent |
 | Antidote | Drink: cures poison ([) |
 | Poison Arrows | Coated ammunition, spent first: shots inflict venom, -1 damage |
+| Throwing Knives | Stack of 3 balanced blades: use (U) to aim, then shoot to throw one — 6 damage, range 5, clear line of sight, no bow or arrows needed; defense reduces it like any hit |
 | Haste Draught | Foes act every other turn for 6 turns; -2 defense while hasted (U) |
 | Stone Skin Elixir | +3 defense for 8 turns; -2 melee attack (U) |
 | Ward Charm | Clear and block all statuses for 10 turns (U) |
