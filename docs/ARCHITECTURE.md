@@ -1193,6 +1193,18 @@ best score/wave/kills lives in its own `arena.json`
 carry additive `arena_*` fields (older saves load as dungeon
 runs); a between-wave save resumes at the choice overlay.
 
+**Endless Arena** (**F** on the menu, or `--arena-endless`) is
+the same mode with `arena_endless` set: waves 1–10 use the fixed
+formulas verbatim, and past wave 10 the endless formulas in
+`core/arena.py` keep composition growing (regular waves to 15
+foes, boss minions to 10) and advance stat scaling every wave
+(level = wave − 5). The breather choice is unchanged. An endless
+attempt banks into the same `arena.json`, in an `endless_best`
+section beside `best` — each update path carries the other
+section through — and the records screen shows it as its own
+line. Saves add an `arena_endless` flag (endless without the
+arena is corrupt).
+
 ## Palettes (`core/palette.py`)
 
 Two palettes: `default` (data-file/front-end colors, unchanged) and

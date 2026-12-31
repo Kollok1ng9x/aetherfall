@@ -417,7 +417,15 @@ automatically and drop what they replaced.
   included — to weaken the foe you struck (-2 attack for 3
   turns). Weakening an already weakened foe only refreshes
   the weakening, never deepens it, and a warded foe turns it
-  aside like any other status.
+  aside like any other status. A fifth offer is **Dawnbrand**
+  (weapons, level 4+): a 35% chance on each melee kill —
+  spear reach included — to restore 2 HP. It is the on-kill
+  brand: hits that leave the foe standing never trigger it,
+  and neither do bow, knife, whirlwind, poison, or thorns
+  kills — only the killing melee blow counts, the same rule
+  lifesteal follows (though lifesteal heals on every kill and
+  Dawnbrand only on its rolled share). The heal caps at your
+  max HP, and a kill at full health simply heals nothing.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
@@ -455,6 +463,18 @@ automatically and drop what they replaced.
   alchemist; afterwards his flasks are stoppered and still.
   Carrying fewer than two drinkables, or too little gold, is
   refused plainly and free, and declining is free.
+- **The Beastmaster** (`Þ`, some floors from level 2): bump into
+  the beastmaster to open her camp. If a companion travels with
+  you, she trains it for gold (25 + 5 per depth) for the rest of
+  the run: the Aether Sprite's zap strikes for 2 damage instead
+  of 1, and the Moss Pup's fetch also restores 3 of your health
+  on delivery. The training is per companion — swap to the other
+  companion and it travels untrained. If you travel alone, she
+  instead recruits either companion on the spot for a steeper
+  fee (50 + 10 per depth); a recruited companion arrives
+  untrained. One service per beastmaster; afterwards her camp
+  goes quiet. A companion already trained, or too little gold,
+  is refused plainly and free, and declining is free.
 - **Aether Fonts** (level 2+, non-boss floors): stand on the font
   (`Ω`) and wait to channel for 3 turns while enemies keep acting.
   Taking damage or doing anything else breaks the channel; finishing
