@@ -7,6 +7,11 @@ seed + 12) among the kinds that floor can actually satisfy:
 * ``clear_floor`` — defeat every enemy on the floor;
 * ``untouched`` — descend without taking any damage;
 * ``elite_hunter`` — defeat an elite (only when one spawned);
+* ``bounty`` — defeat one specific marked elite (only when one
+  spawned): the mark is applied at generation to an elite that
+  actually exists, names it in the quest text, and pays gold
+  like the other kill quests. The target is an ordinary elite
+  otherwise — same stats, same affix, same drops;
 * ``find_vault`` — step into the vault chamber (only when the
   floor has one);
 * ``find_merchant`` — visit the merchant (only when a merchant
@@ -32,6 +37,7 @@ QUEST_KINDS = (
     "elite_hunter",
     "find_vault",
     "find_merchant",
+    "bounty",
 )
 QUEST_STATES = ("active", "done", "failed")
 
@@ -44,6 +50,9 @@ REWARD_GOLD = {
     "elite_hunter": 20,
     "find_vault": 12,
     "find_merchant": 12,
+    # A named target is the marquee kill quest: top of the gold
+    # scale, level with clear_floor/untouched.
+    "bounty": 25,
 }
 REWARD_ITEM = {
     "clear_floor": ("health_potion", 1),
@@ -51,6 +60,7 @@ REWARD_ITEM = {
     "elite_hunter": ("health_potion", 1),
     "find_vault": ("arrows", 6),
     "find_merchant": ("arrows", 6),
+    "bounty": ("health_potion", 1),
 }
 REWARD_ITEM_LABEL = {
     "health_potion": "a health potion",
@@ -63,6 +73,7 @@ _TITLES = {
     "elite_hunter": "Slay the elite",
     "find_vault": "Find the vault",
     "find_merchant": "Visit the merchant",
+    "bounty": "Bounty hunt",
 }
 
 
@@ -77,9 +88,18 @@ class FloorQuest:
     # even if healing later masks it.
     last_hp: int = 0
     damaged: bool = False
+    # Bounty only: the marked elite's full display name at
+    # generation (affix + "Elite" + kind, e.g. "Vampiric Elite
+    # Goblin Skirmisher"), so the quest text names its kind and
+    # affix. The mark itself rides on the fighter (``is_bounty``,
+    # saved with it); this is just the wording. Empty for every
+    # other kind, and for a bounty whose target was never marked.
+    target_name: str = ""
 
     @property
     def title(self) -> str:
+        if self.kind == "bounty" and self.target_name:
+            return f"Bounty: {self.target_name}"
         return _TITLES.get(self.kind, self.kind)
 
     def reward_label(self, *, gold_available: bool) -> str:
@@ -127,6 +147,9 @@ def choose_quest(
         candidates.append(("untouched", 2))
     if has_elite:
         candidates.append(("elite_hunter", 3))
+        # A named target is rarer than any-elite hunting: the
+        # front end marks one of the floor's actual elites.
+        candidates.append(("bounty", 2))
     if has_vault:
         candidates.append(("find_vault", 2))
     if has_merchant:
@@ -151,6 +174,7 @@ def quest_to_dict(quest: FloorQuest) -> dict:
         "state": quest.state,
         "last_hp": quest.last_hp,
         "damaged": quest.damaged,
+        "target_name": quest.target_name,
     }
 
 
@@ -176,6 +200,11 @@ def quest_from_dict(data: object) -> FloorQuest | None:
     damaged = data.get("damaged", False)
     if not isinstance(damaged, bool):
         raise TypeError("Save field 'quest.damaged' must be true or false.")
+    # Additive: saves from before the bounty quest have no target.
+    target_name = data.get("target_name", "")
+    if not isinstance(target_name, str):
+        raise TypeError("Save field 'quest.target_name' must be text.")
     return FloorQuest(
-        kind=kind, state=state, last_hp=last_hp, damaged=damaged
+        kind=kind, state=state, last_hp=last_hp, damaged=damaged,
+        target_name=target_name,
     )

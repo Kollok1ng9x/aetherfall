@@ -1,37 +1,50 @@
-"""The aether sprite companion: follow, zap, and fetch-hint rules.
+"""The companions: the aether sprite and the moss pup.
 
-A small floating sprite trails the hero. It is deliberately weak
-and safe by construction:
+Two companions can travel with the hero, never both at once;
+the player picks one (or neither) in the companion choice
+overlay (see ``Game.open_companion_choice`` in main.py). Both
+follow the same safe-by-construction rules: they **cannot die
+and cannot block** — no HP, enemies never target them, and
+hero/enemies/items share their tiles freely (nothing in
+movement, pathfinding, or combat reads their position). Both
+**follow** one tile per hero turn toward the hero, staying
+adjacent (Chebyshev distance 1) when they can, and reappear
+beside the hero when left far behind. They differ in what they
+do once they have followed:
 
-- It **cannot die and cannot block**: it has no HP, enemies never
-  target it, and hero/enemies/items share its tile freely (nothing
-  in movement, pathfinding, or combat reads its position).
-- It **zaps** the nearest visible enemy within range for
-  ``ZAP_DAMAGE`` (1) once per ``ZAP_COOLDOWN`` hero turns. The zap
-  ignores defense (it is a flat 1, like a dart trap) and never
-  inflicts a status. Target choice is deterministic: nearest by
-  Manhattan distance from the sprite, then position, then name,
-  then key — never spawn order, never RNG.
-- When the zap is ready but no enemy is in range, it occasionally
-  **hints** at the nearest explored healing potion still on the
-  floor ("darts toward a Health Potion to the northeast"), at most
-  once per item tile per floor. Only explored tiles are hinted, so
-  the sprite never reveals unseen layout or loot; there is no gold
-  economy on main yet, so potions are the fetch target (when a
-  gold system merges, gold drops join the same hint).
-- It **follows** one tile per hero turn toward the hero, staying
-  adjacent (Chebyshev distance 1) when it can. If it falls far
-  behind (blink, teleport trap, a long corridor) or no floor path
-  exists, it reappears beside the hero — an aether sprite is not
-  stopped by doors. It only ever stands on floor tiles (or shares
-  the hero's tile when every neighbour is wall).
+- The **aether sprite** **zaps** the nearest visible enemy
+  within range for ``ZAP_DAMAGE`` (1) once per ``ZAP_COOLDOWN``
+  hero turns. The zap ignores defense (it is a flat 1, like a
+  dart trap) and never inflicts a status. Target choice is
+  deterministic: nearest by Manhattan distance from the sprite,
+  then position, then name, then key — never spawn order, never
+  RNG. When the zap is ready but no enemy is in range, it
+  occasionally **hints** at the nearest explored healing potion
+  still on the floor ("darts toward a Health Potion to the
+  northeast"), at most once per item tile per floor. Only
+  explored tiles are hinted, so the sprite never reveals unseen
+  layout or loot; there is no gold economy on main yet, so
+  potions are the fetch target (when a gold system merges, gold
+  drops join the same hint).
+- The **moss pup** never attacks. After a fight — at least one
+  enemy defeated on this floor and none visible now — it
+  **fetches** one supply, once per floor: a health potion when
+  the hero carries fewer than ``FETCH_POTION_THRESHOLD``, else
+  a bundle of ``FETCH_ARROW_BUNDLE`` arrows when the hero
+  carries fewer than ``FETCH_ARROW_THRESHOLD``, else nothing
+  (a well-stocked hero is never spammed). The choice is the
+  pure ``fetch_supply`` rule below: no RNG anywhere.
 
 The companion is on by default and toggleable (a persisted
-preference, like lighting); toggling off dismisses it entirely —
-no zap, no hint, no drawing — so a run with it off plays exactly
-as before this feature. Its position/cooldown/hint memory are run
-state, saved additively; older saves load with a fresh sprite
-beside the hero. Generation, spawns, and seeds never read it.
+preference, like lighting); toggling off dismisses it entirely
+— no zap, no hint, no fetch, no drawing — so a run with it off
+plays exactly as before the companion existed. The chosen kind
+is likewise a persisted preference, and it is also run state:
+it is saved additively in the run save, so a saved run keeps
+the companion it was saved with. Position/cooldown/hint memory
+are run state, saved additively; older saves load with a fresh
+sprite beside the hero. Generation, spawns, and seeds never
+read any of it.
 """
 
 from __future__ import annotations
@@ -47,9 +60,23 @@ COMPANION_NAME = "Aether Sprite"
 # Shapes-renderer glyph; distinct from every enemy/item/trap glyph
 # in the data files (checked by tests against the live data).
 COMPANION_GLYPH = "@"
+PUP_NAME = "Moss Pup"
+# The pup's shapes-renderer glyph, distinct like the sprite's.
+PUP_GLYPH = "&"
+# The companions the player can choose between (exactly one at a
+# time). "sprite" is the default and the pre-choice behaviour.
+COMPANION_KINDS = ("sprite", "pup")
+DEFAULT_COMPANION_KIND = "sprite"
 ZAP_DAMAGE = 1
 ZAP_RANGE = 4  # Manhattan tiles from the sprite
-ZAP_COOLDOWN = 6  # hero turns between zaps/hints
+ZAP_COOLDOWN = 6  # hero turns between zaps/hints/fetches
+# The pup fetches a health potion when the hero carries fewer
+# than this many, else arrows when the hero carries fewer than
+# the arrow threshold, else nothing. The bundle matches the
+# campfire fletch yield, so a fetch is worth having, not hoarding.
+FETCH_POTION_THRESHOLD = 2
+FETCH_ARROW_THRESHOLD = 8
+FETCH_ARROW_BUNDLE = 6
 # Beyond this Manhattan distance (or with no floor path) the sprite
 # stops pathing and reappears beside the hero instead.
 TELEPORT_DISTANCE = 9
@@ -66,6 +93,32 @@ _NEIGHBOURS: tuple[Point, ...] = (
     (-1, 1),
     (-1, -1),
 )
+
+
+def normalize_companion_kind(value: object) -> str:
+    """A valid companion kind; anything unknown means the sprite.
+
+    Used for constructor arguments and the persisted preference,
+    where a hand-edited or future value must never break the
+    game. (The run save is stricter: see Game.from_save_data.)
+    """
+    return value if value in COMPANION_KINDS else DEFAULT_COMPANION_KIND
+
+
+def fetch_supply(potions: int, arrows: int) -> str | None:
+    """What the moss pup fetches, from carried supply counts.
+
+    A health potion when the hero carries fewer than
+    ``FETCH_POTION_THRESHOLD`` (survival first), else arrows
+    when the hero carries fewer than ``FETCH_ARROW_THRESHOLD``,
+    else None — a well-stocked hero is brought nothing. Pure
+    and deterministic: the pup never rolls dice.
+    """
+    if potions < FETCH_POTION_THRESHOLD:
+        return "health_potion"
+    if arrows < FETCH_ARROW_THRESHOLD:
+        return "arrows"
+    return None
 
 
 def manhattan(a: Point, b: Point) -> int:
@@ -121,15 +174,18 @@ def follow_step(grid: Grid, sprite: Point, hero: Point) -> Point:
 
 @dataclass
 class CompanionState:
-    """Run state for the sprite; saved additively (see below)."""
+    """Run state for the companion; saved additively (see below)."""
 
     position: Point = (0, 0)
-    # Hero turns until the next zap/hint; 0 means ready.
+    # Hero turns until the next zap/hint/fetch; 0 means ready.
     cooldown: int = 0
     # Last hinted item tile + floor, so one potion is hinted at
     # most once per floor (a new floor may hint again).
     hint_level: int = 0
     hint_position: Point | None = None
+    # Floor level of the pup's last fetch (0 = never); the pup
+    # fetches at most once per floor. Sprite runs never set it.
+    fetch_level: int = 0
 
     def tick_cooldown(self) -> bool:
         """Advance one hero turn; True when the sprite may act."""
@@ -142,7 +198,7 @@ class CompanionState:
 
 
 def companion_to_dict(state: CompanionState) -> dict:
-    return {
+    data = {
         "position": list(state.position),
         "cooldown": state.cooldown,
         "hint_level": state.hint_level,
@@ -152,6 +208,11 @@ def companion_to_dict(state: CompanionState) -> dict:
             else None
         ),
     }
+    # Additive: the fetch marker is written only once the pup
+    # has fetched, so a sprite run's save keeps its old shape.
+    if state.fetch_level > 0:
+        data["fetch_level"] = state.fetch_level
+    return data
 
 
 def _point(value: object, field: str) -> Point:
@@ -195,9 +256,19 @@ def companion_from_dict(data: object) -> CompanionState:
     hint_position = (
         None if raw_hint is None else _point(raw_hint, "hint_position")
     )
+    fetch_level = data.get("fetch_level", 0)
+    if (
+        not isinstance(fetch_level, int)
+        or isinstance(fetch_level, bool)
+        or fetch_level < 0
+    ):
+        raise ValueError(
+            "companion fetch_level must be a non-negative integer"
+        )
     return CompanionState(
         position=position,
         cooldown=min(cooldown, ZAP_COOLDOWN),
         hint_level=hint_level,
         hint_position=hint_position,
+        fetch_level=fetch_level,
     )

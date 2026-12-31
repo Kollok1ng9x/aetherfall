@@ -360,6 +360,13 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # silhouette carries the meaning, never the color alone.
         "minimap_aether_font": (140, 220, 255),
         "companion": (175, 155, 255),
+        # Mossy green for the pup; its four-legged silhouette
+        # carries the meaning, never the color alone.
+        "companion_pup": (130, 205, 110),
+        # Bounty mark: a hot orange, distinct from elite gold and
+        # boss magenta; the crosshair carries the meaning.
+        "bounty": (255, 110, 50),
+        "minimap_bounty": (255, 110, 50),
     },
     PALETTE_COLORBLIND: {
         "hero": _COLORBLIND_HERO,
@@ -426,6 +433,11 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_seasonal_spent": (150, 150, 160),
         "minimap_aether_font": _SKY_BLUE,
         "companion": _SKY_BLUE,
+        "companion_pup": _BLUISH_GREEN,
+        # Vermillion: distinct from hero yellow, boss reddish
+        # purple, and font sky blue; the crosshair carries it.
+        "bounty": _VERMILLION,
+        "minimap_bounty": _VERMILLION,
     },
     PALETTE_HIGH_CONTRAST: {
         "hero": _HIGH_CONTRAST_HERO,
@@ -485,6 +497,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_seasonal_spent": (190, 190, 190),
         "minimap_aether_font": (0, 255, 255),
         "companion": (0, 255, 255),
+        "companion_pup": (0, 255, 0),
+        "bounty": (255, 69, 0),
+        "minimap_bounty": (255, 69, 0),
     },
 }
 
@@ -918,6 +933,27 @@ def save_companion_preference(
 ) -> bool:
     """Persist the companion flag atomically; False if write failed."""
     return _save_settings({"companion": bool(companion)}, path)
+
+
+def load_companion_kind_preference(path: Path | None = None) -> str:
+    """Saved companion kind; missing/corrupt settings mean sprite.
+
+    Only the known kinds are honoured, so settings files from
+    before the moss pup existed — or with a hand-edited value —
+    get the aether sprite, exactly as those runs always played.
+    """
+    value = _load_settings(path).get("companion_kind")
+    return value if value in ("sprite", "pup") else "sprite"
+
+
+def save_companion_kind_preference(
+    kind: str, path: Path | None = None
+) -> bool:
+    """Persist the companion kind atomically; False if write failed."""
+    return _save_settings(
+        {"companion_kind": kind if kind in ("sprite", "pup") else "sprite"},
+        path,
+    )
 
 
 

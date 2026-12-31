@@ -107,6 +107,7 @@ MARKER_SHAPES: dict[str, str] = {
     "campfire": "kite_outline",
     "seasonal": "octagon_outline",
     "aether_font": "basin_outline",
+    "bounty": "crosshair",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -119,7 +120,7 @@ MARKER_SHAPES: dict[str, str] = {
 # in every palette. A test pins each shape word against
 # ``MARKER_SHAPES`` so the legend cannot drift from the renderer.
 MINIMAP_LEGEND_LINES = (
-    "Map (explored only): diamond = you, > = stairs, star = boss,",
+    "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
     "square = door, filled = chest, X = trap, dot = spent trap,",
     "ring = merchant, circle = wanderer, hollow diamond = secret.",
     "Triangles: heal up, ward down; pentagon = god shrine, basin = font,",
@@ -532,6 +533,18 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
         )
     if kind == "trap_spent":
         return ((cx, cy),)
+    if kind == "bounty":
+        # Crosshair: four inward ticks at the cardinal points,
+        # returned as four segments' endpoints (eight points,
+        # drawn pairwise like the trap's X). A hunter's mark —
+        # no terrain silhouette looks anything like it.
+        inner = max(1, r - max(1, r // 2))
+        return (
+            (cx, cy - r), (cx, cy - inner),
+            (cx + r, cy), (cx + inner, cy),
+            (cx, cy + r), (cx, cy + inner),
+            (cx - r, cy), (cx - inner, cy),
+        )
     if kind == "seasonal":
         # Octagon outline: the seasonal offering, distinct from
         # the god shrine's pentagon, door square, shrine

@@ -69,6 +69,12 @@ class Fighter:
     is_elite: bool = False
     elite_drop: str = ""
     elite_drop_claimed: bool = False
+    # Bounty mark (core/quests.py): this elite is the floor
+    # quest's named target. An ordinary elite otherwise — same
+    # stats, affix, and drops; only the mark (board crosshair,
+    # minimap marker while visible) is new. Saved additively;
+    # only an elite may carry it.
+    is_bounty: bool = False
     # Elite affix (see core/elites.py): key/marker for naming and the
     # shape badge, plus the mechanical parameters snapshotted at
     # spawn (all zero for plain elites and everyone else).

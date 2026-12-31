@@ -104,6 +104,10 @@ LORE: dict[str, dict[str, str]] = {
             "Roots drank the mortar from these walls; the "
             "stones stay up out of habit."
         ),
+        "weather.ashfall": (
+            "Ash falls here like slow snow that remembers "
+            "the fire."
+        ),
         "boss.aether_warden.arrival": (
             "The Aether Warden speaks without moving: "
             "\"The seal holds. You will not.\""
@@ -261,6 +265,10 @@ LORE: dict[str, dict[str, str]] = {
             "As raízes beberam a argamassa destas paredes; "
             "as pedras se mantêm por hábito."
         ),
+        "weather.ashfall": (
+            "A cinza cai aqui como neve lenta que ainda "
+            "se lembra do fogo."
+        ),
         "boss.aether_warden.arrival": (
             "O Guardião do Éter fala sem se mover: "
             "\"O selo aguenta. Você, não.\""
@@ -417,6 +425,10 @@ LORE: dict[str, dict[str, str]] = {
         "biome.verdant_deep.2": (
             "Las raíces bebieron el mortero de estas paredes; "
             "las piedras se sostienen por costumbre."
+        ),
+        "weather.ashfall": (
+            "La ceniza cae aquí como nieve lenta que aún "
+            "recuerda el fuego."
         ),
         "boss.aether_warden.arrival": (
             "El Guardián del Éter habla sin moverse: "

@@ -34,7 +34,8 @@ Layout (version 2; version 1 saves are upgraded by
       // "daily" (daily-run flag), "smoke_turns" (active smoke),
       // fighter
       // "is_elite"/"elite_drop"/"elite_drop_claimed" and the elite
-      // affix fields ("elite_affix", "affix_*"), fighter
+      // affix fields ("elite_affix", "affix_*"), the fighter
+      // "is_bounty" mark (bounty floor quest), fighter
       // "behavior"/"ai_state" (enemy AI), item
       // "effect" (scrolls), status "breaks_on_damage" (frozen), and
       // the enchanted-gear fields (item "enchant"/"enchant_score"/
@@ -171,6 +172,9 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
         "elite_drop_claimed": fighter.elite_drop_claimed,
+        # Additive (bounty quest); older saves omit it and load
+        # unmarked.
+        "is_bounty": fighter.is_bounty,
         "elite_affix": fighter.elite_affix,
         "affix_marker": fighter.affix_marker,
         "affix_drain_fraction": fighter.affix_drain_fraction,
@@ -547,6 +551,13 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         not (is_boss and is_elite),
         f"Save field '{field}' is both boss and elite.",
     )
+    # Bounty marks are additive: older saves load unmarked. Only
+    # an elite may carry one (the quest marks a spawned elite).
+    is_bounty = _as_bool(data.get("is_bounty", False), f"{field}.is_bounty")  # type: ignore[union-attr]
+    _require(
+        is_elite or not is_bounty,
+        f"Save field '{field}' has a bounty mark but is not elite.",
+    )
     # Additive: older saves load with the boss phase untriggered.
     boss_phase_triggered = _as_bool(
         data.get("boss_phase_triggered", False),  # type: ignore[union-attr]
@@ -815,6 +826,7 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         elite_drop_claimed=_as_bool(
             data.get("elite_drop_claimed", False), f"{field}.elite_drop_claimed"  # type: ignore[union-attr]
         ),
+        is_bounty=is_bounty,
         elite_affix=elite_affix,
         affix_marker=affix_marker,
         affix_drain_fraction=float(affix_drain),

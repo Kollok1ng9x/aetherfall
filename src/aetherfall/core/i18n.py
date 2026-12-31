@@ -39,6 +39,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "seed": "Seed: {seed}",
         "daily_seed": "Daily seed: {seed}",
         "pref_save_failed": " (Could not save the preference.)",
+        "quest.bounty.announce": (
+            "Bounty: slay {target} — reward {reward}."
+        ),
         "palette_msg": "Palette: {label}.",
         "large_text_on": "Large text: on.",
         "large_text_off": "Large text: off.",
@@ -59,6 +62,40 @@ STRINGS: dict[str, dict[str, str]] = {
         "could_not_load": "Could not load: {error}",
         "screenshot_saved": "Screenshot saved: {name}",
         "screenshot_failed": "Could not save the screenshot: {error}",
+        # Companion choice (Settings, then the companion key)
+        "companion_choice_title": (
+            "Companion — who travels with you? (free choice)"
+        ),
+        "companion_choice_sprite": (
+            "Aether Sprite — floats beside you, zaps a visible "
+            "enemy for 1 damage every few turns, and points out "
+            "potions."
+        ),
+        "companion_choice_pup": (
+            "Moss Pup — a mossy pup that follows at your heels; "
+            "after a fight on each floor, it fetches a health "
+            "potion or arrows when you are running low."
+        ),
+        "companion_choice_none": "Travel alone — no companion.",
+        "companion_choice_current": " (current)",
+        "companion_choice_keep": "Esc: keep your current companion.",
+        "companion_chose_sprite": (
+            "The Aether Sprite joins you — it zaps visible foes "
+            "and hints at potions."
+        ),
+        "companion_chose_pup": (
+            "The Moss Pup joins you — it fetches supplies after "
+            "a fight when you run low."
+        ),
+        "companion_chose_none": (
+            "You travel alone — no companion this run."
+        ),
+        "pup_fetch_potion": (
+            "The Moss Pup bounds off and returns with a Health Potion."
+        ),
+        "pup_fetch_arrows": (
+            "The Moss Pup bounds off and returns with {count} arrows."
+        ),
         # Difficulty menu
         "menu_choose": "Choose difficulty",
         "menu_step_hero": "STEP 1 — CHOOSE YOUR HERO",
@@ -563,6 +600,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "seed": "Semente: {seed}",
         "daily_seed": "Semente diária: {seed}",
         "pref_save_failed": " (Não foi possível salvar a preferência.)",
+        "quest.bounty.announce": (
+            "Recompensa: abata {target} — recompensa: {reward}."
+        ),
         "palette_msg": "Paleta: {label}.",
         "large_text_on": "Texto grande: ligado.",
         "large_text_off": "Texto grande: desligado.",
@@ -583,6 +623,44 @@ STRINGS: dict[str, dict[str, str]] = {
         "could_not_load": "Não foi possível carregar: {error}",
         "screenshot_saved": "Captura de tela salva: {name}",
         "screenshot_failed": "Não foi possível salvar a captura de tela: {error}",
+        # Companion choice (Settings, then the companion key)
+        "companion_choice_title": (
+            "Companheiro — quem viaja com você? (escolha livre)"
+        ),
+        "companion_choice_sprite": (
+            "Espírito do Éter — flutua ao seu lado, atinge um "
+            "inimigo visível com 1 de dano a cada poucos turnos e "
+            "aponta poções."
+        ),
+        "companion_choice_pup": (
+            "Filhote de Musgo — um filhote coberto de musgo que o "
+            "segue de perto; depois de uma luta em cada piso, ele "
+            "busca uma poção de saúde ou flechas quando você está "
+            "ficando sem."
+        ),
+        "companion_choice_none": "Viajar sozinho — sem companheiro.",
+        "companion_choice_current": " (atual)",
+        "companion_choice_keep": "Esc: manter seu companheiro atual.",
+        "companion_chose_sprite": (
+            "O Espírito do Éter se junta a você — ele atinge "
+            "inimigos visíveis e aponta poções."
+        ),
+        "companion_chose_pup": (
+            "O Filhote de Musgo se junta a você — ele busca "
+            "suprimentos depois de uma luta quando você está "
+            "ficando sem."
+        ),
+        "companion_chose_none": (
+            "Você viaja sozinho — sem companheiro nesta jornada."
+        ),
+        "pup_fetch_potion": (
+            "O Filhote de Musgo sai correndo e volta com uma Poção "
+            "de Saúde."
+        ),
+        "pup_fetch_arrows": (
+            "O Filhote de Musgo sai correndo e volta com {count} "
+            "flechas."
+        ),
         "menu_choose": "Escolha a dificuldade",
         "menu_step_hero": "PASSO 1 — ESCOLHA SEU HERÓI",
         "menu_step_difficulty": "PASSO 2 — ESCOLHA A DIFICULDADE",
@@ -1091,6 +1169,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "seed": "Semilla: {seed}",
         "daily_seed": "Semilla diaria: {seed}",
         "pref_save_failed": " (No se pudo guardar la preferencia.)",
+        "quest.bounty.announce": (
+            "Recompensa: abate a {target} — recompensa: {reward}."
+        ),
         "palette_msg": "Paleta: {label}.",
         "large_text_on": "Texto grande: activado.",
         "large_text_off": "Texto grande: desactivado.",
@@ -1111,6 +1192,44 @@ STRINGS: dict[str, dict[str, str]] = {
         "could_not_load": "No se pudo cargar: {error}",
         "screenshot_saved": "Captura de pantalla guardada: {name}",
         "screenshot_failed": "No se pudo guardar la captura de pantalla: {error}",
+        # Companion choice (Settings, then the companion key)
+        "companion_choice_title": (
+            "Compañero — ¿quién viaja contigo? (elección libre)"
+        ),
+        "companion_choice_sprite": (
+            "Espíritu del Éter — flota a tu lado, golpea a un "
+            "enemigo visible con 1 de daño cada pocos turnos y "
+            "señala pociones."
+        ),
+        "companion_choice_pup": (
+            "Cachorro de Musgo — un cachorro cubierto de musgo que "
+            "te sigue de cerca; tras una pelea en cada piso, trae "
+            "una poción de salud o flechas cuando te estás "
+            "quedando sin provisiones."
+        ),
+        "companion_choice_none": "Viajar solo — sin compañero.",
+        "companion_choice_current": " (actual)",
+        "companion_choice_keep": "Esc: conservar tu compañero actual.",
+        "companion_chose_sprite": (
+            "El Espíritu del Éter se une a ti: golpea a los "
+            "enemigos visibles y señala pociones."
+        ),
+        "companion_chose_pup": (
+            "El Cachorro de Musgo se une a ti: trae provisiones "
+            "después de una pelea cuando te estás quedando sin "
+            "ellas."
+        ),
+        "companion_chose_none": (
+            "Viajas solo: sin compañero en esta partida."
+        ),
+        "pup_fetch_potion": (
+            "El Cachorro de Musgo sale corriendo y vuelve con una "
+            "Poción de salud."
+        ),
+        "pup_fetch_arrows": (
+            "El Cachorro de Musgo sale corriendo y vuelve con "
+            "{count} flechas."
+        ),
         # Difficulty menu
         "menu_choose": "Elige la dificultad",
         "menu_step_hero": "PASO 1 — ELIGE TU HÉROE",

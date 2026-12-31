@@ -9,6 +9,11 @@ the two never blur together:
   expanding splash rings on the stone.
 * Ember Halls — ash fall: pale grey flakes (a few still warm)
   drifting down and sideways, unlike the rising orange embers.
+  Layered over it, the Ashfall: slow warm-grey motes that drift
+  more sideways than down, hanging in the air of the halls (and
+  their Pyreheart endgame return, which shares the key). The
+  flakes are untouched — the motes are appended after them, so
+  every pre-Ashfall mark is byte-identical.
 * Frost Vault — frost breath: a periodic exhale of soft puffs
   from the hero, over low mist wisps hugging the floor.
 * Aether Deep — aurora: slow wavy ribbons of teal/violet light
@@ -51,6 +56,7 @@ MAX_ALPHA = {
     "drip_streak": 150,
     "splash_ring": 95,
     "ash_flake": 132,
+    "ash_mote": 96,
     "breath_puff": 82,
     "mist_wisp": 40,
     "aurora_band": 48,
@@ -100,6 +106,16 @@ _BY_KEY = {profile.biome_key: profile for profile in PROFILES}
 # Cooling-ash tint for every fifth flake; aurora ribbon colors
 # alternate teal / violet / pale green down the stack.
 _ASH_WARM = (214, 172, 138)
+
+# The Ashfall: a second, slower mote layer over the Ember Halls'
+# ash fall. It binds by biome key like every other weather, so
+# the Pyreheart Halls (the endgame return of the same key) get it
+# too, and no other biome's marks change. Warm grey motes, every
+# sixth still glowing faintly from the coals below.
+ASHFALL_BIOME_KEY = "ember_halls"
+ASHFALL_COUNT = 18
+_ASHFALL_BASE = (208, 192, 174)
+_ASHFALL_GLOW = (238, 164, 108)
 _AURORA_COLORS: tuple[Color, ...] = (
     (90, 230, 200),
     (172, 132, 255),
@@ -134,9 +150,9 @@ class WeatherMark:
 
     ``x``/``y`` is the mark centre (fractional tiles). ``size``
     is per kind: drip streak length, splash/mist horizontal
-    radius, ash flake radius, breath puff radius, or aurora
-    wave amplitude — all in tiles. ``phase`` is the mark's
-    0..1 cycle phase (ash uses it as flake rotation). ``alpha``
+    radius, ash flake or mote radius, breath puff radius, or
+    aurora wave amplitude — all in tiles. ``phase`` is the
+    mark's 0..1 cycle phase (ash uses it as flake rotation). ``alpha``
     is already intensity-scaled and capped.
     """
 
@@ -240,6 +256,46 @@ def _ash_marks(profile, hero, t, strength, reduced_motion):
             # because t is pinned at 0 upstream.
             phase=(t * 0.08 + _hash01(index, 34)) % 1.0,
             color=_ASH_WARM if index % 5 == 4 else profile.color,
+        ))
+    return marks
+
+
+def _ashfall_motes(hero, t, strength, reduced_motion):
+    """Drifting ash motes for the Ashfall layer (Ember Halls).
+
+    Motes hang in the air: over one slow cycle (11-17s) each
+    drifts sideways up to a tile and sinks only a little,
+    swelling and thinning as it goes — ash that has forgotten
+    how to land, distinct from the ash fall's sinking flakes.
+    """
+    marks = []
+    for index in range(ASHFALL_COUNT):
+        base_x, base_y, fade = _scatter(index, ASHFALL_COUNT, hero)
+        # Motes drift up to a tile sideways, so their scatter
+        # disc is pulled in — drift included, they stay inside
+        # the same radius every other weather keeps.
+        base_x = hero[0] + 0.5 + (base_x - hero[0] - 0.5) * 0.8
+        base_y = hero[1] + 0.5 + (base_y - hero[1] - 0.5) * 0.8
+        period = 11.0 + 6.0 * _hash01(index, 51)
+        phase = (t / period + _hash01(index, 52)) % 1.0
+        swing = math.sin(phase * 2.0 * math.pi)
+        x = base_x + 0.9 * swing
+        y = base_y - 0.3 + phase * 0.6
+        envelope = 0.45 + 0.55 * math.sin(math.pi * phase)
+        alpha = _alpha(
+            "ash_mote", (0.4 + 0.6 * fade) * envelope,
+            strength, reduced_motion,
+        )
+        if alpha <= 0:
+            continue
+        marks.append(WeatherMark(
+            kind="ash_mote", x=x, y=y, alpha=alpha,
+            size=0.035 + 0.035 * _hash01(index, 53),
+            # Slow spin for the renderer, as with the flakes.
+            phase=(t * 0.05 + _hash01(index, 54)) % 1.0,
+            color=(
+                _ASHFALL_GLOW if index % 6 == 5 else _ASHFALL_BASE
+            ),
         ))
     return marks
 
@@ -348,6 +404,12 @@ def weather_marks(
     removes the layer. Reduced motion pins the clock at 0 —
     every cycle freezes at its hash phase — and dims the
     result, so the frame is identical at any ``now_ms``.
+
+    The Ember Halls additionally carry the Ashfall mote layer,
+    appended after the ash-fall flakes; every other biome's
+    marks are exactly what they were before the layer existed.
+    Weather is derived from the biome key alone — it is never
+    stored in a save.
     """
     strength = weather_strength(
         intensity, reduced_motion=reduced_motion
@@ -359,7 +421,12 @@ def weather_marks(
     if builder is None:
         return ()
     t = 0.0 if reduced_motion else now_ms / 1000.0
-    return tuple(builder(profile, hero, t, strength, reduced_motion))
+    marks = builder(profile, hero, t, strength, reduced_motion)
+    if biome_key == ASHFALL_BIOME_KEY:
+        marks = marks + _ashfall_motes(
+            hero, t, strength, reduced_motion
+        )
+    return tuple(marks)
 
 
 def aurora_points(
