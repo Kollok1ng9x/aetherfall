@@ -18,6 +18,15 @@ recorded, or bank the win and keep descending as deep as you can.
 Otherwise the run ends when you fall, and your depth, kills, and
 seed are recorded so the run can be shared or retried.
 
+Any run can also be an **Ironman** run — toggle it with **B** on
+the menu before starting, or launch with `--ironman`. The stakes:
+a successful load consumes the save (the file is deleted the
+moment the run loads, so it can never be re-loaded), and when an
+ironman run ends, in death or in victory, any save it still has
+is deleted too — death is final. In return the run's score counts
+double, the end-of-run summary marks it Ironman, and the records
+screen keeps a per-difficulty Ironman best.
+
 The dungeon is seeded: the same seed and difficulty always produce
 the same floors. Press **S** on the menu to enter a seed, or **D**
 for the daily seed (today's date as `YYYYMMDD`, the same dungeon for
@@ -257,11 +266,20 @@ automatically and drop what they replaced.
 - **Traps** hide until you step beside one: spikes (6 damage),
   snares (stun), dart traps (click, then fire down their row next
   turn — step up or down), alarm bells (alert nearby enemies), and
-  teleport runes.
+  teleport runes. A spotted trap can be **disarmed** from beside
+  it with `-`: the attempt costs a turn and succeeds 60% of the
+  time, +3% per hero level (max 95%), paying 5 XP; a failed
+  attempt springs the trap on you at once. Hidden traps can
+  never be disarmed — spot one first.
 - **Shrines** (level 2+): a healing shrine (`&`) restores 40% of max
   HP once, only when you step on it hurt — at full HP it stays
   ready. A ward shrine (`§`) clears poison/stun/frozen and steadies
-  you for 3 turns, once.
+  you for 3 turns, once. A forge shrine (`†`, level 3+) opens a
+  choice instead: pay gold (30 + 10 per depth) to imbue your
+  equipped melee weapon with the enchantment the forge names,
+  once. If your weapon already carries that enchantment the forge
+  re-rolls its offer once; replacing a different enchantment
+  always asks first, and declining costs nothing.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
