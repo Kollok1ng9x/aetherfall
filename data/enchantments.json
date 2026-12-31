@@ -1,5 +1,16 @@
 {
   "enchantments": {
+    "frostbrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "25% chance to freeze on a melee hit (halved against bosses)",
+      "frost_chance": 0.25,
+      "min_level": 4,
+      "prefix": "Frostbrand",
+      "score_bonus": 1,
+      "weight": 2
+    },
     "lifesteal": {
       "applies_to": [
         "melee_weapon"
