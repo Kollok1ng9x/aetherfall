@@ -189,12 +189,14 @@ def test_bounty_missed_on_descend_without_penalty():
 
 
 def test_bounty_announcement_is_localized():
-    # Seed 1 descending 4 -> 5 lands on a bounty floor whose
-    # target is the Thorned Elite Cultist in every language.
-    for lang, fragment in (
-        ("en", "Bounty: slay Thorned Elite Cultist"),
-        ("pt", "Recompensa: abata Thorned Elite Cultist"),
-        ("es", "Recompensa: abate a Thorned Elite Cultist"),
+    # Seed 1 descending 4 -> 5 lands on a bounty floor; the
+    # announcement names the rolled target in every language.
+    # The expected name comes from the quest itself, so the test
+    # pins the localization, not which affix the seed rolls.
+    for lang, template in (
+        ("en", "Bounty: slay {target}"),
+        ("pt", "Recompensa: abata {target}"),
+        ("es", "Recompensa: abate a {target}"),
     ):
         game = Game(seed=1, lang=lang)
         game.level = 4
@@ -202,6 +204,7 @@ def test_bounty_announcement_is_localized():
         game.player.position = game.stairs
         game.descend()
         assert game.quest is not None and game.quest.kind == "bounty"
+        fragment = template.format(target=game.quest.target_name)
         assert any(fragment in line for line in game.log), lang
 
 

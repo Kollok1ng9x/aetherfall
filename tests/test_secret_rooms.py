@@ -3,6 +3,7 @@
 import copy
 import os
 from collections import deque
+from pathlib import Path
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -19,6 +20,7 @@ from aetherfall.core.palette import (
     semantic_color,
 )
 from aetherfall.core.pathfinding import astar
+from aetherfall.core.run_stats import stats_from_data
 from aetherfall.core.savegame import SaveError
 from aetherfall.core.secret_rooms import (
     cache_loot_keys,
@@ -301,3 +303,159 @@ def test_help_and_opening_mention_secret_rooms():
     game = Game(seed=42)
     assert any("secret caches" in line for line in game.help_lines())
     assert any("mimics" in line for line in game._opening_log())
+
+
+def _game_with_secret_lang(lang, *, mimic=None, level=3):
+    """_game_with_secret in a chosen UI language."""
+    for seed in range(200):
+        game = Game(seed=seed, lang=lang)
+        game.level = level
+        game._generate_level()
+        if game.secrets and (mimic is None or game.secrets[0].mimic is mimic):
+            game.enemies = []
+            return game, game.secrets[0]
+    raise AssertionError("no secret floor found")
+
+
+def test_generation_differential_secret_stream_shifts_nothing(monkeypatch):
+    # The sealed vault is patched off in both games: it is placed
+    # after the secret room and claims against its tiles, so it is
+    # the one system allowed to move when a secret exists.
+    monkeypatch.setattr(
+        "aetherfall.main.place_sealed_vault", lambda *a, **k: None
+    )
+    treatment = None
+    for seed in range(200):
+        game = Game(seed=seed)
+        game.level = 3
+        game._generate_level()
+        if game.secrets:
+            treatment = game
+            break
+    assert treatment is not None
+    secret = treatment.secrets[0]
+    monkeypatch.setattr(
+        "aetherfall.main.place_secret_room", lambda *a, **k: None
+    )
+    control = Game(seed=treatment.seed)
+    control.level = 3
+    control._generate_level()
+    assert control.secrets == []
+    # Everything spawned before the secret step is identical: the
+    # secret's own stream (level seed + 16) shifts nothing else.
+    assert control.stairs == treatment.stairs
+    assert control.player.position == treatment.player.position
+    assert [(e.key, e.position) for e in control.enemies] == [
+        (e.key, e.position) for e in treatment.enemies
+    ]
+    assert [(i.key, i.position) for i in control.items] == [
+        (i.key, i.position) for i in treatment.items
+    ]
+    assert [t.position for t in control.traps] == [
+        t.position for t in treatment.traps
+    ]
+    assert [s.position for s in control.shrines] == [
+        s.position for s in treatment.shrines
+    ]
+    # The grids differ only on the carved chamber tiles: the door
+    # stays wall in both, the chamber is floor only in treatment.
+    chamber = set(secret.tiles)
+    for y, row in enumerate(control.grid):
+        for x, tile in enumerate(row):
+            if (x, y) in chamber:
+                assert tile == WALL
+                assert treatment.grid[y][x] == FLOOR
+            else:
+                assert treatment.grid[y][x] == tile
+
+
+def test_counter_counts_bump_discovery_once_and_persists():
+    game, secret = _game_with_secret()
+    assert game.run_stats.secrets_found == 0
+    step = _stand_at_entry(game, secret)
+    game.player_move(*step)  # bump: discovery and opening at once
+    assert secret.opened
+    assert game.run_stats.secrets_found == 1
+    # The counter round-trips through the run-stats blob and a save.
+    stats = stats_from_data(game.run_stats.to_data())
+    assert stats is not None and stats.secrets_found == 1
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    assert loaded.run_stats.secrets_found == 1
+
+
+def test_counter_counts_inspect_reveal_not_the_later_bump():
+    game, secret = _game_with_secret()
+    step = _stand_at_entry(game, secret)
+    game.toggle_overlay("inspect")
+    assert secret.revealed and not secret.opened
+    assert game.run_stats.secrets_found == 1
+    game.close_overlay()
+    game.player_move(*step)
+    assert secret.opened
+    assert game.run_stats.secrets_found == 1  # not counted twice
+
+
+def test_pre_reveal_save_round_trip_keeps_secret_hidden():
+    game, _secret = _game_with_secret()
+    loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
+    loaded_secret = loaded.secrets[0]
+    assert not loaded_secret.revealed and not loaded_secret.opened
+    assert (
+        loaded.grid[loaded_secret.door[1]][loaded_secret.door[0]] == WALL
+    )
+    assert loaded.run_stats.secrets_found == 0
+    assert loaded.minimap_markers()["secrets"] == []
+    # The loaded game can still find it, and counts it once.
+    step = _stand_at_entry(loaded, loaded_secret)
+    loaded.player_move(*step)
+    assert loaded_secret.opened
+    assert loaded.run_stats.secrets_found == 1
+
+
+def test_summary_lists_secret_rooms_found():
+    game, secret = _game_with_secret()
+    step = _stand_at_entry(game, secret)
+    game.player_move(*step)
+    game.player.hp = 0
+    game._announce_death()
+    assert any(
+        line == "Secret rooms found: 1" for line in game.summary_lines()
+    )
+    # A run that found none gets no row.
+    game2, _secret2 = _game_with_secret()
+    game2.player.hp = 0
+    game2._announce_death()
+    assert not any(
+        "Secret rooms found" in line for line in game2.summary_lines()
+    )
+
+
+def test_secret_log_lines_follow_language():
+    game, secret = _game_with_secret_lang("es")
+    step = _stand_at_entry(game, secret)
+    before = len(game.log)
+    game.player_move(*step)  # bump the fake wall open
+    new_lines = game.log[before:]
+    assert any("sala secreta" in m for m in new_lines)
+    assert not any("secret room" in m for m in new_lines)
+
+    game_pt, secret_pt = _game_with_secret_lang("pt")
+    _stand_at_entry(game_pt, secret_pt)
+    before = len(game_pt.log)
+    game_pt.toggle_overlay("inspect")
+    assert any("porta secreta" in m for m in game_pt.log[before:])
+
+    game_es, secret_es = _game_with_secret_lang("es", mimic=False)
+    step_es = _open_and_reach_chest(game_es, secret_es)
+    before = len(game_es.log)
+    game_es.player_move(*step_es)  # bump the chest
+    assert any("tesoro escondido" in m for m in game_es.log[before:])
+
+
+def test_player_guide_documents_secret_rooms():
+    guide = (
+        Path(__file__).resolve().parent.parent / "docs" / "PLAYER_GUIDE.md"
+    )
+    text = guide.read_text(encoding="utf-8")
+    assert "**Secret rooms**" in text
+    assert "fake wall" in text
