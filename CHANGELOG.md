@@ -6,6 +6,59 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-31
+
+### Added
+
+- **Ascension 6 — Bitter Draughts**: a new top rung on the
+  ascension ladder, unlocked at a best recorded depth of 30.
+  Healing potions restore 20% less (a drink-time fraction that
+  stacks with the Thirst curse's, derived like it so saved items
+  are never rewritten; the full-heal sentinel is untouched and a
+  potion always restores at least 1 HP). It stacks on every lower
+  tier as usual, is recorded per difficulty and tier like the
+  other tiers, and shows in the menu, help, records, share line,
+  and run summary. Records files written by older builds keep
+  loading unchanged; tier values above 6 in a records file or
+  save are still rejected/skipped as before.
+- Spears: a melee weapon family with **Reach 2**, one per tier
+  band — Short Spear (+1 attack), Spear (+1), and War Spear (+2).
+  Bump toward an enemy exactly two tiles away in a straight
+  cardinal line and you strike it in place instead of stepping
+  closer, through the normal melee rules (elite affixes like
+  Barbed reflect reach strikes; the bow stays the safe answer).
+  A wall, a closed door, or another enemy in between blocks the
+  strike, and diagonals never reach. Reach is the premium: the
+  damage sits below the band's classic weapon (dagger/sword/axe
+  +1/+2/+3; the first band is already at the scale's floor), and
+  the equip gear score counts reach as +1, so a spear and its
+  band's classic weapon are sidegrades that never silently swap.
+  Spears join the weapon drop pools like the classics: the
+  guaranteed floor weapon is sometimes the band's spear, and
+  boss, vault, and cursed chests — and enchanted drops — can pay
+  one at the rolled tier. The item inspect and inventory name
+  the reach ("Reach 2"), and spears have their own floor and
+  held silhouettes.
+- A screenshot key: **F12** saves a PNG of the current frame —
+  exactly as displayed, in any state (menu, overlays, end
+  screens, run summary) — to `~/.aetherfall/screenshots/`
+  (or `$AETHERFALL_SCREENSHOTS_DIR` / `--screenshots-dir`).
+  Names are timestamped and depth-stamped
+  (`aetherfall-20261231-235959-depth12.png`) and never overwrite
+  an earlier capture (same-second captures gain a `-2`, `-3`
+  suffix). The gamepad's right-stick click (R3) screenshots too,
+  unless a pad remap claims R3 for another action. A failed
+  write is reported in the log instead of raising. F12 is also
+  the remappable `screenshot` action's default, with a fixed
+  fallback like F11's.
+
+### Changed
+
+- The plain-text log export moved from **F12** to the **Menu**
+  key (the `export_log` action's new default), so F12 could take
+  the screenshot job. Existing `keybindings.json` files that
+  bind `export_log` explicitly are unaffected.
+
 ## [0.44.0] - 2026-12-31
 
 ### Added

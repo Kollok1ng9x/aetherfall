@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.44.0). Descend floor by floor, fight what
+> Status: early development (v0.45.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -268,7 +268,7 @@ actively looked after:
   epitaphs — in English or pt-BR (`--lang pt`, **F7** reads the
   lore page, `--no-lore` silences it). Accessibility: animation
   speed 50/100/150% (**F10**, `--animation-speed`), a plain-text
-  log export (**F12**) for screen readers and bug reports, and a
+  log export (**Menu**) for screen readers and bug reports, and a
   remappable fullscreen action (F11 always works as fallback).
   A headless balance simulator (`tools/balance_sim.py`) auto-plays
   cautious/aggressive bot policies for tuning.
@@ -600,6 +600,7 @@ aetherfall --reduced-motion      # still sprite animation (saved; F3 toggles)
 | T | Toggle large-text high-contrast HUD (free) |
 | M | Toggle sound on/off (free) |
 | F11 | Toggle fullscreen/windowed (free, fixed key, works everywhere) |
+| F12 | Save a screenshot PNG to `~/.aetherfall/screenshots/` (free, fixed key, works everywhere) |
 | F2 | Toggle torch lighting/vignette (free) |
 | F3 | Toggle reduced motion (free) |
 | I | Inventory overlay: items, equipment, statuses (free) |
@@ -635,6 +636,7 @@ aetherfall --reduced-motion      # still sprite animation (saved; F3 toggles)
 | Gamepad LB / RB | Inventory overlay / shoot bow |
 | Gamepad Back / Start | Help overlay / settings menu (the pad's pause) |
 | Gamepad left-stick click | Drink a health potion |
+| Gamepad right-stick click (R3) | Save a screenshot (fixed; a remap of another action onto R3 claims the button instead) |
 | Close window | Quit |
 
 Every key above can be remapped in `~/.aetherfall/keybindings.json`
@@ -647,6 +649,7 @@ like `"j"`, `"tab"`, `"space"`, `"f5"`, or a list of them). The
 difficulty menu keys (1/2/3, Enter/Esc for Normal, S for seed entry,
 D for the daily seed, C for palette, T for large text, M for sound,
 F2 for lighting, F3 for reduced motion, F11 for fullscreen,
+F12 for screenshots,
 I for inventory,
 L for inspect, P for past runs, F1 for help) are
 fixed so a remap can never lock run start. While an overlay is open,
