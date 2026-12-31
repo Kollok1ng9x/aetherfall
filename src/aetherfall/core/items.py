@@ -113,6 +113,9 @@ class Item:
     enchant_score: int = 0
     lifesteal: int = 0
     thorns: int = 0
+    # Frostbrand proc chance (0..1) copied from the enchantment;
+    # 0 for every unenchanted or non-frostbrand item.
+    frost_chance: float = 0.0
 
     # Consumable buff duration in hero turns; 0 for other kinds.
     duration: int = 0
@@ -300,6 +303,7 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_enchant = item.enchant
     fighter.weapon_enchant_score = item.enchant_score
     fighter.weapon_lifesteal = item.lifesteal
+    fighter.weapon_frost_chance = item.frost_chance
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."
