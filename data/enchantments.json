@@ -56,6 +56,17 @@
       "score_bonus": 1,
       "thorns": 1,
       "weight": 2
+    },
+    "venombrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "30% chance to poison on a melee hit",
+      "min_level": 4,
+      "prefix": "Venombrand",
+      "score_bonus": 1,
+      "venom_chance": 0.3,
+      "weight": 2
     }
   },
   "drops": {

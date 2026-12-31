@@ -410,5 +410,16 @@
       140
 
     ]
+  },
+  "briar_draught": {
+    "name": "Briar Draught",
+    "kind": "consumable",
+    "effect": "thorns",
+    "duration": 5,
+    "color": [
+      110,
+      180,
+      70
+    ]
   }
 }

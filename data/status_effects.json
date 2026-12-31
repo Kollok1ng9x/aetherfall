@@ -34,5 +34,10 @@
     "name": "Fatigue",
     "duration": 4,
     "defense_delta": -2
+  },
+  "thorns": {
+    "name": "Thorns",
+    "duration": 5,
+    "reflect_damage": 2
   }
 }
