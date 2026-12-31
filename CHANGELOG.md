@@ -6,6 +6,74 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-31
+
+### Added
+
+- **Dawnbrand** — a fifth proc weapon enchantment, peer to
+  Frostbrand, Stormbrand, Venombrand, and Voidbrand: from
+  level 4, elite/boss/vault drops, the Forge Shrine, and the
+  Tinker's reroll pool can all carry it (it joins both pools
+  through the shared `choose_enchantment` pick, like every
+  enchantment). Where the other brands roll per hit, Dawnbrand
+  is the on-kill brand: each melee kill through the bump/reach
+  funnel — the kill site lifesteal hangs on — has a 35% chance
+  to restore a flat 2 HP to the hero. The heal never scales,
+  caps at max HP like lifesteal's, and a kill at full HP heals
+  nothing and logs nothing. Only funnel kills feed it: bow,
+  throwing-knife, whirlwind, status-tick, and thorns-reflect
+  kills never proc it, the same boundary lifesteal keeps. There
+  is no boss modifier — a boss kill is a kill. The roll rides
+  its own seeded stream (level seed + 45, mixed with turn
+  count and slain tile like the other brand rolls), so
+  save/reload can never re-roll a kill; the offset base is
+  shared with the Alchemist's transmutation draw, a different
+  consumer on its own bare-seeded `Random`, so neither sequence
+  can shift the other. Item, fighter, and save fields are
+  additive; older saves load unenchanted. The Tinker's weapon
+  write-back and the Forge Shrine imbue snapshot the dawn
+  chance and heal too, so a strip or reroll never leaves a
+  stale proc behind.
+- **The Beastmaster** — a fifth service NPC in the
+  merchant/Tinker/Cartographer/Alchemist family (`Þ`, some
+  floors from level 2, on her own RNG stream, level seed + 46):
+  bump into her to open her camp and serve your companion. If a
+  companion travels with you, she trains it for gold (25 + 5 per
+  depth) for the rest of the run — the Aether Sprite's zap
+  strikes for 2 damage instead of 1, and the Moss Pup's fetch
+  also restores 3 of the hero's health on delivery. The training
+  is recorded per companion kind on the companion's run state
+  (saved additively; older saves load untrained), so swapping to
+  the other companion leaves it untrained. If you travel alone,
+  she instead recruits either companion on the spot for a
+  steeper fee (50 + 10 per depth), reusing the companion
+  choice's machinery — the recruit is summoned beside the hero
+  and the choice persisted as a preference — and arrives
+  untrained. One service per beastmaster; a companion already
+  trained or too little gold is refused plainly and free, and
+  declining is free. Placement, saves, minimap (a new claw
+  marker), HUD, palettes, and the balance bot's stationary-NPC
+  handling all follow the family pattern, so no seed's layout
+  or spawns move.
+- **Endless Arena** — an endless variant of the arena, launched
+  with **F** on the run-start menu or `--arena-endless`. Waves
+  1–10 are the fixed arena's waves, formula for formula (same
+  seeded composition, tiers, elites, boss every fifth wave, and
+  the same between-wave breather: mend 40% of max HP, supplies,
+  or press on for bonus score). Past wave 10 the fixed formulas
+  level off, so the endless ones keep growing: regular waves add
+  one enemy per wave past the fixed cap of 12, up to 15, boss
+  waves add one minion per boss wave past the fixed cap of 6, up
+  to 10, and enemy stat scaling advances every wave (scaling
+  level = wave − 5) instead of every two. Waves run until the
+  hero falls; death (or restarting) banks the attempt in
+  `arena.json`'s new `endless_best` section — same score/wave/
+  kills shape and ordering as the fixed best, shown on the
+  records screen as its own line — and the fixed arena's rules,
+  waves, and best are untouched. Saves carry an additive
+  `arena_endless` flag; older arena saves load as the fixed
+  arena.
+
 ## [0.55.0] - 2026-12-31
 
 ### Added
