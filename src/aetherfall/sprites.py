@@ -5804,7 +5804,7 @@ def draw_affix_marker(
     """Elite affix badge on the ring's right side, both modes.
 
     One silhouette per affix (droplet / spikes / chevrons / shield /
-    burst, geometry in ``core.elites.affix_marker_shapes``) in the
+    burst / barbs, geometry in ``core.elites.affix_marker_shapes``) in the
     elite palette color with a dark outline, so the affix reads by
     shape in grayscale and the colorblind palette; the name prefix
     and inspect line carry it in text. Drawn last among the fighter

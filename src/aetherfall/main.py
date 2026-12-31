@@ -532,6 +532,7 @@ from aetherfall.core.palette import (
     load_brightness_preference,
     load_chromatic_flash_preference,
     load_companion_preference,
+    load_dynamic_music_preference,
     load_effects_intensity_preference,
     load_fullscreen_preference,
     load_hint_preferences,
@@ -557,6 +558,7 @@ from aetherfall.core.palette import (
     save_brightness_preference,
     save_chromatic_flash_preference,
     save_companion_preference,
+    save_dynamic_music_preference,
     save_effects_intensity_preference,
     save_fullscreen_preference,
     save_hint_preferences,
@@ -1708,6 +1710,7 @@ class Game:
         tutorial: bool = False,
         music_enabled: bool = True,
         music_volume: int = 35,
+        dynamic_music: bool = True,
         profile_path: Path | None = None,
         profile: ProfileStats | None = None,
         meta_perks: bool | None = None,
@@ -2064,6 +2067,11 @@ class Game:
         # flicker cannot flap the music back and forth.
         self.music_enabled = bool(music_enabled)
         self.music_volume = normalize_music_volume(music_volume)
+        # Dynamic-music preference (settings file, never saved in
+        # the run): on, the reactive layers follow the fight (with
+        # the director's calm-down hold); off, they hold their calm
+        # mix and only the bed's ambient/boss crossfade reacts.
+        self.dynamic_music = bool(dynamic_music)
         self._boss_music_latched = False
         # Speedrun timer/splits/PBs (core/speedrun.py): optional,
         # presentation/records only. ``speedrun_enabled`` is the
@@ -3212,6 +3220,44 @@ class Game:
         label = modifier.label if modifier else record.modifier
         return f"best: {record.describe()} ({label})"
 
+    def daily_today_line(self, on: date | None = None) -> str | None:
+        """Today's daily status for the records screen, or ``None``.
+
+        ``None`` when the player has no daily history at all (the
+        records screen stays exactly as it was) or when today's
+        best is the latest daily record, which ``records_lines``
+        already shows. Otherwise the line names today — the
+        player's local date, injectable via ``on`` for tests — as
+        not attempted yet, or with today's best when a later-dated
+        record is the latest one on file.
+        """
+        if not self.daily_records:
+            return None
+        day = on if on is not None else date.today()
+        key = day.isoformat()
+        record = self.daily_records.get(key)
+        if record is not None and max(self.daily_records) == key:
+            return None
+        if record is None:
+            return self.t(
+                "records_daily_today_none",
+                date=key,
+                modifier=modifier_for_date(day).label,
+            )
+        modifier = modifier_for_key(record.modifier)
+        label = modifier.label if modifier else record.modifier
+        result = (
+            f"{record.describe()} "
+            f"({DIFFICULTIES[record.difficulty].label} "
+            f"{HERO_CLASSES[record.hero_class].label})"
+        )
+        return self.t(
+            "records_daily_today_best",
+            date=key,
+            modifier=label,
+            result=result,
+        )
+
     def _starting_hero(
         self, index: int = 0, hero_class: str | None = None
     ) -> Fighter:
@@ -3648,6 +3694,39 @@ class Game:
         self.log.append(message)
         return self.music_enabled
 
+    @property
+    def dynamic_music_label(self) -> str:
+        return "on" if self.dynamic_music else "off"
+
+    def toggle_dynamic_music(self) -> bool:
+        """Flip the reactive music layers; a free action, persisted.
+
+        On (the default), the pulse/arpeggio layers follow the
+        fight — swelling as visible danger rises, holding through
+        a few quiet seconds, then settling. Off, the layers hold
+        their calm mix no matter what the floor holds; the bed's
+        ambient/boss crossfade still plays exactly as before.
+        Independent of the music toggle and the mute: either of
+        those silences everything regardless of this setting.
+        Reachable at launch with ``--dynamic-music`` /
+        ``--no-dynamic-music`` and listed on the settings screen.
+        Never spends a turn.
+        """
+        self.dynamic_music = not self.dynamic_music
+        message = (
+            "Dynamic music: on (the score follows the fight)."
+            if self.dynamic_music
+            else "Dynamic music: off (the score stays calm)."
+        )
+        if self.palette_path is not None and not (
+            save_dynamic_music_preference(
+                self.dynamic_music, self.palette_path
+            )
+        ):
+            message += " (Could not save the preference.)"
+        self.log.append(message)
+        return self.dynamic_music
+
     def desired_music_track(self) -> str:
         """"boss" while a seen boss still lives, else "ambient".
 
@@ -3681,7 +3760,10 @@ class Game:
 
         Only enemies in the field of view count (an unseen boss
         must not leak through the score), and the menu, tutorial,
-        and death screen are calm whatever the floor holds.
+        and death screen are calm whatever the floor holds. A boss
+        already met on this floor reports ``boss_engaged`` for as
+        long as it lives, so the fight's intensity survives it
+        stepping out of view.
         """
         calm = (
             self.choosing_difficulty
@@ -3694,6 +3776,14 @@ class Game:
             visible_enemies=len(visible),
             aiming_enemies=sum(1 for enemy in visible if enemy.aiming),
             boss_visible=any(enemy.is_boss for enemy in visible),
+            # A joined boss fight is combat until the boss falls,
+            # even while it is briefly out of view; the latch is
+            # set only by an actual sighting, so an unseen boss
+            # still cannot leak through the score.
+            boss_engaged=(
+                self._boss_music_latched
+                and self.living_boss() is not None
+            ),
             hp_fraction=(
                 self.player.hp / self.player.max_hp
                 if self.player.max_hp > 0
@@ -3707,10 +3797,16 @@ class Game:
 
         The main loop calls this every frame beside ``sync_music``;
         banks without layer support (test fakes) are skipped.
+        With the dynamic-music preference off, the snapshot is
+        calmed first, so the layers hold their calm mix whatever
+        the floor holds (the bed's crossfade is unaffected).
         """
         updater = getattr(self.sounds, "update_music_layers", None)
         if updater is not None:
-            updater(self.music_state(), dt_seconds)
+            state = self.music_state()
+            if not self.dynamic_music:
+                state = MusicState(biome_key=state.biome_key, calm=True)
+            updater(state, dt_seconds)
 
     @property
     def fullscreen_label(self) -> str:
@@ -5408,6 +5504,10 @@ class Game:
                 f"{self.sound_label}, volume {volume}%",
                 self._key_text("mute"), "mute",
             ),
+            SettingRow(
+                "Dynamic music", on_off(self.dynamic_music),
+                "--dynamic-music",
+            ),
             SettingRow("Torch lighting", self.lighting_label,
                        self._key_text("lighting"), "lighting"),
             SettingRow("Motion", self.motion_label,
@@ -6825,6 +6925,11 @@ class Game:
                 f"({DIFFICULTIES[latest.difficulty].label} "
                 f"{HERO_CLASSES[latest.hero_class].label})"
             )
+        # Today's daily status rides along when the latest-day line
+        # above doesn't already cover it (see daily_today_line).
+        today_line = self.daily_today_line()
+        if today_line is not None:
+            lines.append(today_line)
         lines.append(f"Class bests on {self.difficulty_label}:")
         for hero_class in HERO_CLASS_ORDER:
             label = HERO_CLASSES[hero_class].label
@@ -6858,8 +6963,13 @@ class Game:
             lines.append(self.t("records_empty_2"))
         else:
             # An arena-best line above takes one row; show one
-            # fewer history entry so the panel still fits.
-            shown = self.history[:9 if self.arena_best else 10]
+            # fewer history entry so the panel still fits. The
+            # daily-today line takes a row the same way.
+            shown = self.history[
+                :10
+                - (1 if self.arena_best else 0)
+                - (1 if today_line is not None else 0)
+            ]
             lines.append(
                 self.t(
                     "records_recent",
@@ -7152,6 +7262,15 @@ class Game:
                 ),
                 score=score,
                 seed=self.seed,
+                daily_line=(
+                    self.t(
+                        "summary_daily",
+                        date=self.daily_date.isoformat(),
+                        seed=self.seed,
+                    )
+                    if self.daily and self.daily_date
+                    else None
+                ),
                 footer=self.t(
                     "summary_footer",
                     restart=self._key_text("restart"),
@@ -8815,6 +8934,7 @@ class Game:
         # defaults (the restart path reads them).
         game.music_enabled = True
         game.music_volume = 35
+        game.dynamic_music = True
         game.ui_scale = 100
         game._sync_import_armed = False
         game._sync_status = ""
@@ -13774,7 +13894,12 @@ class Game:
             hp_before = target.hp
             shield_before = target.shield_hp
             self.log.append(
-                resolve_attack(self.player, target, verb="strikes")
+                resolve_attack(
+                    self.player,
+                    target,
+                    verb="strikes",
+                    attacker_dashing=self._dash_i_frames,
+                )
             )
             self._note_attack(self.player, target, attacker_is_hero=True)
             if not target.is_alive:
@@ -14993,7 +15118,10 @@ class Game:
             hp_before = enemy.hp
             shield_before = enemy.shield_hp
             message = resolve_attack(
-                self.player, enemy, bonus_damage=bonus
+                self.player,
+                enemy,
+                bonus_damage=bonus,
+                attacker_dashing=self._dash_i_frames,
             )
             if bonus:
                 self.first_strike_ready = False
@@ -21761,6 +21889,7 @@ def handle_key(
             loaded.log_export_path = game.log_export_path
             loaded.music_enabled = game.music_enabled
             loaded.music_volume = game.music_volume
+            loaded.dynamic_music = game.dynamic_music
             loaded.speedrun_enabled = game.speedrun_enabled
             loaded.speedrun_path = game.speedrun_path
             loaded.speedrun_pbs = {
@@ -21886,6 +22015,7 @@ def handle_key(
             log_export_path=game.log_export_path,
             music_enabled=game.music_enabled,
             music_volume=game.music_volume,
+            dynamic_music=game.dynamic_music,
             profile_path=game.profile_path,
             profile=game.profile,
             ascension=game.ascension,
@@ -22246,6 +22376,20 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
             "music volume percent, 0 to 100 (default 35, under the "
             "sound effects). Overrides the saved preference and is "
             "saved for future launches."
+        ),
+    )
+    parser.add_argument(
+        "--dynamic-music",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "reactive music layers that follow the fight (pulse "
+            "and arpeggio swelling with visible danger, holding "
+            "through a few quiet seconds before calming). "
+            "Overrides the saved preference and is saved for "
+            "future launches; --no-dynamic-music pins the layers "
+            "to their calm mix while the ambient/boss bed plays "
+            "as usual."
         ),
     )
     parser.add_argument(
@@ -23195,6 +23339,13 @@ async def run_game(argv: list[str] | None = None) -> int:
     )
     if args.music_volume is not None:
         save_music_volume_preference(music_volume, settings_path)
+    dynamic_music = (
+        args.dynamic_music
+        if args.dynamic_music is not None
+        else load_dynamic_music_preference(settings_path)
+    )
+    if args.dynamic_music is not None:
+        save_dynamic_music_preference(dynamic_music, settings_path)
     fullscreen = (
         args.fullscreen
         if args.fullscreen is not None
@@ -23369,6 +23520,7 @@ async def run_game(argv: list[str] | None = None) -> int:
         ),
         music_enabled=music_enabled,
         music_volume=music_volume,
+        dynamic_music=dynamic_music,
         ascension=args.ascension,
         leaderboard_path=default_leaderboard_path(),
         player_name=args.name or "",

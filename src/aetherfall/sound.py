@@ -24,7 +24,12 @@ and a per-biome arpeggio whose volumes follow the visible danger
 (``update_music_layers``, fed a ``MusicState`` by the main loop each
 frame). They share the music preference exactly — same toggle,
 mute, and volumes — and, like everything here, degrade to silence
-when their files or the mixer are missing.
+when their files or the mixer are missing. The bank runs each
+snapshot through an ``IntensityDirector`` first, so the layers
+hold their combat level for a few seconds after the last visible
+threat leaves instead of flapping with the field of view; the
+player's separate dynamic-music preference pins the layers to
+their calm mix when off (the bed still crossfades as always).
 Beyond the original combat cues, every enemy type has a distinct
 procedural "voice" (bat chirp, slime blub, golem thud, ...), each
 boss has a longer roar for its floor-arrival warning, footsteps
@@ -47,6 +52,7 @@ import pygame
 from aetherfall.core.music import (
     BIOME_MUSIC,
     LAYERS,
+    IntensityDirector,
     MusicState,
     biome_music,
     layer_filename,
@@ -231,6 +237,10 @@ class SoundBank:
         self._layer_gains = {layer: 0.0 for layer in LAYERS}
         self._layer_biome: str | None = None
         self._layers_started = False
+        # Engagement latch for the layer targets: holds the last
+        # engaged snapshot through a few quiet seconds so the
+        # layers never flap with the field of view.
+        self._director = IntensityDirector()
         if sfx_dir is None:
             sfx_dir = resource_root() / "assets" / "sfx"
         if music_dir is None:
@@ -413,7 +423,10 @@ class SoundBank:
         danger snapshot from ``Game.music_state``. Starts the
         loops on first use, re-voices the arpeggio on biome
         change, and smooths every gain (``core.music`` owns the
-        targets and the smoothing). Only the pulse/arp layers are
+        targets and the smoothing); the snapshot first passes
+        through the engagement director, which holds the combat
+        level through ``ENGAGEMENT_HOLD_SECONDS`` of quiet so
+        the layers never flap. Only the pulse/arp layers are
         played here; the pad/boss beds are the ambient system's
         own tracks. Layers respect the music preference through
         the shared setters: muted pauses them with the music,
@@ -421,6 +434,7 @@ class SoundBank:
         """
         if not self._layer_channels:
             return
+        state = self._director.update(state, dt_seconds)
         targets = layer_gains(state)
         if not self.music_enabled:
             targets = {layer: 0.0 for layer in LAYERS}
@@ -445,6 +459,7 @@ class SoundBank:
                 channel.stop()
             self._layers_started = False
             self._layer_biome = None
+            self._director.reset()
         elif not self.muted and not self._music_started:
             self._start_music(self.music_track, fade_ms=0)
         return self.music_enabled
