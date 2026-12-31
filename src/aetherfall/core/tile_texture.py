@@ -68,6 +68,9 @@ _KINDS_BY_BIOME: dict[str, tuple[str, str]] = {
     "ember_halls": (KIND_EMBER, KIND_CRACK),
     "frost_vault": (KIND_FROST, KIND_CRACK),
     "aether_deep": (KIND_AETHER, KIND_CRACK),
+    # The Verdant Deep: moss is its signature growth, worn down
+    # to drowned rubble where the water stands deepest.
+    "verdant_deep": (KIND_MOSS, KIND_RUBBLE),
 }
 
 # Accent hue per kind. The colorblind set is Okabe-Ito inspired
@@ -113,6 +116,7 @@ _BIOME_SALT = {
     "ember_halls": 0xC003,
     "frost_vault": 0xC004,
     "aether_deep": 0xC005,
+    "verdant_deep": 0xC006,
 }
 
 

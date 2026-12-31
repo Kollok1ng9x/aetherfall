@@ -92,6 +92,9 @@ _PATTERN_BY_BIOME: dict[str, str] = {
     "ember_halls": PATTERN_CHEVRON,
     "frost_vault": PATTERN_SNOWFLAKE,
     "aether_deep": PATTERN_STAR,
+    # The Verdant Deep weaves the moss's leaf into its rugs;
+    # its cloth colors below are what set the wing apart.
+    "verdant_deep": PATTERN_LEAF,
 }
 _PATCHES_BY_BIOME: dict[str, tuple[str, ...]] = {
     "stone_crypt": (PATCH_RUBBLE, PATCH_CRACK),
@@ -99,6 +102,7 @@ _PATCHES_BY_BIOME: dict[str, tuple[str, ...]] = {
     "ember_halls": (PATCH_ASH,),
     "frost_vault": (PATCH_FROST, PATCH_PUDDLE),
     "aether_deep": (PATCH_AETHER,),
+    "verdant_deep": (PATCH_PUDDLE,),
 }
 
 # Cloth (rug field / banner body) and trim (border / emblem) per
@@ -112,6 +116,7 @@ _CLOTH: dict[str, tuple[Color, Color]] = {
     "ember_halls": ((82, 46, 38), (176, 116, 64)),
     "frost_vault": ((48, 62, 84), (140, 176, 204)),
     "aether_deep": ((60, 46, 86), (150, 122, 196)),
+    "verdant_deep": ((36, 60, 50), (104, 158, 116)),
 }
 _CLOTH_COLORBLIND: dict[str, tuple[Color, Color]] = {
     "stone_crypt": ((70, 60, 96), (210, 180, 110)),
@@ -119,6 +124,7 @@ _CLOTH_COLORBLIND: dict[str, tuple[Color, Color]] = {
     "ember_halls": ((120, 66, 20), (230, 159, 0)),
     "frost_vault": ((30, 80, 130), (86, 180, 233)),
     "aether_deep": ((110, 50, 96), (230, 140, 190)),
+    "verdant_deep": ((0, 96, 104), (140, 205, 185)),
 }
 
 # Patch accent per kind (renderer blends at capped strength).
@@ -162,6 +168,7 @@ _BIOME_SALT = {
     "ember_halls": 0xD003,
     "frost_vault": 0xD004,
     "aether_deep": 0xD005,
+    "verdant_deep": 0xD006,
 }
 
 

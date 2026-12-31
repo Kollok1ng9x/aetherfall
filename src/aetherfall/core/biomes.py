@@ -18,6 +18,17 @@ returns as its endgame variant: same key (so ambient particles and
 biome lore carry over), a deeper name/tagline, and stronger tints.
 The variant is still derived from depth alone, so it needs no save
 field and never shifts a seed.
+
+Deeper still, the descent gains a sixth band: from
+``DEEP_DEPTH`` the endgame lap lengthens into the *deep cycle* —
+the same five bands in the same order, with the Verdant Deep woven
+in last. The deep cycle starts on a lap boundary whose first five
+bands coincide with the old cycle's, so every depth from 1 to 40
+keeps exactly the biome it had before the Verdant Deep existed;
+the new band first surfaces at depths 41-42 and returns every
+twelve depths. The Verdant Deep is presentation only, like the
+Stone Crypt it carries no biome mechanic
+(``core/biome_mechanics.py`` has no entry for its key).
 """
 
 from __future__ import annotations
@@ -150,11 +161,43 @@ ENDGAME_BIOMES: tuple[Biome, ...] = (
 # (kept local so this module stays dependency-free).
 ENDGAME_DEPTH = 16
 
+# The Verdant Deep: an overgrown, green-drowned wing that only the
+# deep cycle reaches. It lives outside BIOMES/ENDGAME_BIOMES so the
+# lap tables (and every test pinning them) keep their five bands;
+# its key still gets full presentation citizenship — music voicing,
+# ambient atmosphere, parallax silhouettes, tile decals, room decor,
+# and lore in all three languages — keyed by "verdant_deep" in each
+# system's own table. ``endgame`` is set because it can only ever
+# appear past the endgame threshold.
+VERDANT_DEEP = Biome(
+    key="verdant_deep",
+    name="The Verdant Deep",
+    tagline="Water took these halls, and the green took the water.",
+    floor_tint=(0.7, 1.02, 0.92),
+    wall_tint=(0.78, 1.1, 1.0),
+    accent=(40, 170, 130),
+    endgame=True,
+)
+
+# The deep cycle (depth 31+): the endgame bands in their canonical
+# order with the Verdant Deep woven in last — a twelve-depth lap.
+DEEP_BIOMES: tuple[Biome, ...] = ENDGAME_BIOMES + (VERDANT_DEEP,)
+
+# First depth of the deep cycle. 31 opens a fresh lap in the old
+# cycle too (band 15), and the deep cycle's first five bands match
+# the old cycle's bands 15-19, so depths 31-40 resolve exactly as
+# they did before; the Verdant Deep first appears at depths 41-42.
+DEEP_DEPTH = 31
+
 
 @cache
 def biome_for_depth(depth: int) -> Biome:
     """The biome for a 1-based dungeon depth (clamped below at 1)."""
-    band = (max(1, depth) - 1) // FLOORS_PER_BIOME
+    depth = max(1, depth)
+    if depth >= DEEP_DEPTH:
+        band = (depth - DEEP_DEPTH) // FLOORS_PER_BIOME
+        return DEEP_BIOMES[band % len(DEEP_BIOMES)]
+    band = (depth - 1) // FLOORS_PER_BIOME
     table = ENDGAME_BIOMES if depth >= ENDGAME_DEPTH else BIOMES
     return table[band % len(table)]
 
@@ -175,7 +218,12 @@ def biome_summary() -> str:
         first = index * FLOORS_PER_BIOME + 1
         last = first + FLOORS_PER_BIOME - 1
         parts.append(f"{biome.name} {first}-{last}")
+    first_verdant = (
+        DEEP_DEPTH + len(ENDGAME_BIOMES) * FLOORS_PER_BIOME
+    )
     return (
         ", ".join(parts)
         + f", then endgame variants from depth {ENDGAME_DEPTH}"
+        + f", and {VERDANT_DEEP.name} joins the deep cycle "
+        + f"at depth {first_verdant}"
     )

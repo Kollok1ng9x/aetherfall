@@ -78,6 +78,9 @@ _BIOME_KINDS: dict[str, tuple[str, ...]] = {
     "ember_halls": ("pillar", "tower", "stalagmite"),
     "frost_vault": ("crystal", "pillar", "arch"),
     "aether_deep": ("crystal", "arch", "tower"),
+    # The Verdant Deep: drowned ruins — broken stalagmites and
+    # arches standing in black water.
+    "verdant_deep": ("stalagmite", "arch", "pillar"),
 }
 _DEFAULT_KINDS = _BIOME_KINDS["stone_crypt"]
 

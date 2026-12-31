@@ -96,6 +96,14 @@ LORE: dict[str, dict[str, str]] = {
             "This deep, the aether hums in your teeth. "
             "It is not a song. It is a warning."
         ),
+        "biome.verdant_deep.1": (
+            "The water here stands green and still, and does "
+            "not ripple when you wade."
+        ),
+        "biome.verdant_deep.2": (
+            "Roots drank the mortar from these walls; the "
+            "stones stay up out of habit."
+        ),
         "boss.aether_warden.arrival": (
             "The Aether Warden speaks without moving: "
             "\"The seal holds. You will not.\""
@@ -242,6 +250,14 @@ LORE: dict[str, dict[str, str]] = {
             "Tão fundo, o éter zumbe nos seus dentes. "
             "Não é uma canção. É um aviso."
         ),
+        "biome.verdant_deep.1": (
+            "A água aqui está verde e parada, e não ondula "
+            "quando você a atravessa."
+        ),
+        "biome.verdant_deep.2": (
+            "As raízes beberam a argamassa destas paredes; "
+            "as pedras se mantêm por hábito."
+        ),
         "boss.aether_warden.arrival": (
             "O Guardião do Éter fala sem se mover: "
             "\"O selo aguenta. Você, não.\""
@@ -387,6 +403,14 @@ LORE: dict[str, dict[str, str]] = {
         "biome.aether_deep.2": (
             "A esta profundidad, el éter zumba en tus dientes. "
             "No es una canción. Es una advertencia."
+        ),
+        "biome.verdant_deep.1": (
+            "El agua aquí está verde y quieta, y no se "
+            "ondula cuando la vadeas."
+        ),
+        "biome.verdant_deep.2": (
+            "Las raíces bebieron el mortero de estas paredes; "
+            "las piedras se sostienen por costumbre."
         ),
         "boss.aether_warden.arrival": (
             "El Guardián del Éter habla sin moverse: "

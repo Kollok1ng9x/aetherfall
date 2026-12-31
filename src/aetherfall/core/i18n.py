@@ -303,6 +303,18 @@ STRINGS: dict[str, dict[str, str]] = {
             "Watch for hidden traps: step next to one to spot it, "
             "then walk around it — stepping on it springs it."
         ),
+        "trap.alarm.none": (
+            "You step on a {name}! A bell rings out — "
+            "but nothing nearby hears it."
+        ),
+        "trap.alarm.one": (
+            "You step on a {name}! A bell rings out — 1 enemy is "
+            "alerted to you for {duration} turns!"
+        ),
+        "trap.alarm.many": (
+            "You step on a {name}! A bell rings out — {count} "
+            "enemies are alerted to you for {duration} turns!"
+        ),
         "log_elites": (
             "From level 3, star-marked Elite enemies are tougher "
             "and always drop a health potion."
@@ -383,6 +395,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_daily": "Daily run: {date} (seed {seed})",
         "summary_footer": (
             "Esc closes; {restart} restarts, {records} shows past runs."
+        ),
+        # Merchant buy-back (sell mode)
+        "shop_switch_to_sell": (
+            "Press {key} to sell your supplies instead."
+        ),
+        "shop_switch_to_buy": "Press {key} to go back to buying.",
+        "shop_sell_title": (
+            "Merchant — sell supplies (you have {gold} gold)"
+        ),
+        "shop_sell_hint": (
+            "Selling is free; press a number key to sell one."
+        ),
+        "shop_sell_empty": (
+            "You carry nothing the merchant will buy back."
+        ),
+        "shop_sell_entry": (
+            "{index}. {name} — sells for {price} gold "
+            "(you carry {count})"
+        ),
+        "shop_sold": (
+            "You sell a {name} for {price} gold. "
+            "({gold} gold now.)"
+        ),
+        "shop_sell_too_far": (
+            "You are too far from the merchant to sell."
         ),
         "target_line": (
             "TARGET: {name} — {tiles} tiles, HP {hp}/{max_hp}   "
@@ -774,6 +811,19 @@ STRINGS: dict[str, dict[str, str]] = {
             "Cuidado com armadilhas escondidas: fique ao lado para "
             "ver, depois contorne — pisar dispara."
         ),
+        "trap.alarm.none": (
+            "Você pisa em uma {name}! Um sino ecoa — "
+            "mas nada por perto ouve."
+        ),
+        "trap.alarm.one": (
+            "Você pisa em uma {name}! Um sino ecoa — 1 inimigo é "
+            "alertado da sua posição por {duration} turnos!"
+        ),
+        "trap.alarm.many": (
+            "Você pisa em uma {name}! Um sino ecoa — {count} "
+            "inimigos são alertados da sua posição por "
+            "{duration} turnos!"
+        ),
         "log_elites": (
             "Do nível 3, Elites com estrela são mais fortes e "
             "sempre derrubam poção de cura."
@@ -851,6 +901,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_daily": "Partida diária: {date} (semente {seed})",
         "summary_footer": (
             "Esc fecha; {restart} recomeça, {records} mostra partidas."
+        ),
+        # Recompra do mercador (modo de venda)
+        "shop_switch_to_sell": (
+            "Pressione {key} para vender seus suprimentos."
+        ),
+        "shop_switch_to_buy": "Pressione {key} para voltar a comprar.",
+        "shop_sell_title": (
+            "Mercador — vender suprimentos (você tem {gold} de ouro)"
+        ),
+        "shop_sell_hint": (
+            "Vender é grátis; pressione um número para vender um."
+        ),
+        "shop_sell_empty": (
+            "Você não carrega nada que o mercador recompre."
+        ),
+        "shop_sell_entry": (
+            "{index}. {name} — vende por {price} de ouro "
+            "(você carrega {count})"
+        ),
+        "shop_sold": (
+            "Você vende um {name} por {price} de ouro. "
+            "(Agora tem {gold} de ouro.)"
+        ),
+        "shop_sell_too_far": (
+            "Você está longe demais do mercador para vender."
         ),
         "target_line": (
             "ALVO: {name} — {tiles} casas, HP {hp}/{max_hp}   "
@@ -1277,6 +1352,19 @@ STRINGS: dict[str, dict[str, str]] = {
             "Cuidado con las trampas ocultas: acércate a una para "
             "verla y luego rodéala — pisarla la activa."
         ),
+        "trap.alarm.none": (
+            "¡Pisas una {name}! Suena una campana — "
+            "pero nada cercano la oye."
+        ),
+        "trap.alarm.one": (
+            "¡Pisas una {name}! Suena una campana — 1 enemigo es "
+            "alertado de tu posición durante {duration} turnos!"
+        ),
+        "trap.alarm.many": (
+            "¡Pisas una {name}! Suena una campana — {count} "
+            "enemigos son alertados de tu posición durante "
+            "{duration} turnos!"
+        ),
         "log_elites": (
             "Desde el piso 3, los enemigos de élite con estrella son "
             "más duros y siempre dejan caer una poción de salud."
@@ -1356,6 +1444,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_daily": "Partida diaria: {date} (semilla {seed})",
         "summary_footer": (
             "Esc cierra; {restart} reinicia, {records} muestra las partidas."
+        ),
+        # Recompra del mercader (modo de venta)
+        "shop_switch_to_sell": (
+            "Pulsa {key} para vender tus suministros."
+        ),
+        "shop_switch_to_buy": "Pulsa {key} para volver a comprar.",
+        "shop_sell_title": (
+            "Mercader — vender suministros (tienes {gold} de oro)"
+        ),
+        "shop_sell_hint": (
+            "Vender es gratis; pulsa un número para vender uno."
+        ),
+        "shop_sell_empty": (
+            "No llevas nada que el mercader recompre."
+        ),
+        "shop_sell_entry": (
+            "{index}. {name} — se vende por {price} de oro "
+            "(llevas {count})"
+        ),
+        "shop_sold": (
+            "Vendes un {name} por {price} de oro. "
+            "(Ahora tienes {gold} de oro.)"
+        ),
+        "shop_sell_too_far": (
+            "Estás demasiado lejos del mercader para vender."
         ),
         "target_line": (
             "OBJETIVO: {name} — {tiles} casillas, PV {hp}/{max_hp}   "

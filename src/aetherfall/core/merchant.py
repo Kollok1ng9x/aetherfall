@@ -4,9 +4,13 @@ Design (conservative, deterministic, additive):
 
 * Gold is a run resource like arrows: it starts at 0, is saved with
   the run (additive ``gold`` field; older saves load with 0), and is
-  only ever earned from defeated enemies and spent at a merchant.
-  There is no selling, so loot cannot be converted back into gold
-  and the healing economy stays the tuned one.
+  earned from defeated enemies and quests, spent at a merchant, and
+  topped up by selling carried consumables back to the merchant at
+  half their value (see "Buy-back" below). Gear, relics, arrows,
+  and keys can never be sold, so equipment cannot be converted back
+  into gold and the healing economy stays close to the tuned one:
+  selling a potion returns only half its price, so buy-back smooths
+  bad luck instead of funding a shopping loop.
 * Drops are decided in :func:`gold_drop` from a caller-supplied seed
   (the game derives it from the level seed, the enemy's tile, and
   the kill count), so the same seed and the same kills always pay
@@ -261,3 +265,116 @@ def buy(merchant: Merchant, index: int, gold: int) -> Purchase:
                         reason="cannot_afford")
     entry.quantity -= 1
     return Purchase(ok=True, key=entry.key, price=entry.price)
+
+
+# -- buy-back: selling carried consumables -------------------------
+#
+# The merchant buys back consumables at half their value (rounded
+# down, never less than 1 gold). Only things the hero uses up are
+# sellable — potions, scrolls, bombs, smoke bombs, and draught-style
+# consumables. Gear (weapons/armor), relics, ammunition (arrows and
+# poison arrows), and keys are never sellable: they are either the
+# hero's power curve or a spend-by-use resource whose value is its
+# count, and letting them convert to gold would let a run cash out
+# its build. A sold item simply leaves the inventory; it does not
+# join the merchant's stock (the stock list is level-gated tuning,
+# not a pawnshop shelf).
+
+SELLABLE_KINDS = frozenset({"potion", "scroll", "bomb", "smoke", "consumable"})
+
+# Base values for consumables the merchant does not stock, in the
+# same range as their stocked peers (a full heal is worth more than
+# the greater potion's 55; a longer smoke bomb a little more than
+# the stocked one's 20). ``data/merchant.json`` price overrides
+# apply to these keys too, exactly like stock prices.
+CATALOG_VALUES: dict[str, int] = {
+    "elixir_of_vigor": 80,
+    "sunblood_tonic": 45,
+    "haste_draught": 35,
+    "stone_skin_elixir": 35,
+    "ward_charm": 35,
+    "reveal_scroll": 40,
+    "vanishing_scroll": 40,
+    "tempest_bomb": 35,
+    "hearty_feast": 30,
+    "dense_smoke_bomb": 25,
+}
+
+STOCK_PRICES: dict[str, int] = {
+    key: price for key, price, _quantity, _min_level in DEFAULT_STOCK
+}
+
+# Display order for the sell list: stocked goods first (in stock
+# order), then the rest of the valued catalog, then anything else a
+# price override values, by key.
+SELL_ORDER: tuple[str, ...] = tuple(STOCK_PRICES) + tuple(CATALOG_VALUES)
+
+
+def catalog_price(key: str, prices: dict[str, int] | None = None) -> int | None:
+    """The merchant's base value for ``key``, or None if unvalued.
+
+    A ``data/merchant.json`` price override wins, then the stock
+    price, then the catalog value for unstocked consumables. Keys
+    with no value anywhere return None and cannot be sold.
+    """
+    if prices and key in prices:
+        return prices[key]
+    if key in STOCK_PRICES:
+        return STOCK_PRICES[key]
+    return CATALOG_VALUES.get(key)
+
+
+def sell_price(
+    key: str, kind: object, prices: dict[str, int] | None = None
+) -> int | None:
+    """Gold the merchant pays for one carried ``key``, or None.
+
+    None when the item's ``kind`` is not sellable (gear, relics,
+    ammo, keys, anything unknown) or when no value is known for
+    the key. Otherwise half the base value, rounded down, with a
+    floor of 1 gold so a sale always pays something.
+    """
+    if kind not in SELLABLE_KINDS:
+        return None
+    base = catalog_price(key, prices)
+    if base is None:
+        return None
+    return max(1, base // 2)
+
+
+@dataclass(frozen=True)
+class SellEntry:
+    """One sellable carried item: key, count carried, price each."""
+
+    key: str
+    count: int
+    price: int
+
+
+def sellable_entries(
+    inventory: dict[str, int],
+    templates: dict[str, dict],
+    prices: dict[str, int] | None = None,
+) -> list[SellEntry]:
+    """The hero's sellable consumables, in stable display order.
+
+    ``inventory`` maps item key to count carried (zero counts are
+    skipped); ``templates`` is the item catalog (``data/items.json``
+    shape) supplying each key's ``kind``. Only entries with a known
+    sell price appear — this list is exactly what the shop's sell
+    mode shows, so what is listed is what can be sold.
+    """
+    entries = []
+    for key, count in inventory.items():
+        if count <= 0:
+            continue
+        template = templates.get(key)
+        if not isinstance(template, dict):
+            continue
+        price = sell_price(key, template.get("kind"), prices)
+        if price is None:
+            continue
+        entries.append(SellEntry(key=key, count=count, price=price))
+    order = {key: index for index, key in enumerate(SELL_ORDER)}
+    entries.sort(key=lambda entry: (order.get(entry.key, len(order)), entry.key))
+    return entries

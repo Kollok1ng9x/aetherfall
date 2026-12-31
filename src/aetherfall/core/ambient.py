@@ -39,7 +39,7 @@ class Atmosphere:
     """One biome's ambient particle kind and color grade."""
 
     biome_key: str
-    kind: str  # "dust" | "spores" | "embers" | "snow" | "aether"
+    kind: str  # "dust" | "spores" | "embers" | "snow" | "aether" | "drizzle"
     color: Color
     count: int
     grade_color: Color
@@ -66,6 +66,12 @@ ATMOSPHERES: tuple[Atmosphere, ...] = (
     Atmosphere(
         biome_key="aether_deep", kind="aether", color=(195, 150, 255),
         count=30, grade_color=(70, 30, 120), grade_alpha=26,
+    ),
+    Atmosphere(
+        # The Verdant Deep (deep cycle only, core/biomes.py):
+        # slow drips falling through a green-teal grade.
+        biome_key="verdant_deep", kind="drizzle", color=(130, 225, 195),
+        count=34, grade_color=(16, 66, 54), grade_alpha=22,
     ),
 )
 
@@ -111,6 +117,13 @@ def _motion(
         fall = (t * 0.07 + index * 0.53) % 0.7
         sway = 0.14 * math.sin(t * 0.8 + index * 1.9)
         twinkle = 0.7 + 0.3 * math.sin(t * 1.6 + index * 4.3)
+        return sway, fall, twinkle
+    if kind == "drizzle":
+        # Drips fall straighter and a touch faster than snow,
+        # with barely any sway: water off unseen stone above.
+        fall = (t * 0.11 + index * 0.61) % 0.7
+        sway = 0.03 * math.sin(t * 0.6 + index * 2.3)
+        twinkle = 0.75 + 0.25 * math.sin(t * 1.3 + index * 3.7)
         return sway, fall, twinkle
     if kind == "spores":
         drift_x = 0.18 * math.sin(t * 0.35 + index * 1.3)

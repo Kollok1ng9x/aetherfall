@@ -134,6 +134,16 @@ BIOME_MUSIC: dict[str, BiomeMusic] = {
             harmonics=(1.0, 0.42, 0.2, 0.08),
             arp_steps=(0, 3, 7, 8, 11, 15),
         ),
+        BiomeMusic(
+            # The Verdant Deep (core/biomes.py DEEP_BIOMES): a
+            # drowned harp whose arpeggio runs in an even cascade,
+            # drip after drip, over a soft, watery harmonic stack.
+            key="verdant_deep",
+            instrument="drowned harp",
+            root_midi=44,  # G#2
+            harmonics=(1.0, 0.3, 0.1, 0.04),
+            arp_steps=(0, 2, 4, 6, 8, 10, 12, 14),
+        ),
     )
 }
 
