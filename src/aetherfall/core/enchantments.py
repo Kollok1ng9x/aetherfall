@@ -63,6 +63,21 @@ new power curve):
   roll rides its own seeded stream (level seed +
   :data:`VENOM_STREAM_OFFSET`, mixed like the frost and storm
   rolls), so saving and reloading can never re-roll a hit.
+* ``voidbrand`` (weapons) is the fourth proc trait: each melee
+  hit through the same bump/reach funnel has a ``void_chance``
+  (20%) to apply the ``weakened`` status
+  (data/status_effects.json: attack -2 for 3 turns) to a
+  surviving target. The application goes through the status
+  system (``apply_status``), so a ward turns it aside like any
+  other status, and reapplying follows the status system's own
+  rule — refresh, never stack: the longer remaining duration
+  wins and the attack delta is reasserted, never added. Like
+  Stormbrand and Venombrand there is no boss modifier: the
+  weaken is the status system's own flat delta, and bosses take
+  it like anyone else. The roll rides its own seeded stream
+  (level seed + :data:`VOID_STREAM_OFFSET`, mixed like the
+  other brand rolls), so saving and reloading can never re-roll
+  a hit.
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -107,6 +122,11 @@ STORM_STREAM_OFFSET = 42
 # brand takes the next free offset, 43.
 VENOM_STREAM_OFFSET = 43
 
+# Own RNG stream offset for the Voidbrand proc roll: 43 is
+# shared by the venom roll and the cartographer's stream, so
+# the brand takes the next free offset, 44.
+VOID_STREAM_OFFSET = 44
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -124,6 +144,7 @@ class Enchantment:
     storm_damage: int = 0
     storm_range: int = 0
     venom_chance: float = 0.0
+    void_chance: float = 0.0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -210,6 +231,19 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
         min_level=4,
         description="30% chance to poison on a melee hit",
     ),
+    Enchantment(
+        key="voidbrand",
+        prefix="Voidbrand",
+        kinds=("melee_weapon",),
+        void_chance=0.20,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description=(
+            "20% chance to weaken on a melee hit "
+            "(-2 attack for 3 turns)"
+        ),
+    ),
 )
 
 DEFAULT_DROP_SETTINGS = EnchantDropSettings()
@@ -287,6 +321,9 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                 ),
                 venom_chance=_chance(
                     template, "venom_chance", fallback.venom_chance
+                ),
+                void_chance=_chance(
+                    template, "void_chance", fallback.void_chance
                 ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
@@ -385,6 +422,7 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.storm_damage = enchantment.storm_damage
     item.storm_range = enchantment.storm_range
     item.venom_chance = enchantment.venom_chance
+    item.void_chance = enchantment.void_chance
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -456,5 +494,16 @@ def roll_venom_proc(rng: random.Random, chance: float) -> bool:
     system's own flat tick, and every target — boss included —
     takes it the same way. The chance clamps to 0..1 exactly like
     the frost and storm rolls'.
+    """
+    return rng.random() < min(1.0, max(0.0, chance))
+
+
+def roll_void_proc(rng: random.Random, chance: float) -> bool:
+    """Roll one Voidbrand proc on ``rng`` (the caller's stream).
+
+    No boss modifier: unlike the freeze, the weaken is the status
+    system's own flat delta, and every target — boss included —
+    takes it the same way. The chance clamps to 0..1 exactly like
+    the frost, storm, and venom rolls'.
     """
     return rng.random() < min(1.0, max(0.0, chance))

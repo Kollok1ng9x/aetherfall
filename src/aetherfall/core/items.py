@@ -125,6 +125,9 @@ class Item:
     # Venombrand proc chance (0..1) copied from the enchantment;
     # 0 for every unenchanted or non-venombrand item.
     venom_chance: float = 0.0
+    # Voidbrand proc chance (0..1) copied from the enchantment;
+    # 0 for every unenchanted or non-voidbrand item.
+    void_chance: float = 0.0
 
     # Consumable buff duration in hero turns; 0 for other kinds.
     duration: int = 0
@@ -317,6 +320,7 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_storm_damage = item.storm_damage
     fighter.weapon_storm_range = item.storm_range
     fighter.weapon_venom_chance = item.venom_chance
+    fighter.weapon_void_chance = item.void_chance
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."

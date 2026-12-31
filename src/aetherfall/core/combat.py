@@ -8,6 +8,7 @@ from aetherfall.core.status import (
     StatusEffect,
     apply_status,
     break_on_damage,
+    status_attack_delta,
     status_reflect_damage,
 )
 
@@ -215,6 +216,10 @@ class Fighter:
     # through the bump/reach funnel poisons a surviving target
     # (the existing ``poison`` status, via the status system).
     weapon_venom_chance: float = 0.0
+    # Voidbrand (enchantment): chance (0..1) that a melee hit
+    # through the bump/reach funnel weakens a surviving target
+    # (the ``weakened`` status, via the status system).
+    weapon_void_chance: float = 0.0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste
@@ -259,7 +264,13 @@ class Fighter:
 
     @property
     def effective_attack(self) -> int:
-        """Base attack plus weapon, forge-weapon, and modifier."""
+        """Base attack plus weapon, forge-weapon, and modifier.
+
+        Status-carried attack deltas (weakened's -2) fold in here
+        too, derived from the live status list like the reflect
+        total — never stored, so a save can never disagree with
+        the statuses it carries.
+        """
         return (
             self.attack
             + self.weapon_bonus
@@ -267,6 +278,7 @@ class Fighter:
             + self.sharpen_bonus
             + self.font_attack_bonus
             + self.attack_modifier
+            + status_attack_delta(self)
         )
 
     # Forge tiers (core/forge.py): permanent tempering bought at

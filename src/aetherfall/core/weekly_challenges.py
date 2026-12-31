@@ -19,16 +19,40 @@ faces the same extra rule on the same dungeon all week long:
   the Thirst curse and ascension's Bitter Draughts fractions.
 * **Swarm** — every spawn room holds one extra enemy, through
   the same spawn-count hook the daily's Swarm uses.
+* **Glass Cannon** — the hero starts with +2 attack and
+  -1 defense (never below 0), applied to the starting hero
+  like the daily Fragile's max-HP cut.
+* **Hoarder's Dream** — treasure-chest contents double: a boss
+  or cursed chest's consumables and arrows are doubled at roll
+  time (the gear piece stays singular; chests hold no gold —
+  gold is Golden Fever's lever).
+* **Swift Descent** — every enemy floor generation spawns
+  (room spawns, the boss, the vault guardian) carries +1 speed.
+* **Second Wind** — descending the stairs restores the hero
+  to full HP, in place of the usual descend heal.
 
 Every modifier reuses an existing system; none adds a mechanic.
-The modifier is a pure function of the week's Monday
-(``monday.toordinal() // 7`` modulo the rotation length), so
-consecutive weeks always differ, the rotation covers the whole
-set every six weeks, and any past week's modifier can be
-recomputed from its week alone. It is also stored additively in
-the run save, so a loaded weekly keeps its modifier even if the
-rotation is ever retuned, and older saves (weekly or not) load
-with no modifier, exactly as played.
+The modifier is a pure function of the week's Monday, so
+consecutive weeks always differ and any past week's modifier
+can be recomputed from its week alone. The rotation is an
+epoch contract, not a bare modulo: through 2026-W53 the index
+was ``monday.toordinal() // 7 % 6`` over the original six
+modifiers, and every week up to that Monday keeps the modifier
+that formula gave it, recomputed by that very formula. From
+2027-W01 (Monday 2027-01-04) the rotation covers all ten: the
+expanded cycle starts at the first new modifier (Glass
+Cannon, so the expansion debuts a new rule and never repeats
+the previous week's Golden Fever) and advances one step a
+week, covering the whole set every ten weeks. Only weeks not
+yet played when the expansion landed change schedule — under
+the old cycle they would have repeated the original six
+forever and the new four would never have appeared. Recorded
+runs are doubly safe: each weekly record stores its modifier
+key, so no recorded week is ever reinterpreted. The modifier
+is also stored additively in the run save, so a loaded weekly
+keeps its modifier even if the rotation is ever retuned, and
+older saves (weekly or not) load with no modifier, exactly as
+played.
 
 Modifiers never touch the seed streams: layout and traps for a
 seed are unchanged. Swarm adds spawns, the forced event/curse
@@ -50,6 +74,19 @@ from aetherfall.core.cursed_floors import FULL_HEAL_SENTINEL
 # Golden Fever: the doubled gold drop chance never exceeds
 # certainty, however the base chance was boosted first.
 GOLD_CHANCE_CAP = 1.0
+
+# Glass Cannon: the hero's defense never drops below this,
+# however deep a future defense delta might cut.
+MIN_HERO_DEFENSE = 0
+
+# Rotation expansion: Mondays before EXPANSION_MONDAY keep the
+# original six-modifier rotation (index modulo
+# LEGACY_ROTATION_SIZE over the tuple's first six entries);
+# from EXPANSION_MONDAY the rotation covers all ten, starting
+# at EXPANSION_START_INDEX. See the module docstring.
+LEGACY_ROTATION_SIZE = 6
+EXPANSION_MONDAY = date(2027, 1, 4)  # Monday of 2027-W01
+EXPANSION_START_INDEX = 6
 
 _WEEK_KEY_PATTERN = re.compile(r"([0-9]{4})-W([0-9]{2})")
 
@@ -73,6 +110,17 @@ class WeeklyModifier:
     potion_heal_fraction: float = 1.0
     # Extra enemies per spawn room (Swarm).
     extra_enemies_per_room: int = 0
+    # Hero attack bonus applied to the starting hero (Glass Cannon).
+    hero_attack_bonus: int = 0
+    # Hero defense delta applied to the starting hero, floored
+    # at MIN_HERO_DEFENSE (Glass Cannon).
+    hero_defense_delta: int = 0
+    # Treasure-chest consumables and arrows double (Hoarder's Dream).
+    chest_loot_doubled: bool = False
+    # Speed bonus for floor-generation enemy spawns (Swift Descent).
+    enemy_speed_bonus: int = 0
+    # Descending restores the hero to full HP (Second Wind).
+    full_heal_on_descend: bool = False
 
     @property
     def hud_tag(self) -> str:
@@ -92,10 +140,13 @@ class WeeklyModifier:
         return None
 
 
-# Rotation order is part of the weekly contract: the index is
-# ``monday.toordinal() // 7 % len(WEEKLY_MODIFIERS)``, so
-# reordering this tuple would change every past/future week's
-# modifier.
+# Rotation order is part of the weekly contract. The first six
+# entries are the original rotation in its original order:
+# legacy weeks index them with ``monday.toordinal() // 7 % 6``,
+# so their positions can never move. The four appended entries
+# joined with the 2027 expansion (see EXPANSION_MONDAY); never
+# reorder or remove an entry — weekly records validate their
+# stored modifier against these keys.
 WEEKLY_MODIFIERS: tuple[WeeklyModifier, ...] = (
     WeeklyModifier(
         key="blood_moon",
@@ -132,6 +183,31 @@ WEEKLY_MODIFIERS: tuple[WeeklyModifier, ...] = (
         label="Swarm",
         description="one extra enemy per room",
         extra_enemies_per_room=1,
+    ),
+    WeeklyModifier(
+        key="glass_cannon",
+        label="Glass Cannon",
+        description="hero damage +2, hero defense -1",
+        hero_attack_bonus=2,
+        hero_defense_delta=-1,
+    ),
+    WeeklyModifier(
+        key="hoarders_dream",
+        label="Hoarder's Dream",
+        description="chest loot is doubled",
+        chest_loot_doubled=True,
+    ),
+    WeeklyModifier(
+        key="swift_descent",
+        label="Swift Descent",
+        description="foes gain +1 speed",
+        enemy_speed_bonus=1,
+    ),
+    WeeklyModifier(
+        key="second_wind",
+        label="Second Wind",
+        description="descending restores full HP",
+        full_heal_on_descend=True,
     ),
 )
 
@@ -178,11 +254,23 @@ def week_from_key(key: object) -> tuple[int, int] | None:
 def modifier_for_week(on: date) -> WeeklyModifier:
     """The challenge modifier for the ISO week containing ``on``.
 
-    Pure rotation over the week's Monday: consecutive weeks
-    always differ, and every block of six consecutive weeks
-    covers the whole set exactly once.
+    Pure function of the week's Monday, in two epochs (see the
+    module docstring): Mondays before ``EXPANSION_MONDAY`` use
+    the original rotation, ``monday.toordinal() // 7`` modulo
+    the legacy size over the tuple's first six entries, so every
+    past week recomputes to the modifier it was played under.
+    From ``EXPANSION_MONDAY`` the cycle covers all ten entries,
+    starting at ``EXPANSION_START_INDEX`` and advancing one
+    step per week. Consecutive weeks always differ, within each
+    epoch and across the boundary (2026-W53 is Golden Fever,
+    2027-W01 is Glass Cannon).
     """
-    index = monday_of(on).toordinal() // 7 % len(WEEKLY_MODIFIERS)
+    monday = monday_of(on)
+    weeks = monday.toordinal() // 7
+    if monday < EXPANSION_MONDAY:
+        return WEEKLY_MODIFIERS[weeks % LEGACY_ROTATION_SIZE]
+    offset = weeks - EXPANSION_MONDAY.toordinal() // 7
+    index = (EXPANSION_START_INDEX + offset) % len(WEEKLY_MODIFIERS)
     return WEEKLY_MODIFIERS[index]
 
 
@@ -240,3 +328,67 @@ def golden_drop_chance(base: float, modifier: WeeklyModifier | None) -> float:
     if modifier is None or modifier.gold_chance_multiplier == 1.0:
         return base
     return min(GOLD_CHANCE_CAP, base * modifier.gold_chance_multiplier)
+
+
+def weekly_hero_attack(attack: int, modifier: WeeklyModifier | None) -> int:
+    """A starting hero's attack under ``modifier`` (Glass Cannon).
+
+    Applied once, where the starting hero is built (the daily
+    Fragile's ``modifier_max_hp`` point), so the bonus is baked
+    into the hero's stats and saved with them — a loaded Glass
+    Cannon run keeps exactly the attack it started with, and no
+    other week's hero is touched.
+    """
+    if modifier is None or modifier.hero_attack_bonus == 0:
+        return attack
+    return attack + modifier.hero_attack_bonus
+
+
+def weekly_hero_defense(
+    defense: int, modifier: WeeklyModifier | None
+) -> int:
+    """A starting hero's defense under ``modifier`` (Glass Cannon).
+
+    Same application point as :func:`weekly_hero_attack`. The
+    result is floored at ``MIN_HERO_DEFENSE`` (0): the softest
+    classes start at defense 1, so Glass Cannon takes them to
+    exactly 0, never negative.
+    """
+    if modifier is None or modifier.hero_defense_delta == 0:
+        return defense
+    return max(MIN_HERO_DEFENSE, defense + modifier.hero_defense_delta)
+
+
+def weekly_enemy_speed(speed: int, modifier: WeeklyModifier | None) -> int:
+    """A spawned enemy's speed under ``modifier`` (Swift Descent).
+
+    Applied at the floor-generation spawn funnels — room spawns,
+    the boss, and the vault guardian — so every foe a floor
+    starts with carries the bonus in its saved stats. Mid-floor
+    spawns (boss summons, mimic reveals) are not generation
+    spawns and keep their template speed; a split foe inherits
+    its (already boosted) parent's speed.
+    """
+    if modifier is None or modifier.enemy_speed_bonus == 0:
+        return speed
+    return speed + modifier.enemy_speed_bonus
+
+
+def hoarders_chest_loot(loot: dict, modifier: WeeklyModifier | None) -> dict:
+    """Treasure-chest contents under ``modifier`` (Hoarder's Dream).
+
+    The consumables list and the arrow count double; the gear
+    piece stays singular (a chest holds one prize piece), and
+    chests carry no gold, so nothing else can double. Applied
+    where the boss and cursed chests roll their contents, so
+    the doubled contents are what gets saved with the chest.
+    With no modifier (or a non-hoarder one) the loot passes
+    through unchanged — the very same dict, so other weeks'
+    chests are byte-identical to before.
+    """
+    if modifier is None or not modifier.chest_loot_doubled:
+        return loot
+    doubled = dict(loot)
+    doubled["consumables"] = list(loot["consumables"]) * 2
+    doubled["arrows"] = loot["arrows"] * 2
+    return doubled

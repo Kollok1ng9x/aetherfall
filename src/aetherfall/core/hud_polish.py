@@ -86,6 +86,8 @@ def status_chips(statuses) -> list[BuffChip]:
             detail = f"-{status.damage_per_turn} HP/turn"
         elif getattr(status, "reflect_damage", 0) > 0:
             detail = f"reflects {status.reflect_damage} to melee"
+        elif getattr(status, "attack_delta", 0) != 0:
+            detail = f"{status.attack_delta:+d} attack"
         chips.append(
             BuffChip(
                 key=status.key,

@@ -234,6 +234,8 @@ _COLORBLIND_STATUSES: dict[str, Color] = {
     "fatigue": (150, 110, 120),
     # The draught's olive, so the status pip matches its source.
     "thorns": (120, 170, 30),
+    # Void violet for the Voidbrand's weaken.
+    "weakened": (170, 130, 220),
 }
 
 # High contrast: maximum-luminance saturated colors on black. Every
@@ -328,6 +330,7 @@ _HIGH_CONTRAST_STATUSES: dict[str, Color] = {
     "adrenaline": (255, 80, 130),
     "fatigue": (190, 130, 140),
     "thorns": (100, 255, 120),
+    "weakened": (200, 120, 255),
 }
 
 # Front-end semantic colors that are not tied to a data entry. The
@@ -389,6 +392,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # carry the meaning.
         "cartographer": (140, 195, 110),
         "minimap_cartographer": (140, 195, 110),
+
+        # Violet for the alchemist, a potion-brew purple worn by
+        # no other board feature; the bench silhouette, Æ glyph,
+        # and flask minimap marker carry the meaning.
+        "alchemist": (178, 120, 230),
+        "minimap_alchemist": (178, 120, 230),
 
 
         # Teal for the portal pair: no other board feature
@@ -484,6 +493,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "cartographer": _BLUISH_GREEN,
         "minimap_cartographer": _BLUISH_GREEN,
 
+        # Reddish purple for the alchemist (the Okabe-Ito
+        # violet): the bench silhouette, Æ glyph, and flask
+        # marker carry the rest.
+        "alchemist": _REDDISH_PURPLE,
+        "minimap_alchemist": _REDDISH_PURPLE,
+
 
         # Sky blue for the portal pair; the Θ glyph and the
         # hourglass minimap silhouette (nothing like the ward
@@ -572,6 +587,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # the meaning.
         "cartographer": (170, 255, 90),
         "minimap_cartographer": (170, 255, 90),
+
+        # Bright magenta for the alchemist; the bench
+        # silhouette, Æ glyph, and flask marker carry the
+        # meaning.
+        "alchemist": (255, 110, 255),
+        "minimap_alchemist": (255, 110, 255),
 
 
         # Cyan for the portal pair; the Θ glyph and hourglass

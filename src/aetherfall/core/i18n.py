@@ -57,6 +57,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "weekly_mod_bitter_cup_desc": "potions heal half",
         "weekly_mod_swarm_label": "Swarm",
         "weekly_mod_swarm_desc": "one extra enemy per room",
+        "weekly_mod_glass_cannon_label": "Glass Cannon",
+        "weekly_mod_glass_cannon_desc": (
+            "hero damage +2, hero defense -1"
+        ),
+        "weekly_mod_hoarders_dream_label": "Hoarder's Dream",
+        "weekly_mod_hoarders_dream_desc": "chest loot is doubled",
+        "weekly_mod_swift_descent_label": "Swift Descent",
+        "weekly_mod_swift_descent_desc": "foes gain +1 speed",
+        "weekly_mod_second_wind_label": "Second Wind",
+        "weekly_mod_second_wind_desc": (
+            "descending restores full HP"
+        ),
         "menu_weekly_challenge": (
             "Weekly challenge (W): {modifier} — {description}. "
             "Best this week: {best}."
@@ -315,6 +327,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_cartographer_ready": (
             "A charted floor shows walls and halls on the map, "
             "but no markers; declining costs nothing."
+        ),
+        "help_alchemist": (
+            "The Alchemist ({glyph}) transmutes any two "
+            "drinkables you carry into one fine brew, for a "
+            "small fee — once."
+        ),
+        "help_alchemist_ready": (
+            "The brew is fixed for the floor, so there is "
+            "nothing to fish for; declining costs nothing."
         ),
         "help_poison": (
             "Poison ticks each turn; regeneration heals first. "
@@ -779,6 +800,49 @@ STRINGS: dict[str, dict[str, str]] = {
             "You step back from the Cartographer's table. "
             "He stays ready."
         ),
+        # The Alchemist (transmutation choice overlay and log)
+        "alchemist_title": "The Alchemist — transmute two potions",
+        "alchemist_arrive": (
+            "An Alchemist (Æ) tends his bubbling bench! He can "
+            "transmute two of your drinkables into a finer "
+            "brew — for a fee."
+        ),
+        "alchemist_offer": (
+            "Offer two drinkables — any two potions or draughts, "
+            "matched or not — plus {cost} gold, and he will brew "
+            "one fine draught in return. You have {gold}."
+        ),
+        "alchemist_first": (
+            "First offering: {item}. Choose the second "
+            "drinkable — the {cost} gold fee and the brew "
+            "settle when you do."
+        ),
+        "alchemist_few": (
+            "You carry fewer than two drinkables — the "
+            "Alchemist needs two potions or draughts to work "
+            "with. Nothing is spent."
+        ),
+        "alchemist_decline": (
+            "Esc declines — nothing is spent and the "
+            "Alchemist stays ready."
+        ),
+        "alchemist_spent": (
+            "The Alchemist's flasks are stoppered and still; "
+            "he has brewed his one transmutation on this floor."
+        ),
+        "alchemist_done": (
+            "The Alchemist takes your {first} and {second} "
+            "and {cost} gold, and the bench bubbles — he "
+            "hands you a {result}! His bench goes quiet."
+        ),
+        "alchemist_poor": (
+            "The Alchemist wants {cost} gold for the work; "
+            "you have {gold}. Nothing is spent."
+        ),
+        "alchemist_left": (
+            "You step back from the Alchemist's bench. "
+            "He stays ready."
+        ),
         # Merchant buy-back (sell mode)
         "shop_switch_to_sell": (
             "Press {key} to sell your supplies instead."
@@ -972,6 +1036,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "weekly_mod_bitter_cup_desc": "as poções curam metade",
         "weekly_mod_swarm_label": "Enxame",
         "weekly_mod_swarm_desc": "um inimigo extra por sala",
+        "weekly_mod_glass_cannon_label": "Canhão de Vidro",
+        "weekly_mod_glass_cannon_desc": (
+            "dano do herói +2, defesa do herói -1"
+        ),
+        "weekly_mod_hoarders_dream_label": "Sonho do Acumulador",
+        "weekly_mod_hoarders_dream_desc": "o saque dos baús é dobrado",
+        "weekly_mod_swift_descent_label": "Descida Veloz",
+        "weekly_mod_swift_descent_desc": (
+            "inimigos ganham +1 de velocidade"
+        ),
+        "weekly_mod_second_wind_label": "Segundo Fôlego",
+        "weekly_mod_second_wind_desc": "descer restaura todo o HP",
         "menu_weekly_challenge": (
             "Desafio semanal (W): {modifier} — {description}. "
             "Melhor desta semana: {best}."
@@ -1222,6 +1298,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_cartographer_ready": (
             "Um andar mapeado mostra paredes e corredores no "
             "mapa, mas nenhum marcador; recusar não custa nada."
+        ),
+        "help_alchemist": (
+            "O Alquimista ({glyph}) transmuta quaisquer dois "
+            "bebíveis que você carrega em uma mistura fina, "
+            "por uma pequena taxa — uma vez."
+        ),
+        "help_alchemist_ready": (
+            "A mistura é fixa para o andar, então não há o que "
+            "pescar; recusar não custa nada."
         ),
         "help_poison": (
             "Veneno machuca a cada turno; regeneração cura antes. "
@@ -1685,6 +1770,49 @@ STRINGS: dict[str, dict[str, str]] = {
         "cartographer_left": (
             "Você se afasta da mesa do Cartógrafo. Ele continua pronto."
         ),
+        # O Alquimista (escolha de transmutação e registro)
+        "alchemist_title": "O Alquimista — transmute duas poções",
+        "alchemist_arrive": (
+            "Um Alquimista (Æ) cuida de sua bancada borbulhante! "
+            "Ele pode transmutar dois dos seus bebíveis em uma "
+            "mistura mais fina — por uma taxa."
+        ),
+        "alchemist_offer": (
+            "Ofereça dois bebíveis — quaisquer duas poções ou "
+            "misturas, iguais ou não — mais {cost} de ouro, e ele "
+            "preparará uma mistura fina em troca. Você tem {gold}."
+        ),
+        "alchemist_first": (
+            "Primeira oferta: {item}. Escolha o segundo bebível — "
+            "a taxa de {cost} de ouro e a mistura se resolvem "
+            "quando você escolher."
+        ),
+        "alchemist_few": (
+            "Você carrega menos de dois bebíveis — o Alquimista "
+            "precisa de duas poções ou misturas para trabalhar. "
+            "Nada é gasto."
+        ),
+        "alchemist_decline": (
+            "Esc recusa — nada é gasto e o Alquimista "
+            "continua pronto."
+        ),
+        "alchemist_spent": (
+            "Os frascos do Alquimista estão tampados e parados; "
+            "ele já preparou sua única transmutação neste andar."
+        ),
+        "alchemist_done": (
+            "O Alquimista pega seu {first} e seu {second} "
+            "e {cost} de ouro, e a bancada borbulha — ele lhe "
+            "entrega um {result}! Sua bancada silencia."
+        ),
+        "alchemist_poor": (
+            "O Alquimista quer {cost} de ouro pelo trabalho; "
+            "você tem {gold}. Nada é gasto."
+        ),
+        "alchemist_left": (
+            "Você se afasta da bancada do Alquimista. Ele "
+            "continua pronto."
+        ),
         # Recompra do mercador (modo de venda)
         "shop_switch_to_sell": (
             "Pressione {key} para vender seus suprimentos."
@@ -1900,6 +2028,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "weekly_mod_bitter_cup_desc": "las pociones curan la mitad",
         "weekly_mod_swarm_label": "Enjambre",
         "weekly_mod_swarm_desc": "un enemigo extra por sala",
+        "weekly_mod_glass_cannon_label": "Cañón de Cristal",
+        "weekly_mod_glass_cannon_desc": (
+            "daño del héroe +2, defensa del héroe -1"
+        ),
+        "weekly_mod_hoarders_dream_label": "Sueño del Acaparador",
+        "weekly_mod_hoarders_dream_desc": (
+            "el botín de los cofres se duplica"
+        ),
+        "weekly_mod_swift_descent_label": "Descenso Veloz",
+        "weekly_mod_swift_descent_desc": (
+            "los enemigos ganan +1 de velocidad"
+        ),
+        "weekly_mod_second_wind_label": "Segundo Aliento",
+        "weekly_mod_second_wind_desc": "bajar restaura todo el HP",
         "menu_weekly_challenge": (
             "Desafío semanal (W): {modifier} — {description}. "
             "Mejor de esta semana: {best}."
@@ -2164,6 +2306,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_cartographer_ready": (
             "Un piso dibujado muestra muros y pasillos en el "
             "mapa, pero ningún marcador; rechazar no cuesta nada."
+        ),
+        "help_alchemist": (
+            "El Alquimista ({glyph}) transmuta dos bebibles "
+            "cualesquiera que lleves en una mezcla fina, por "
+            "una pequeña tarifa: una vez."
+        ),
+        "help_alchemist_ready": (
+            "La mezcla es fija para el piso, así que no hay "
+            "nada que pescar; rechazar no cuesta nada."
         ),
         "help_poison": (
             "El veneno daña cada turno; la regeneración cura primero. "
@@ -2634,6 +2785,48 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "cartographer_left": (
             "Te apartas de la mesa del Cartógrafo. Sigue listo."
+        ),
+        # El Alquimista (elección de transmutación y registro)
+        "alchemist_title": "El Alquimista — transmuta dos pociones",
+        "alchemist_arrive": (
+            "¡Un Alquimista (Æ) atiende su banco burbujeante! "
+            "Puede transmutar dos de tus bebibles en una mezcla "
+            "más fina, por una tarifa."
+        ),
+        "alchemist_offer": (
+            "Ofrece dos bebibles — dos pociones o mezclas "
+            "cualesquiera, iguales o no — más {cost} de oro, y "
+            "él preparará una mezcla fina a cambio. Tienes {gold}."
+        ),
+        "alchemist_first": (
+            "Primera ofrenda: {item}. Elige el segundo bebible: "
+            "la tarifa de {cost} de oro y la mezcla se resuelven "
+            "cuando lo hagas."
+        ),
+        "alchemist_few": (
+            "Llevas menos de dos bebibles: el Alquimista "
+            "necesita dos pociones o mezclas para trabajar. "
+            "No se gasta nada."
+        ),
+        "alchemist_decline": (
+            "Esc rechaza — no se gasta nada y el Alquimista "
+            "sigue listo."
+        ),
+        "alchemist_spent": (
+            "Los frascos del Alquimista están tapados y quietos; "
+            "ya preparó su única transmutación en este piso."
+        ),
+        "alchemist_done": (
+            "El Alquimista toma tu {first} y tu {second} "
+            "y {cost} de oro, y el banco burbujea: ¡te entrega "
+            "un {result}! Su banco queda en silencio."
+        ),
+        "alchemist_poor": (
+            "El Alquimista quiere {cost} de oro por el trabajo; "
+            "tienes {gold}. No se gasta nada."
+        ),
+        "alchemist_left": (
+            "Te apartas del banco del Alquimista. Sigue listo."
         ),
         # Recompra del mercader (modo de venta)
         "shop_switch_to_sell": (

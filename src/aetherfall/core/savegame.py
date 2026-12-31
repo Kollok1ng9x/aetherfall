@@ -27,6 +27,7 @@ Layout (version 2; version 1 saves are upgraded by
       "gold": 0, "merchant": null,   // additive; older saves: 0 / none
       "tinker": null,   // additive; older saves load with none
       "cartographer": null,   // additive; older saves load with none
+      "alchemist": null,   // additive; older saves load with none
 
       "campfires": [ ...campfire... ], // additive; older saves load with none
 
@@ -62,6 +63,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from aetherfall.core.aether_font import FONT_BOONS, AetherFont
+from aetherfall.core.alchemist import Alchemist
 from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
 from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
 from aetherfall.core.cartographer import Cartographer
@@ -146,6 +148,7 @@ def status_to_dict(status: StatusEffect) -> JsonObject:
         "foes_half_pace": status.foes_half_pace,
         "defense_delta": status.defense_delta,
         "reflect_damage": status.reflect_damage,
+        "attack_delta": status.attack_delta,
     }
 
 
@@ -259,6 +262,7 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_storm_damage": fighter.weapon_storm_damage,
         "weapon_storm_range": fighter.weapon_storm_range,
         "weapon_venom_chance": fighter.weapon_venom_chance,
+        "weapon_void_chance": fighter.weapon_void_chance,
 
 
         # Additive (forge rooms); older saves omit both and load 0.
@@ -310,6 +314,7 @@ def item_to_dict(item: Item) -> JsonObject:
         "storm_damage": item.storm_damage,
         "storm_range": item.storm_range,
         "venom_chance": item.venom_chance,
+        "void_chance": item.void_chance,
 
         "duration": item.duration,
         "damage_delta": item.damage_delta,
@@ -441,6 +446,16 @@ def cartographer_to_dict(cartographer: Cartographer) -> JsonObject:
         "glyph": cartographer.glyph,
         "color": list(cartographer.color),
         "spent": cartographer.spent,
+    }
+
+
+def alchemist_to_dict(alchemist: Alchemist) -> JsonObject:
+    return {
+        "name": alchemist.name,
+        "position": list(alchemist.position),
+        "glyph": alchemist.glyph,
+        "color": list(alchemist.color),
+        "spent": alchemist.spent,
     }
 
 
@@ -595,6 +610,11 @@ def _status_from_dict(data: JsonObject, field: str) -> StatusEffect:
         # simply omit the field and load with the inert default.
         reflect_damage=_as_int(
             data.get("reflect_damage", 0), f"{field}.reflect_damage", minimum=0  # type: ignore[union-attr]
+        ),
+        # Additive: saves written before the weakened status existed
+        # simply omit the field and load with the inert default.
+        attack_delta=_as_int(
+            data.get("attack_delta", 0), f"{field}.attack_delta", minimum=-99  # type: ignore[union-attr]
         ),
     )
 
@@ -1150,6 +1170,10 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             data.get("weapon_venom_chance", 0.0),  # type: ignore[union-attr]
             f"{field}.weapon_venom_chance",
         ),
+        weapon_void_chance=_as_chance(
+            data.get("weapon_void_chance", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_void_chance",
+        ),
         forge_weapon_bonus=_as_forge_tier(
             data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
             f"{field}.forge_weapon_bonus",
@@ -1245,6 +1269,9 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         ),
         venom_chance=_as_chance(
             data.get("venom_chance", 0.0), f"{field}.venom_chance"  # type: ignore[union-attr]
+        ),
+        void_chance=_as_chance(
+            data.get("void_chance", 0.0), f"{field}.void_chance"  # type: ignore[union-attr]
         ),
         # Additive (item wave 2): older saves load as 0/0.
         duration=_as_int(
@@ -1771,6 +1798,22 @@ def cartographer_from_dict(data: JsonObject, field: str) -> Cartographer:
         name=_as_str(data.get("name", "Cartographer"), f"{field}.name"),  # type: ignore[union-attr]
         glyph=glyph,  # type: ignore[arg-type]
         color=_as_color(data.get("color", [140, 195, 110]), f"{field}.color"),  # type: ignore[union-attr]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+    )
+
+
+def alchemist_from_dict(data: JsonObject, field: str) -> Alchemist:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    glyph = data.get("glyph", "Æ")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    return Alchemist(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name", "Alchemist"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [178, 120, 230]), f"{field}.color"),  # type: ignore[union-attr]
         spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
     )
 

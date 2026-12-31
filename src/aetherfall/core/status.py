@@ -13,16 +13,18 @@ Rules are intentionally small and predictable:
   layer decides exactly when that is for the hero and for enemies.
 * Healing effects tick before damaging effects. Regeneration can therefore
   keep a poisoned fighter alive, after which poison may still kill them.
-* Three fields carry game-layer mechanics instead of tick effects:
+* Four fields carry game-layer mechanics instead of tick effects:
   ``foes_half_pace`` (adrenaline) makes the afflicted hero's foes act
   only every other hero turn — the game's speed model is relative
   action cadence, and this is its status-driven form —
   ``defense_delta`` (fatigue, negative) folds into the hero's derived
-  defense modifier, and ``reflect_damage`` (thorns) is the flat
+  defense modifier, ``reflect_damage`` (thorns) is the flat
   damage a melee attacker takes back, resolved in
   :func:`aetherfall.core.combat.resolve_attack` beside the affix
-  thorns. All three ride the status so they save, tick, refresh,
-  and expire exactly like every other status.
+  thorns, and ``attack_delta`` (weakened, negative) folds into the
+  fighter's effective attack (see :func:`status_attack_delta`). All
+  four ride the status so they save, tick, refresh, and expire
+  exactly like every other status.
 * Poison damage ignores defense and regeneration never exceeds max HP.
   If a tick defeats the fighter, later statuses do not tick and the
   fighter does not act that turn.
@@ -62,10 +64,11 @@ class StatusEffect:
     breaks_on_damage: bool = False
     # Game-layer mechanics carried by the status (see module
     # docstring): adrenaline's half-pace foes, fatigue's defense cut,
-    # thorns' flat melee reflection.
+    # thorns' flat melee reflection, weakened's attack cut.
     foes_half_pace: bool = False
     defense_delta: int = 0
     reflect_damage: int = 0
+    attack_delta: int = 0
 
     def copy(self) -> StatusEffect:
         return replace(self)
@@ -84,6 +87,7 @@ def status_from_template(key: str, template: dict) -> StatusEffect:
         foes_half_pace=bool(template.get("foes_half_pace", False)),
         defense_delta=int(template.get("defense_delta", 0)),
         reflect_damage=int(template.get("reflect_damage", 0)),
+        attack_delta=int(template.get("attack_delta", 0)),
     )
 
 
@@ -123,7 +127,13 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
             return f"{fighter.name} is {adjective}!"
         if template.healing_per_turn > 0 and template.damage_per_turn == 0:
             return f"{fighter.name} gains {template.name.lower()}!"
-        return f"{fighter.name} is {template.name.lower()}ed!"
+        # Most status names take a plain "-ed" ("poison" ->
+        # "poisoned"); a name that already ends in "-ed" names its
+        # own adjective instead.
+        adjective = {"weakened": "weakened"}.get(
+            template.key, f"{template.name.lower()}ed"
+        )
+        return f"{fighter.name} is {adjective}!"
     existing.damage_per_turn = max(
         existing.damage_per_turn, template.damage_per_turn
     )
@@ -143,6 +153,9 @@ def apply_status(fighter: Fighter, template: StatusEffect) -> str | None:
     if template.defense_delta != 0:
         # A refresh reasserts the template's delta; it never stacks.
         existing.defense_delta = template.defense_delta
+    if template.attack_delta != 0:
+        # A refresh reasserts the template's delta; it never stacks.
+        existing.attack_delta = template.attack_delta
     existing.turns_remaining = max(
         existing.turns_remaining, template.turns_remaining
     )
@@ -166,6 +179,19 @@ def status_reflect_damage(fighter: Fighter) -> int:
         (status.reflect_damage for status in fighter.statuses),
         default=0,
     )
+
+
+def status_attack_delta(fighter: Fighter) -> int:
+    """Net attack shift ``fighter``'s statuses impose (weakened: -2).
+
+    Folded into :attr:`aetherfall.core.combat.Fighter.effective_attack`,
+    so a weakened fighter — hero or foe — hits softer with melee
+    attacks for exactly as long as the status rides them. Deltas
+    from *different* statuses would add; reapplying the same status
+    never stacks (see :func:`apply_status`, which reasserts the
+    template's delta on refresh, exactly like ``defense_delta``).
+    """
+    return sum(status.attack_delta for status in fighter.statuses)
 
 
 def is_stunned(fighter: Fighter) -> bool:

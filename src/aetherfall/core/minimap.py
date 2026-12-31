@@ -112,6 +112,7 @@ MARKER_SHAPES: dict[str, str] = {
     "tinker": "hammer_outline",
     "portal": "hourglass_outline",
     "cartographer": "compass_outline",
+    "alchemist": "flask_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -126,7 +127,7 @@ MARKER_SHAPES: dict[str, str] = {
 MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
     "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker,",
-    "ring = merchant, circle = wanderer, compass = cartographer, octagon = offering.",
+    "ring = merchant, circle = wanderer, compass = cartographer, octagon = offering, flask = alchemist.",
     "Triangles: heal up, ward down; pentagon = god shrine, basin = font, kite = campfire,",
     "hexagon = forge, anvil = forge shrine, hourglass = portal, hollow diamond = secret; gray = spent.",
 )
@@ -600,6 +601,21 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
         )
     if kind == "trap_spent":
         return ((cx, cy),)
+    if kind == "alchemist":
+        # Flask outline: a narrow neck stepping out to sloped
+        # shoulders and a wide round body — the alchemist's
+        # vessel, distinct from the aether font's basin (open
+        # rim, narrow foot) and every other marker silhouette.
+        neck = max(1, round(r * 0.3))
+        shoulder = max(1, round(r * 0.35))
+        return (
+            (cx - neck, cy - r),
+            (cx + neck, cy - r),
+            (cx + neck, cy - r + shoulder),
+            (cx + r, cy + r),
+            (cx - r, cy + r),
+            (cx - neck, cy - r + shoulder),
+        )
     if kind == "bounty":
         # Crosshair: four inward ticks at the cardinal points,
         # returned as four segments' endpoints (eight points,
