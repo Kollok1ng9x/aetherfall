@@ -1,5 +1,17 @@
 {
   "enchantments": {
+    "dawnbrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "dawn_chance": 0.35,
+      "dawn_heal": 2,
+      "description": "35% chance on a melee kill to restore 2 HP",
+      "min_level": 4,
+      "prefix": "Dawnbrand",
+      "score_bonus": 1,
+      "weight": 2
+    },
     "frostbrand": {
       "applies_to": [
         "melee_weapon"
