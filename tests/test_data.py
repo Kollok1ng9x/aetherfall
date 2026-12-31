@@ -58,7 +58,7 @@ def test_items_have_required_fields():
         assert item["name"], key
         assert item["kind"] in (
             "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon",
-            "scroll", "key", "smoke", "consumable",
+            "scroll", "key", "smoke", "consumable", "amulet",
         ), key
         assert len(item["color"]) == 3, key
         assert all(0 <= channel <= 255 for channel in item["color"]), key
@@ -77,6 +77,8 @@ def test_items_have_required_fields():
             assert item["defense_bonus"] > 0, key
         if item["kind"] == "melee_weapon":
             assert item["attack_bonus"] > 0, key
+        if item["kind"] == "amulet":
+            assert item["passive"], key
         if item["kind"] == "scroll":
             assert item["effect"], key
         if item["kind"] == "smoke":
