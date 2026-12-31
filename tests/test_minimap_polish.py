@@ -83,6 +83,7 @@ def test_legend_names_every_marker_shape():
         "portal": "hourglass",
         "cartographer": "compass",
         "alchemist": "flask",
+        "beastmaster": "claw",
     }
     # Every current shape kind is accounted for above.
     assert set(shape_words) == set(MARKER_SHAPES)

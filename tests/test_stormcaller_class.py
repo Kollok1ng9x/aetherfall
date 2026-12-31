@@ -117,7 +117,7 @@ def test_menu_key_8_picks_stormcaller_then_difficulty_starts_it():
     game = Game(seed=1234, choosing_difficulty=True)
     lines = game.difficulty_menu_lines()
     assert any("8. Stormcaller" in line for line in lines)
-    assert any("4/5/6/7/8/9 class" in line for line in lines)
+    assert any("4-9 class" in line for line in lines)
     handle_key(pygame.K_8, game)
     assert game.hero_class == "stormcaller"
     assert game.choosing_difficulty
