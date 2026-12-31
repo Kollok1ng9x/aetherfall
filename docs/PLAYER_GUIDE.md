@@ -114,7 +114,9 @@ shows your active bindings.
 
 Menu keys are fixed: **4/5/6/7/8/9** pick a class, **1/2/3** start on
 Story/Normal/Hard, **S** seed entry, **D** daily, **W** weekly,
-**0** tutorial.
+**0** tutorial. The Paladin, the seventh class row, has no digit
+shortcut — every digit is spoken for — so pick it with the arrow
+keys or a tap.
 
 ## Hero classes
 
@@ -129,6 +131,7 @@ every class the same floors.
 | Shadow | 32 | 8 | 1 | 11 | Potion, bow, 8 arrows, blink scroll | First strike: +3 melee once per floor |
 | Stormcaller | 36 | 8 | 1 | 11 | Potion, bow, 12 arrows | Chain lightning: kills arc half damage to a foe within 2 tiles |
 | Ranger | 36 | 7 | 1 | 11 | Potion, bow, 20 arrows | Deadeye: +1 bow damage, +1 bow range |
+| Paladin | 44 | 7 | 3 | 8 | Potion, bow, 8 arrows, ward charm | Aegis: 5 shield/floor, +1 per 5 depths |
 
 Both abilities are shared by every class (only the names change):
 
@@ -368,6 +371,17 @@ automatically and drop what they replaced.
   the floor is made: it can pay back triple, half again, or your
   stake — or keep your gold, and the worst roll also curses you
   (Fatigue: -2 defense for 4 turns). It is never a mimic.
+- **Wishing wells** (level 3+, some non-boss floors): a stone
+  ring of still water (`°`). Step onto it to toss in gold
+  (25 + 5 per depth), or walk away free and leave it ready.
+  Unlike the gambler's chest, a well is **not a gamble**: the
+  coin always buys a blessing — only its kind is the well's
+  secret, fixed when the floor is made. The blessing is one of
+  healing (a health potion's worth), Regeneration, Adrenaline,
+  or Thorns at their usual strengths, a bundle of 8 arrows, or
+  a charting of the whole floor's layout. One wish per well;
+  after the toss, the well runs dry. The minimap marks an
+  explored well with a droplet, gray once dry.
 - **Mimic chests** (level 5+): a boss chest or a cursed floor's
   extra chest can be a mimic in disguise (about 1 in 12). It
   looks exactly like a real chest until you step onto it — then
@@ -441,6 +455,17 @@ automatically and drop what they replaced.
   repositioning, for breaking up a pack or buying distance.
   If no free tile exists in range the foe simply stays put,
   and bosses are too heavy for the rift: they are never moved.
+  A seventh offer is **Reaperbrand** (weapons, level 4+): a
+  50% chance on each melee hit — spear reach included — to
+  execute the foe you struck outright, if the hit left it
+  standing at or under a fifth (20%) of its full health. Above
+  that line it can never trigger, and a hit that kills outright
+  needs no execution. An executed foe dies exactly as if the
+  blow had killed it — kill credit, drops, and boss rewards all
+  follow as usual — and bosses are not exempt: a boss left
+  under the line can be reaped like any other foe, pending
+  telegraph and all, though at 50% the brand is a finisher's
+  gamble, never a shortcut past the fight itself.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
