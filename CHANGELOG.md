@@ -6,6 +6,59 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-31
+
+### Added
+
+- **A companion choice — the Aether Sprite or the Moss Pup.**
+  The companion is no longer only the aether sprite: open
+  Settings (PageUp) and press the companion key (End) to choose
+  who travels with you — **1** the Aether Sprite (unchanged: it
+  follows, zaps a visible enemy for 1 damage every few turns,
+  and hints at explored potions), **2** the Moss Pup (a mossy
+  pup that follows at your heels and never attacks; after a
+  fight on each floor — a kill recorded and no enemy visible —
+  it fetches one supply, once per floor: a health potion when
+  you carry fewer than 2, else 6 arrows when you carry fewer
+  than 8, and nothing when you are well stocked), or **3**
+  travel alone; Esc keeps your current companion. Exactly one
+  companion ever travels: choosing the other replaces the
+  current one. The choice is a free action, is described in
+  English, Portuguese, and Spanish, and the End toggle keeps
+  working exactly as before with whichever companion you chose.
+  The chosen kind is a persisted preference and is saved with
+  the run (additively — saves from before the choice load as
+  the sprite they always were, and a sprite run's companion
+  state keeps its old shape). The pup has its own drawn
+  silhouette and `&` glyph, with a moss-green semantic color
+  in all three palettes.
+- **Bounty**, a sixth floor-quest kind: when a floor spawns an
+  elite, the quest roll can name one of them as a bounty target.
+  The target is an ordinary elite — same stats, same affix, same
+  guaranteed drop — carrying a bounty mark: a crosshair around it
+  on the board and a crosshair on the minimap while it is in
+  sight. The quest line and the (localized) floor announcement
+  name it in full, affix included — "Bounty: slay the Vampiric
+  Elite Goblin Skirmisher". Killing the marked elite pays 25
+  gold (a health potion where no gold economy exists), level
+  with the clear-floor and untouched quests at the top of the
+  quest reward scale; killing any other elite pays nothing.
+  Descending without the kill ends the quest like any other.
+  The mark and the target's name save with the run, so a bounty
+  survives save/load mid-quest; older saves load unmarked.
+- **Ashfall**: a second weather layer for the Ember Halls (and
+  their Pyreheart endgame return, which shares the biome key).
+  Over the existing ash fall, slow warm-grey motes now drift
+  mostly sideways through the torchlight, every sixth still
+  glowing faintly — round soft motes where the flakes are
+  tumbling diamonds, with a dimmer grey in the colorblind
+  palette so the two layers stay apart. Like all weather here
+  it is purely cosmetic (no weather kind has a gameplay
+  effect), derived from the biome key alone so saves are
+  untouched, and every other biome's weather — and the flakes
+  themselves — renders exactly as before. A trilingual lore
+  line (`weather.ashfall`, en/pt/es) names it.
+
 ## [0.45.0] - 2026-12-31
 
 ### Added
