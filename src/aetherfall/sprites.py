@@ -5377,6 +5377,54 @@ def _draw_sovereign_sprite(screen, fighter, center, tile, color, palette):
 
 
 
+def _draw_herald_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # The Gloom Herald: a broad hooded bell-ringer. The robe is
+    # wider and squarer than the cultist's, the hood swallows the
+    # face entirely, and the raised brass bell is a silhouette no
+    # other sprite carries.
+    robe = [(x, y - 7), (x + 11, y + 12), (x - 11, y + 12)]
+    pygame.draw.polygon(screen, _dark(color, 0.62), robe)
+    pygame.draw.polygon(
+        screen, _dark(_dark(color, 0.62), 0.6),
+        [(x + 3, y - 4), (x + 11, y + 12), (x + 1, y + 12)],
+    )
+    pygame.draw.line(
+        screen, _lit(_dark(color, 0.62), 1.6), (x, y - 7), (x - 11, y + 12), 2
+    )
+    _fold_lines(screen, _dark(color, 0.62), [((x - 5, y + 2), (x - 6, y + 10)),
+                                             ((x + 5, y + 2), (x + 6, y + 10))])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, robe, 1)
+    # Gloom wisps curling off the hem: three dim smoke curls.
+    for dx in (-7, 0, 7):
+        pygame.draw.circle(screen, _dark(color, 0.45), (x + dx, y + 13), 2)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + dx, y + 13), 2, 1)
+    # Hood: a deep cowl with a black face void and two pale eyes —
+    # the face is read by the void, never by color alone.
+    hood = [(x, y - 14), (x + 7, y - 6), (x + 5, y + 1), (x - 5, y + 1),
+            (x - 7, y - 6)]
+    pygame.draw.polygon(screen, _dark(color, 0.8), hood)
+    pygame.draw.polygon(screen, COLOR_OUTLINE, hood, 1)
+    pygame.draw.ellipse(screen, (8, 6, 14), (x - 4, y - 11, 8, 9))
+    pygame.draw.ellipse(screen, COLOR_OUTLINE, (x - 4, y - 11, 8, 9), 1)
+    for side in (-1, 1):
+        pygame.draw.circle(screen, _lit(color, 1.7), (x + side * 2, y - 7), 1)
+    # Raised arm and the tolling bell at upper right.
+    pygame.draw.line(screen, _dark(color, 0.7), (x + 6, y + 2), (x + 12, y - 6), 3)
+    pygame.draw.line(screen, COLOR_OUTLINE, (x + 12, y - 6), (x + 12, y - 9), 2)
+    bell = [(x + 9, y - 9), (x + 15, y - 9), (x + 16, y - 3),
+            (x + 8, y - 3)]
+    brass = (186, 152, 74)
+    pygame.draw.polygon(screen, brass, bell)
+    pygame.draw.polygon(screen, _dark(brass, 0.65),
+                        [(x + 13, y - 9), (x + 15, y - 9), (x + 16, y - 3),
+                         (x + 13, y - 3)])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, bell, 1)
+    pygame.draw.circle(screen, _dark(brass, 0.7), (x + 12, y - 2), 2)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x + 12, y - 2), 2, 1)
+    _glint(screen, (x + 10, y - 8))
+
+
 _FIGHTER_SPRITES = {
     "cave_bat": _draw_bat_sprite,
     "goblin_skirmisher": _draw_goblin_sprite,
@@ -5394,6 +5442,7 @@ _FIGHTER_SPRITES = {
     "bulwark_knight": _draw_bulwark_sprite,
     "rift_caller": _draw_rift_caller_sprite,
     "frost_revenant": _draw_revenant_sprite,
+    "gloom_herald": _draw_herald_sprite,
 
     "mimic": _draw_mimic_sprite,
 

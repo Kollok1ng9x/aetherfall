@@ -181,10 +181,13 @@ from aetherfall.core.companion import (
     manhattan,
 )
 from aetherfall.core.consumables import (
+    ADRENALINE_TURNS,
     CONSUMABLE_ORDER,
     COUNTER_DURATIONS,
     COUNTER_FIELDS,
     EXPIRY_LINES,
+    FATIGUE_DEFENSE_PENALTY,
+    FATIGUE_TURNS,
     FEAST_HEAL,
     HASTE_DEFENSE_PENALTY,
     POISON_ARROW_DAMAGE_PENALTY,
@@ -321,6 +324,12 @@ from aetherfall.core.forge import (
     sacrifice_text,
 )
 from aetherfall.core.fov import compute_fov
+from aetherfall.core.gloom_herald import (
+    ERUPTION_DAMAGE_BONUS,
+    GLOOM_HERALD_KEY,
+    MARK_COOLDOWN,
+    choose_marks,
+)
 from aetherfall.core.gods import (
     PATRONS,
     GodShrine,
@@ -740,6 +749,7 @@ from aetherfall.core.status import (
     cure_negative_statuses,
     cure_status,
     get_status,
+    has_status,
     status_from_template,
     tick_statuses,
 )
@@ -1176,6 +1186,19 @@ def load_enemy_templates() -> dict:
             "boss": True,
             "boss_cycle": 2,
         },
+        "gloom_herald": {
+            "name": "Gloom Herald",
+            "hp": 50,
+            "attack": 7,
+            "defense": 2,
+            "speed": 7,
+            "tier": 3,
+            "color": [105, 85, 165],
+            "ranged_range": 6,
+            "ranged_attack": 6,
+            "boss": True,
+            "boss_cycle": 3,
+        },
         "null_sovereign": {
             "name": "Null Sovereign",
             "hp": 56,
@@ -1421,6 +1444,16 @@ def load_status_templates() -> dict:
             "breaks_on_damage": True,
         },
         "venom": {"name": "Venom", "damage_per_turn": 2, "duration": 4},
+        "adrenaline": {
+            "name": "Adrenaline",
+            "duration": 5,
+            "foes_half_pace": True,
+        },
+        "fatigue": {
+            "name": "Fatigue",
+            "duration": 4,
+            "defense_delta": -2,
+        },
     }
 
 
@@ -2275,6 +2308,11 @@ class Game:
         self.ward_turns = 0
         self.feast_turns = 0
         self._haste_parity = False
+        # Adrenaline (core/consumables.py) is status-driven, not a
+        # counter, but its skipped-phase parity is game state too:
+        # it alternates the enemy phase the status suppresses and
+        # is saved additively beside the haste parity.
+        self._adrenaline_parity = False
         self.wild_magic_surges = 0
         self.wild_magic_last: str | None = None
         # Hero abilities (core/abilities.py): ready-turn per ability
@@ -2416,6 +2454,7 @@ class Game:
         self.ward_turns = 0
         self.feast_turns = 0
         self._haste_parity = False
+        self._adrenaline_parity = False
         self._refresh_buff_modifiers()
 
     def _refresh_buff_modifiers(self) -> None:
@@ -2431,6 +2470,11 @@ class Game:
             haste_turns=self.haste_turns,
             stone_skin_turns=self.stone_skin_turns,
             feast_turns=self.feast_turns,
+        ) + sum(
+            # Status-carried defense deltas (fatigue's crash) fold
+            # in here so the modifier stays derived, never saved.
+            status.defense_delta
+            for status in player.statuses
         )
         player.warded = self.ward_turns > 0
 
@@ -6105,9 +6149,12 @@ class Game:
             ),
             (
                 "Gamepad: dpad/stick move (hold to repeat); "
-                "A confirm/descend, B cancel, X potion,"
+                "A confirm/descend, B cancel, X target, Y wait,"
             ),
-            "Y inventory, LB target, RB bow, Back wait, Start help.",
+            (
+                "LB inventory, RB bow, Back help, Start menu, "
+                "stick-click potion."
+            ),
             (
                 self.t("help_goal", biome=self.biome.name)
                 if self.lang == "pt"
@@ -6386,15 +6433,34 @@ class Game:
                     else "."
                 )
             )
-            lines.append(
-                "At 2/3 and 1/3 HP: stronger, summons aid. "
-                "Hatched slam/charge lands next turn — "
-                "step out or stun it."
-            )
+            if enemy.key == GLOOM_HERALD_KEY:
+                lines.append(
+                    "At 2/3 and 1/3 HP: stronger, summons aid. "
+                    "Its gloom marks hatch around you and erupt "
+                    "next turn — step off them or stun it."
+                )
+            else:
+                lines.append(
+                    "At 2/3 and 1/3 HP: stronger, summons aid. "
+                    "Hatched slam/charge lands next turn — "
+                    "step out or stun it."
+                )
             if enemy.boss_telegraph_kind:
                 lines.append(
                     f"Intent: {enemy.boss_telegraph_kind} wound up — "
                     "the hatched tiles are hit next turn!"
+                )
+        if enemy.key == GLOOM_HERALD_KEY:
+            lines.append(
+                "Gloom marks: every few turns it marks the floor "
+                "around you; the marked tiles erupt at the start "
+                "of its next turn. One tile beside you is always "
+                "left unmarked."
+            )
+            if enemy.herald_marks:
+                lines.append(
+                    "Intent: gloom marks are laid — the hatched "
+                    "tiles erupt next turn!"
                 )
         if enemy.key == FROST_REVENANT_KEY:
             if enemy.boss_phase_triggered:
@@ -7727,6 +7793,7 @@ class Game:
             "ward_turns": self.ward_turns,
             "feast_turns": self.feast_turns,
             "haste_parity": self._haste_parity,
+            "adrenaline_parity": self._adrenaline_parity,
 
             "crafts_made": self.crafts_made,
 
@@ -8092,6 +8159,12 @@ class Game:
         if not isinstance(haste_parity, bool):
             raise SaveError("Save field 'haste_parity' must be true or false.")
         game._haste_parity = haste_parity
+        adrenaline_parity = data.get("adrenaline_parity", False)
+        if not isinstance(adrenaline_parity, bool):
+            raise SaveError(
+                "Save field 'adrenaline_parity' must be true or false."
+            )
+        game._adrenaline_parity = adrenaline_parity
 
         # Crafting count is additive: older saves load with none.
         # (Crafted items themselves ride the inventory/item fields.)
@@ -10234,7 +10307,7 @@ class Game:
         else:
             if not self.coop:
                 self.turn_count += 1
-            self.log.extend(tick_statuses(self.player))
+            self._tick_hero_statuses()
         if not self.player.is_alive:
             self._announce_death()
             if self.coop and not self.party_defeated:
@@ -10658,9 +10731,10 @@ class Game:
         by their data ``boss_cycle`` order: the first boss floor
         (level 5) gets cycle 0 (the Aether Warden), level 10 cycle 1
         (the Pyre Tyrant), level 15 cycle 2 (the Rime Revenant),
-        level 20 cycle 0 again, and so on, so consecutive boss
-        fights never repeat the same enemy (depth 20/40/... is
-        the final boss instead, unless opted out). A boss
+        level 25 cycle 3 (the Gloom Herald), and so on, so
+        consecutive boss fights never repeat the same enemy (depth
+        20/40/... is the final boss instead, unless opted out, and
+        those floors do not consume a rotation slot). A boss
 
         template without ``boss_cycle`` sorts first (cycle 0), and
         the key breaks ties, keeping selection deterministic for any
@@ -10681,18 +10755,32 @@ class Game:
         )
         if not boss_keys:
             return None
-        boss_number = self.level // 5
-        key = boss_keys[(boss_number - 1) % len(boss_keys)]
         # Endgame (core/endgame.py): at depth 20 (and every 20
         # after) the final boss holds the floor instead of the
         # cycle boss, unless opted out (--no-final-boss). A data
         # file without the final boss falls back to the cycle.
-        if (
-            self.final_boss
-            and is_final_boss_depth(self.level)
-            and FINAL_BOSS_KEY in templates
-        ):
+        final_holds = self.final_boss and FINAL_BOSS_KEY in templates
+        if final_holds and is_final_boss_depth(self.level):
             key = FINAL_BOSS_KEY
+            # The Sovereign keeps the plain depth-based scaling it
+            # has always had; only the cycle count skips its floors.
+            boss_number = self.level // 5
+        else:
+            # The rotation count skips final-boss floors: the
+            # Sovereign interrupts the cycle without consuming a
+            # slot. A plain level // 5 count would park the fourth
+            # cycle boss on depths 20/40/... — always Sovereign
+            # floors — and the Gloom Herald would never be met in
+            # a default run.
+            if final_holds:
+                boss_number = sum(
+                    1
+                    for floor in range(5, self.level + 1, 5)
+                    if not is_final_boss_depth(floor)
+                )
+            else:
+                boss_number = self.level // 5
+            key = boss_keys[(boss_number - 1) % len(boss_keys)]
         template = templates[key]
         last = self.rooms[-1]
         room_tiles = [
@@ -10764,7 +10852,11 @@ class Game:
     def boss_danger_tiles(self) -> list[tuple[int, int]]:
         """Hatched tiles of the boss's pending special, if any."""
         boss = self.living_boss()
-        if boss is None or not boss.boss_telegraph_kind:
+        if boss is None:
+            return []
+        if boss.key == GLOOM_HERALD_KEY and boss.herald_marks:
+            return list(boss.herald_marks)
+        if not boss.boss_telegraph_kind:
             return []
         return danger_tiles(
             boss.boss_telegraph_kind,
@@ -10775,6 +10867,10 @@ class Game:
     def _clear_boss_telegraph(self, boss: Fighter) -> None:
         boss.boss_telegraph_kind = ""
         boss.boss_telegraph_target = (-1, -1)
+        # Pending gloom marks are a telegraph too: whatever cancels
+        # a wound-up special (stun, phase change, the boss falling)
+        # clears them, so they can never erupt unannounced.
+        boss.herald_marks = ()
 
     def _spawn_boss_adds(self, boss: Fighter, phase: int) -> list[str]:
         """Summon the phase's fixed add pair beside the boss.
@@ -10869,7 +10965,8 @@ class Game:
             or manhattan <= ENEMY_AGGRO_RANGE
             or boss.alerted_turns > 0
         )
-        if not engaged and not boss.boss_telegraph_kind:
+        if not engaged and not boss.boss_telegraph_kind \
+                and not boss.herald_marks:
             return False
         if engaged:
             boss.boss_fight_turns += 1
@@ -10916,6 +11013,10 @@ class Game:
                 self.log.append(line)
             self._play("boss")
             return True
+        if boss.key == GLOOM_HERALD_KEY:
+            # The Herald never slams or charges: its special is
+            # the gloom-mark cycle in core/gloom_herald.py.
+            return self._herald_mechanics_turn(boss)
         if boss.boss_telegraph_kind:
             self._resolve_boss_special(boss)
             return True
@@ -10965,6 +11066,73 @@ class Game:
                 self._play("aim")
                 return True
         return False
+
+    def _herald_mechanics_turn(self, boss: Fighter) -> bool:
+        """The Gloom Herald's mark/erupt cycle for one enemy phase.
+
+        Pending marks erupt first (the hero had a full turn to
+        step clear); otherwise the Herald cools down, and only
+        marks while the hero can see it, so the hatched tiles are
+        always a fair, readable warning. Returns True when the
+        Herald's action is spent (eruption or wind-up); False lets
+        the normal ranged/melee logic run. See
+        core/gloom_herald.py.
+        """
+        if boss.herald_marks:
+            marks = boss.herald_marks
+            boss.herald_marks = ()
+            boss.boss_special_cooldown = MARK_COOLDOWN
+            hero = self.player.position
+            if hero in marks and not self._dash_i_frames:
+                hp_before = self.player.hp
+                message = resolve_attack(
+                    boss,
+                    self.player,
+                    damage_value=boss.attack + ERUPTION_DAMAGE_BONUS,
+                    verb="calls the gloom down on",
+                )
+                self.log.append(message)
+                self._note_hero_damage(boss, hp_before)
+                self._note_attack(boss, self.player)
+                self._play("player_hurt")
+            elif hero in marks:
+                self.log.append(
+                    f"{boss.name}'s gloom erupts — and whistles "
+                    "past your dash!"
+                )
+                self._play("aim")
+            else:
+                self.log.append(
+                    f"{boss.name}'s gloom erupts on empty floor!"
+                )
+            return True
+        if boss.boss_special_cooldown > 0:
+            boss.boss_special_cooldown -= 1
+            return False
+        if boss.position not in self.visible:
+            return False
+        walkable = {
+            (x, y)
+            for y, row in enumerate(self.grid)
+            for x, tile in enumerate(row)
+            if tile == FLOOR
+        }
+        blocked = {
+            enemy.position for enemy in self.enemies if enemy.is_alive
+        }
+        boss.herald_marks = choose_marks(
+            self.player.position,
+            walkable,
+            blocked,
+            boss.boss_fight_turns,
+        )
+        boss.aiming = False
+        self.log.append(
+            f"{boss.name} tolls its bell — gloom pools on the "
+            "hatched tiles around you! Step clear before they erupt!"
+        )
+        self._play("aim")
+        return True
 
     def _resolve_boss_special(self, boss: Fighter) -> None:
         """Land (or whiff) the pending slam/charge, then cool down."""
@@ -12325,6 +12493,30 @@ class Game:
                 "defense."
             )
             self._play("potion")
+        elif key == "adrenaline_draught":
+            # Status-driven, not a counter: the adrenaline status
+            # is the timer (half-pace foes in _enemy_phase), and
+            # its expiry crashes into fatigue in _tick_hero_statuses.
+            # A live ward turns the status aside like any other;
+            # the draught is still spent, as with a warded potion.
+            self._adrenaline_parity = False
+            template = status_template("adrenaline")
+            message = (
+                apply_status(self.player, template)
+                if template is not None
+                else None
+            )
+            if has_status(self.player, "adrenaline"):
+                self.log.append(
+                    f"You drink the {spec.name} — your heart "
+                    f"hammers: foes act every other turn for "
+                    f"{ADRENALINE_TURNS} turns, but the crash "
+                    f"brings fatigue (-{FATIGUE_DEFENSE_PENALTY} "
+                    f"defense for {FATIGUE_TURNS} turns)."
+                )
+            elif message:
+                self.log.append(message)
+            self._play("potion")
         elif key == "stone_skin_elixir":
             self.log.append(
                 f"You drink a {spec.name} — "
@@ -12400,6 +12592,38 @@ class Game:
                     self.log.append(line)
         self._refresh_buff_modifiers()
 
+    def _tick_hero_statuses(self) -> None:
+        """Tick the hero's statuses for one finished hero turn.
+
+        The one hero-side consequence of a tick lives here: when
+        adrenaline runs out, the crash lands as fatigue in the same
+        tick, so the defense penalty already applies to the enemy
+        phase that follows. A ward raised after drinking turns the
+        fatigue aside like any other status (``apply_status`` says
+        so, and its line is logged instead). Modifiers refresh
+        either way, since a status delta may have started or ended.
+        """
+        had_adrenaline = has_status(self.player, "adrenaline")
+        self.log.extend(tick_statuses(self.player))
+        if (
+            had_adrenaline
+            and self.player.is_alive
+            and not has_status(self.player, "adrenaline")
+        ):
+            self._adrenaline_parity = False
+            template = status_template("fatigue")
+            if template is not None:
+                message = apply_status(self.player, template)
+                if has_status(self.player, "fatigue"):
+                    self.log.append(
+                        "The adrenaline crash hits — fatigue sets "
+                        f"in (-{FATIGUE_DEFENSE_PENALTY} defense "
+                        f"for {FATIGUE_TURNS} turns)."
+                    )
+                elif message:
+                    self.log.append(message)
+        self._refresh_buff_modifiers()
+
     def _enemy_phase(self) -> None:
         """Enemy phase, halved while hasted, then buff counters tick.
 
@@ -12415,6 +12639,23 @@ class Game:
                 if self.player.is_alive:
                     self.log.append(
                         "Haste! You act again before foes can move."
+                    )
+                self._tick_consumable_buffs()
+                return
+        if any(
+            status.foes_half_pace for status in self.player.statuses
+        ):
+            # Adrenaline: the same cadence lever as haste, driven
+            # by the status instead of a counter, on its own parity
+            # (with both up, foes act one phase in four — buffs
+            # stack, as elsewhere). The status ticks with the hero,
+            # never here, so a skipped phase does not burn it.
+            self._adrenaline_parity = not self._adrenaline_parity
+            if self._adrenaline_parity:
+                if self.player.is_alive:
+                    self.log.append(
+                        "Adrenaline! You act again before foes "
+                        "can move."
                     )
                 self._tick_consumable_buffs()
                 return
@@ -13020,7 +13261,7 @@ class Game:
         self.cancel_targeting(log=False)
         if not self.coop:
             self.turn_count += 1
-        self.log.extend(tick_statuses(self.player))
+        self._tick_hero_statuses()
         if not self.player.is_alive:
             self._announce_death()
             if self.coop and not self.party_defeated:
@@ -15551,7 +15792,7 @@ class Game:
             return
         if not self.coop:
             self.turn_count += 1
-        self.log.extend(tick_statuses(self.player))
+        self._tick_hero_statuses()
         if not self.player.is_alive:
             self._update_quest()
             self._announce_death()
@@ -16542,6 +16783,23 @@ class Game:
                 f"VENOMED ({venom.turns_remaining} turns "
                 f"{pip_text(venom.turns_remaining)})"
 
+            )
+        # Adrenaline and its fatigue crash are real statuses, so
+        # they ride this line like the other statuses (the fatigue
+        # line states its defense cut, never color alone).
+        adrenaline = get_status(self.player, "adrenaline")
+        if adrenaline is not None:
+            effects.append(
+                f"ADRENALINE (foes half pace, "
+                f"{adrenaline.turns_remaining} turns "
+                f"{pip_text(adrenaline.turns_remaining)})"
+            )
+        fatigue = get_status(self.player, "fatigue")
+        if fatigue is not None:
+            effects.append(
+                f"FATIGUED ({fatigue.defense_delta:+d} defense, "
+                f"{fatigue.turns_remaining} turns "
+                f"{pip_text(fatigue.turns_remaining)})"
             )
         if is_wild_depth(self.level) and not self.tutorial_active:
             # Telegraphed risk: the exact surge chance rides the
@@ -19923,9 +20181,9 @@ def handle_key(
         if game.overlay == "use_item" and not game.choosing_difficulty:
             digit_keys = {
                 pygame.K_1: 0, pygame.K_2: 1, pygame.K_3: 2,
-                pygame.K_4: 3, pygame.K_5: 4,
+                pygame.K_4: 3, pygame.K_5: 4, pygame.K_6: 5,
                 pygame.K_KP1: 0, pygame.K_KP2: 1, pygame.K_KP3: 2,
-                pygame.K_KP4: 3, pygame.K_KP5: 4,
+                pygame.K_KP4: 3, pygame.K_KP5: 4, pygame.K_KP6: 5,
             }
             if key in digit_keys:
                 item_key = USABLE_CONSUMABLES[digit_keys[key]]
@@ -20773,15 +21031,19 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
     """Dispatch one gamepad intent with handle_key's state rules.
 
     Mirrors the keyboard: while an overlay is open only
-    confirm/cancel (close), inventory/help (switch or close), and
+    confirm/cancel (close), inventory/help (switch or close),
+    pause with the settings overlay open (close it), and
     target-in-inspect (cycle) act, and everything else waits; on
     the difficulty menu confirm starts on Normal (confirming a
     seed entry first) and cancel backs out of seed entry, so a pad
     can never soft-lock run start. In game, move/wait/potion/bow
     spend turns exactly like their keys, confirm shoots while
-    targeting and otherwise descends (the Enter key's job), and
-    overlays/targeting/cancel stay free. There is deliberately no
-    pad restart/save/load. Always returns the same game object.
+    targeting and otherwise descends (the Enter key's job), X
+    enters/cycles targeting but never fires on its own (the Tab
+    key's job), Start opens the settings menu — the pad's pause,
+    a free overlay — and overlays/targeting/cancel stay free.
+    There is deliberately no pad restart/save/load. Always
+    returns the same game object.
     """
     kind = intent.kind
     if game.overlay is not None:
@@ -20789,6 +21051,8 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
             game.close_overlay()
         elif kind in ("inventory", "help"):
             game.toggle_overlay(kind)
+        elif kind == "pause" and game.overlay == "settings":
+            game.toggle_overlay("settings")
         elif kind == "target" and game.overlay == "inspect":
             game.cycle_inspect()
         return game
@@ -20801,10 +21065,14 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
                 game.seed_entry = ""
             elif kind in ("inventory", "help"):
                 game.toggle_overlay(kind)
+            elif kind == "pause":
+                game.toggle_overlay("settings")
         elif kind == "confirm":
             game.choose_difficulty(DEFAULT_DIFFICULTY)
         elif kind in ("inventory", "help"):
             game.toggle_overlay(kind)
+        elif kind == "pause":
+            game.toggle_overlay("settings")
         return game
     if kind == "move":
         game.player_move(intent.dx, intent.dy)
@@ -20823,6 +21091,8 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
         game.cycle_target()
     elif kind in ("inventory", "help"):
         game.toggle_overlay(kind)
+    elif kind == "pause":
+        game.toggle_overlay("settings")
     elif kind == "wait":
         game.wait()
     return game

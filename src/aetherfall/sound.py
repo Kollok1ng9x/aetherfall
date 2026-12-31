@@ -96,6 +96,7 @@ ENEMY_VOICE_CUES = {
     "bulwark_knight": "voice_bulwark_knight",
     "rift_caller": "voice_rift_caller",
     "frost_revenant": "voice_frost_revenant",
+    "gloom_herald": "voice_gloom_herald",
     "null_sovereign": "voice_null_sovereign",
 }
 
@@ -106,6 +107,7 @@ BOSS_ROAR_CUES = {
     "aether_warden": "roar_aether_warden",
     "pyre_tyrant": "roar_pyre_tyrant",
     "frost_revenant": "roar_frost_revenant",
+    "gloom_herald": "roar_gloom_herald",
     "null_sovereign": "roar_null_sovereign",
 }
 

@@ -2,9 +2,14 @@
 
 The keyboard path (``handle_key``) is untouched; this module only
 turns pad state into small intent values that ``handle_gamepad``
-dispatches with the same menu/overlay/game rules. Button indices
-follow the SDL standard layout most pads report through pygame
-(Xbox-style names in the help text):
+dispatches with the same menu/overlay/game rules. The layout
+mirrors the keyboard contract on the SDL standard layout most
+pads report through pygame (Xbox-style names in the help text):
+every pad job is a keyboard job — confirm is Enter's, cancel is
+Esc's, targeting is Tab's (enter/cycle only; a shot is always a
+separate confirm), wait is Space's, inventory/help are I/F1's,
+and Start opens the settings menu, the pad's pause (an overlay:
+free, and the world waits while it is open).
 
 ===  ========  ==============================================
  #   button    intent
@@ -12,21 +17,25 @@ follow the SDL standard layout most pads report through pygame
  0   A         confirm (menu start, overlay close, shoot while
                targeting, descend in game)
  1   B         cancel (close overlay, cancel targeting/seed)
- 2   X         potion (heal)
- 3   Y         inventory overlay
- 4   LB        cycle bow target (cycles inspect in that overlay)
- 5   RB        bow (shoot)
- 6   Back      wait a turn
- 7   Start     help overlay
+ 2   X         target (enter/cycle bow targeting, like Tab)
+ 3   Y         wait a turn
+ 4   LB        inventory overlay
+ 5   RB        bow (shoot: quick shot, or confirm the selected
+               target while targeting)
+ 6   Back      help overlay
+ 7   Start     pause/menu (settings overlay)
+ 8   L3        potion (heal; left-stick click)
 ===  ========  ==============================================
 
-The dpad (hat 0) and the left stick (axes 0/1) both move. A fresh
-direction moves immediately; holding it repeats after
-``REPEAT_DELAY_MS`` and then every ``REPEAT_INTERVAL_MS`` — each
-repeat is a full turn, so the cadence stays deliberate. Diagonal
-input resolves to one cardinal direction (the stick's dominant
-axis; for the dpad, the component pressed most recently), because
-movement is four-way. Hotplug is the caller's job: drop the pad's
+The layout is fixed: ``keybindings.json`` remaps keyboard keys
+only, so a pad behaves the same on every machine. The dpad (hat
+0) and the left stick (axes 0/1) both move. A fresh direction
+moves immediately; holding it repeats after ``REPEAT_DELAY_MS``
+and then every ``REPEAT_INTERVAL_MS`` — each repeat is a full
+turn, so the cadence stays deliberate. Diagonal input resolves
+to one cardinal direction (the stick's dominant axis; for the
+dpad, the component pressed most recently), because movement is
+four-way. Hotplug is the caller's job: drop the pad's
 ``GamepadState`` on ``JOYDEVICEREMOVED`` so a held direction can
 never stick, and create a fresh one on ``JOYDEVICEADDED``.
 """
@@ -44,12 +53,13 @@ REPEAT_INTERVAL_MS = 150
 BUTTON_INTENTS = {
     0: "confirm",  # A
     1: "cancel",  # B
-    2: "potion",  # X
-    3: "inventory",  # Y
-    4: "target",  # LB
+    2: "target",  # X
+    3: "wait",  # Y
+    4: "inventory",  # LB
     5: "bow",  # RB
-    6: "wait",  # Back / View
-    7: "help",  # Start / Menu
+    6: "help",  # Back / View
+    7: "pause",  # Start / Menu
+    8: "potion",  # left-stick click (L3)
 }
 
 
