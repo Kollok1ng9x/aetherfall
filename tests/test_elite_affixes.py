@@ -81,7 +81,7 @@ def open_game():
 def test_affixes_load_from_data_file():
     affixes = load_affix_settings()
     assert [a.key for a in affixes] == [
-        "vampiric", "thorns", "swift", "armored", "explosive",
+        "vampiric", "thorns", "swift", "armored", "explosive", "barbed",
     ]
     # One distinct shape badge per affix: never color alone.
     assert len({a.marker for a in affixes}) == len(affixes)
