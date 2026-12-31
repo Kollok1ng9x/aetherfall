@@ -105,7 +105,7 @@ shows your active bindings.
 | R | Restart (back to the menu) |
 | Esc | Cancel targeting/dash, close overlays |
 
-Menu keys are fixed: **4/5/6/7/8** pick a class, **1/2/3** start on
+Menu keys are fixed: **4/5/6/7/8/9** pick a class, **1/2/3** start on
 Story/Normal/Hard, **S** seed entry, **D** daily, **W** weekly,
 **0** tutorial.
 
@@ -121,6 +121,7 @@ every class the same floors.
 | Pyromancer | 34 | 7 | 1 | 11 | Potion, bow, 18 arrows, smoke bomb | Ember arrows: +1 bow damage |
 | Shadow | 32 | 8 | 1 | 11 | Potion, bow, 8 arrows, blink scroll | First strike: +3 melee once per floor |
 | Stormcaller | 36 | 8 | 1 | 11 | Potion, bow, 12 arrows | Chain lightning: kills arc half damage to a foe within 2 tiles |
+| Ranger | 36 | 7 | 1 | 11 | Potion, bow, 20 arrows | Deadeye: +1 bow damage, +1 bow range |
 
 Both abilities are shared by every class (only the names change):
 
@@ -162,6 +163,13 @@ bosses rotate:
   tiles around you, and the marked tiles erupt at the start of its
   next turn. One tile beside you is always left unmarked — step
   there. Base HP 50, attack 7, defense 2.
+- **Embermancer** — a brazier-crowned fire caster (first met at
+  depth 30) whose threat is also the floor: every few turns it
+  kindles a cross of tiles around you — your tile and the ones
+  beside it — and the kindled tiles erupt at the start of its next
+  turn. One tile beside you is always left unkindled, and the
+  diagonals are never kindled — step there. Between eruptions it
+  keeps up a plain ranged attack. Base HP 52, attack 8, defense 2.
 - **Null Sovereign** — the final boss waiting at depth 20 (and
   every 20 floors after): the toughest crown in the deep, ranged
   and freezing. Base HP 56, attack 10, defense 2.
@@ -193,7 +201,7 @@ Seventeen types, tiered by depth (full stats and field notes in the
 - **Tier 3** — Frost Wraith (ranged freeze), Obsidian Golem (slow,
   heavily armored), Bulwark Knight (a shield wall that guards its
   neighbours), Rift Caller (summons imps from the deep), plus the
-  four bosses.
+  five bosses.
 
 From level 3, any non-boss enemy can spawn **elite** (star marker,
 `Elite` name prefix): much tougher, always drops a health potion,
@@ -313,6 +321,15 @@ automatically and drop what they replaced.
   stake — or keep your gold, and the worst roll also curses you
   (Fatigue: -2 defense for 4 turns). It is never a mimic; mimics
   only ever guard secret-room caches.
+- **Portals** (level 3+, some non-boss floors): a linked pair of
+  gates (`Θ`) stands in two different rooms. Step onto one gate
+  and you step out of its twin in the same move — the turn is
+  spent as usual, so enemies still act. The pair works both
+  ways and lasts the whole floor. If something stands on the
+  far gate, the portal refuses rather than land you on top of
+  it; step away and try again once the way is clear. Only
+  heroes use portals — enemies never do, and a foe standing on
+  a gate is just standing on floor.
 - **Traps** hide until you step beside one: spikes (6 damage),
   snares (stun), dart traps (click, then fire down their row next
   turn — step up or down), alarm bells (alert nearby enemies), and
