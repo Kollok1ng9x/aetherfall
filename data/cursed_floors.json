@@ -1,0 +1,1 @@
+{"cursed_floor":{"chance":0.3,"description":"From level 4, some non-boss floors are cursed with one of Gloom (shorter sight), Frailty (-1 defense), or Thirst (potions heal 25% less); cursed floors hold one extra chest and enemies drop gold more often.","drop_chance_bonus":0.15,"frailty_defense_penalty":1,"gloom_fov_radius":5,"min_level":4,"thirst_heal_fraction":0.75}}
