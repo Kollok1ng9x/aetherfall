@@ -226,7 +226,8 @@ def test_place_forge_shrine_rules():
         for seed in range(40)
     }
     assert offers == {
-        "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand"
+        "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand",
+        "voidbrand",
     }
     # No legal enchantment at all: no shrine, rather than a dead one.
     assert (
@@ -309,6 +310,7 @@ def test_generation_forge_shrines_from_level_three():
                 "frostbrand",
                 "stormbrand",
                 "venombrand",
+                "voidbrand",
             )
     # 30% chance: some floors, not every floor.
     assert 30 <= present <= 90
@@ -457,18 +459,18 @@ def test_duplicate_offer_rerolls_on_step_and_sticks():
     game.gold = 300
     game.player_move(1, 0)
     # The forge re-rolled its offer once, to a different legal
-    # weapon enchantment (stormbrand, with the current pool and
-    # the game's seeded stream; it was lifesteal before
-    # venombrand joined the pool).
+    # weapon enchantment (venombrand, with the current pool and
+    # the game's seeded stream; it was stormbrand before
+    # voidbrand joined the pool).
     assert altar.offer_rerolled
-    assert altar.offered_enchant == "stormbrand"
+    assert altar.offered_enchant == "venombrand"
     # Closing and reopening never re-rolls or changes the offer.
     assert game.decline_forge_shrine()
     game.player_move(-1, 0)
     game.player_move(1, 0)
-    assert altar.offered_enchant == "stormbrand"
+    assert altar.offered_enchant == "venombrand"
     assert game.choose_forge_shrine()
-    assert game.player.weapon_enchant == "stormbrand"
+    assert game.player.weapon_enchant == "venombrand"
 
 
 def test_void_offer_when_nothing_else_is_legal():
@@ -666,7 +668,8 @@ def test_save_load_preserves_forge_shrine_offer_and_state():
     assert loaded.shrines == game.shrines
     altar = next(s for s in loaded.shrines if s.effect == "forge")
     assert altar.offered_enchant in (
-        "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand"
+        "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand",
+        "voidbrand",
     )
     assert not altar.spent and not altar.offer_rerolled
 

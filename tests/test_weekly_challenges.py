@@ -12,6 +12,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 import pytest
 
+from aetherfall.core.combat import Fighter, resolve_attack
 from aetherfall.core.cursed_floors import (
     forced_floor_curse,
     roll_floor_curse,
@@ -28,24 +29,41 @@ from aetherfall.core.records import (
 )
 from aetherfall.core.seeds import MAX_SEED, weekly_seed
 from aetherfall.core.weekly_challenges import (
+    EXPANSION_MONDAY,
     WEEKLY_MODIFIERS,
     golden_drop_chance,
+    hoarders_chest_loot,
     modifier_for_week,
     week_from_key,
     week_from_weekly_seed,
     week_key,
+    weekly_enemy_speed,
+    weekly_hero_attack,
+    weekly_hero_defense,
     weekly_modifier_for_key,
     weekly_potion_heal,
 )
-from aetherfall.main import Game, SaveError, handle_key, parse_cli_args
+from aetherfall.main import (
+    Game,
+    SaveError,
+    handle_key,
+    load_enemy_templates,
+    parse_cli_args,
+)
 
-# Rotation anchors: the first six Mondays of 2026 cover the set.
+# Rotation anchors: the first six Mondays of 2026 cover the
+# legacy set; the first four Mondays of the expanded rotation
+# (from 2027-W01) debut the four new modifiers in order.
 BLOOD_MONDAY = date(2026, 1, 5)    # 2026-W02, blood_moon
 CURSED_MONDAY = date(2026, 1, 12)  # 2026-W03, cursed_depths
 NIGHT_MONDAY = date(2026, 1, 19)   # 2026-W04, eternal_night
 GOLD_MONDAY = date(2026, 1, 26)    # 2026-W05, golden_fever
 BITTER_MONDAY = date(2026, 2, 2)   # 2026-W06, bitter_cup
 SWARM_MONDAY = date(2026, 2, 9)    # 2026-W07, swarm
+GLASS_MONDAY = date(2027, 1, 4)    # 2027-W01, glass_cannon
+HOARD_MONDAY = date(2027, 1, 11)   # 2027-W02, hoarders_dream
+SWIFT_MONDAY = date(2027, 1, 18)   # 2027-W03, swift_descent
+WIND_MONDAY = date(2027, 1, 25)    # 2027-W04, second_wind
 MONDAYS = {
     "blood_moon": BLOOD_MONDAY,
     "cursed_depths": CURSED_MONDAY,
@@ -53,6 +71,10 @@ MONDAYS = {
     "golden_fever": GOLD_MONDAY,
     "bitter_cup": BITTER_MONDAY,
     "swarm": SWARM_MONDAY,
+    "glass_cannon": GLASS_MONDAY,
+    "hoarders_dream": HOARD_MONDAY,
+    "swift_descent": SWIFT_MONDAY,
+    "second_wind": WIND_MONDAY,
 }
 
 
@@ -117,9 +139,9 @@ def test_rotation_covers_the_set_and_neighbours_differ():
     monday = date(2026, 1, 5)
     keys = [
         modifier_for_week(monday + timedelta(weeks=w)).key
-        for w in range(len(WEEKLY_MODIFIERS))
+        for w in range(6)
     ]
-    assert sorted(keys) == sorted(m.key for m in WEEKLY_MODIFIERS)
+    assert sorted(keys) == sorted(m.key for m in WEEKLY_MODIFIERS[:6])
     for first, second in itertools.pairwise(keys):
         assert first != second
     # The rotation is a pure function of the week: same all week.
@@ -128,11 +150,53 @@ def test_rotation_covers_the_set_and_neighbours_differ():
         assert modifier_for_week(start) is modifier_for_week(
             start + timedelta(days=6)
         )
-    assert len(WEEKLY_MODIFIERS) == 6
+    assert len(WEEKLY_MODIFIERS) == 10
     assert weekly_modifier_for_key("blood_moon") is modifier_for_week(
         BLOOD_MONDAY
     )
     assert weekly_modifier_for_key("nope") is None
+
+
+def test_legacy_weeks_keep_their_original_modifiers():
+    # Every Monday through the last legacy week recomputes to
+    # the original six-rotation's answer: the 2027 expansion
+    # never rewrites a week that was played (or playable) under
+    # the old schedule.
+    monday = date(2025, 1, 6)
+    while monday <= date(2026, 12, 28):
+        legacy_index = monday.toordinal() // 7 % 6
+        assert modifier_for_week(monday) is WEEKLY_MODIFIERS[legacy_index]
+        monday += timedelta(weeks=1)
+    # The week current when the expansion landed is untouched.
+    assert modifier_for_week(date(2026, 12, 28)).key == "golden_fever"
+    assert modifier_for_week(date(2026, 12, 31)).key == "golden_fever"
+
+
+def test_expanded_rotation_covers_ten_and_debuts_glass_cannon():
+    keys = [
+        modifier_for_week(EXPANSION_MONDAY + timedelta(weeks=w)).key
+        for w in range(len(WEEKLY_MODIFIERS))
+    ]
+    assert keys[0] == "glass_cannon"
+    assert sorted(keys) == sorted(m.key for m in WEEKLY_MODIFIERS)
+    for first, second in itertools.pairwise(keys):
+        assert first != second
+    # The cycle repeats every ten weeks, the boundary week
+    # differs from the last legacy week, and the modifier is
+    # the same all week on both sides of the boundary.
+    assert (
+        modifier_for_week(EXPANSION_MONDAY + timedelta(weeks=10)).key
+        == "glass_cannon"
+    )
+    assert (
+        modifier_for_week(EXPANSION_MONDAY - timedelta(weeks=1)).key
+        == "golden_fever"
+    )
+    for w in range(-2, 12):
+        start = EXPANSION_MONDAY + timedelta(weeks=w)
+        assert modifier_for_week(start) is modifier_for_week(
+            start + timedelta(days=6)
+        )
 
 
 def test_modifier_anchors():
@@ -296,6 +360,160 @@ def test_golden_fever_week_pays_more_gold_for_the_same_kills():
         return total
 
     assert total_gold(True) > total_gold(False)
+
+
+# -- the 2027 set: Glass Cannon, Hoarder's Dream, Swift Descent, ---------------
+# -- Second Wind ---------------------------------------------------------------
+
+
+def test_glass_cannon_hero_math_and_defense_floor():
+    glass = weekly_modifier_for_key("glass_cannon")
+    assert weekly_hero_attack(8, glass) == 10
+    assert weekly_hero_defense(2, glass) == 1
+    assert weekly_hero_defense(1, glass) == 0
+    assert weekly_hero_defense(0, glass) == 0  # floored, never negative
+    swarm = weekly_modifier_for_key("swarm")
+    assert weekly_hero_attack(8, swarm) == 8
+    assert weekly_hero_defense(1, swarm) == 1
+    assert weekly_hero_attack(8, None) == 8
+    assert weekly_hero_defense(1, None) == 1
+
+
+def test_glass_cannon_week_hero_stats_and_damage():
+    plain = Game(seed=weekly_seed(GLASS_MONDAY), difficulty="normal")
+    glass = weekly_game(GLASS_MONDAY)
+    glass.choose_difficulty("normal")
+    assert glass.seed == plain.seed
+    assert glass.player.attack == plain.player.attack + 2
+    assert glass.player.defense == max(0, plain.player.defense - 1)
+
+    # The bonus rides the base stat, so it flows through the
+    # melee funnel (equipped weapon and all) for exactly +2.
+    def hit(hero):
+        target = Fighter(
+            name="Dummy", hp=100, max_hp=100, attack=1, defense=0,
+            speed=1, position=(0, 0), color=(1, 2, 3),
+        )
+        resolve_attack(hero, target)
+        return 100 - target.hp
+
+    assert hit(glass.player) == hit(plain.player) + 2
+    assert "GLASS CANNON" in glass.hud_lines()[2]
+
+
+def test_hoarders_chest_loot_doubles_contents_not_gear():
+    loot = {"gear_key": "sword_2", "consumables": ["a", "b"], "arrows": 6}
+    dream = weekly_modifier_for_key("hoarders_dream")
+    doubled = hoarders_chest_loot(loot, dream)
+    assert doubled["gear_key"] == "sword_2"  # the prize stays singular
+    assert doubled["consumables"] == ["a", "b", "a", "b"]
+    assert doubled["arrows"] == 12
+    assert loot["consumables"] == ["a", "b"]  # the roll itself untouched
+    # Other weeks pass the very same dict through, byte-identical.
+    assert hoarders_chest_loot(loot, None) is loot
+    assert hoarders_chest_loot(loot, weekly_modifier_for_key("swarm")) is loot
+
+
+def test_hoarders_dream_week_doubles_the_boss_chest():
+    def boss_chest(modifier_key):
+        if modifier_key is None:
+            game = Game(seed=11, difficulty="normal")
+        else:
+            game = Game(
+                seed=11, weekly=True, weekly_modifier=modifier_key,
+                weekly_date=HOARD_MONDAY, difficulty="normal",
+            )
+        game.level = 5
+        game._generate_level()
+        boss = game.living_boss()
+        assert boss is not None
+        boss.hp = 0
+        game._check_boss_defeat()
+        assert game.boss_chest is not None
+        return game.boss_chest
+
+    plain = boss_chest(None)
+    dream = boss_chest("hoarders_dream")
+    assert dream["gear_key"] == plain["gear_key"]
+    assert dream["consumables"] == plain["consumables"] * 2
+    assert dream["arrows"] == plain["arrows"] * 2
+    # A non-hoarder weekly's chest is the plain chest.
+    swarm = boss_chest("swarm")
+    assert swarm["consumables"] == plain["consumables"]
+    assert swarm["arrows"] == plain["arrows"]
+
+
+def test_hoarders_dream_week_doubles_the_cursed_chest_too():
+    # Composition: the doubling rides the curse system's own
+    # chest — same tile, same gear, doubled contents.
+    found = None
+    for seed in range(400):
+        game = Game(seed=seed, difficulty="normal")
+        game.level = 6
+        game._generate_level()
+        if game.cursed_chest is not None:
+            found = (seed, game.cursed_chest)
+            break
+    assert found is not None
+    seed, plain_chest = found
+    dream = Game(
+        seed=seed, weekly=True, weekly_modifier="hoarders_dream",
+        weekly_date=HOARD_MONDAY, difficulty="normal",
+    )
+    dream.level = 6
+    dream._generate_level()
+    assert dream.cursed_chest is not None
+    assert dream.cursed_chest["position"] == plain_chest["position"]
+    assert dream.cursed_chest["gear_key"] == plain_chest["gear_key"]
+    assert dream.cursed_chest["consumables"] == (
+        plain_chest["consumables"] * 2
+    )
+    assert dream.cursed_chest["arrows"] == plain_chest["arrows"] * 2
+
+
+def test_swift_descent_speed_math():
+    swift = weekly_modifier_for_key("swift_descent")
+    assert weekly_enemy_speed(9, swift) == 10
+    assert weekly_enemy_speed(9, None) == 9
+    assert weekly_enemy_speed(9, weekly_modifier_for_key("swarm")) == 9
+
+
+def test_swift_descent_week_foes_carry_plus_one_speed():
+    plain = Game(seed=weekly_seed(SWIFT_MONDAY), difficulty="normal")
+    swift = weekly_game(SWIFT_MONDAY)
+    swift.choose_difficulty("normal")
+    templates = load_enemy_templates()
+    # Same dungeon, same foes — only their speed differs.
+    assert len(swift.enemies) == len(plain.enemies)
+    assert len(swift.enemies) > 0
+    for fast, base in zip(swift.enemies, plain.enemies):
+        assert fast.key == base.key
+        assert fast.speed == base.speed + 1
+        assert fast.speed == templates[fast.key]["speed"] + 1
+    # The boss is a floor-generation spawn too: +1 on boss floors.
+    swift.level = 5
+    swift._generate_level()
+    boss = swift.living_boss()
+    assert boss is not None
+    assert boss.speed == templates[boss.key]["speed"] + 1
+
+
+def test_second_wind_week_descends_at_full_hp():
+    game = weekly_game(WIND_MONDAY)
+    game.choose_difficulty("normal")
+    game.player.hp = 1
+    game.player.position = game.stairs
+    game.descend()
+    assert game.level == 2
+    assert game.player.hp == game.player.max_hp
+    # Off: the same descent in a plain run pays only the usual
+    # descend heal, never a full restore.
+    plain = Game(seed=weekly_seed(WIND_MONDAY), difficulty="normal")
+    plain.player.hp = 1
+    plain.player.position = plain.stairs
+    plain.descend()
+    assert plain.level == 2
+    assert 1 < plain.player.hp < plain.player.max_hp
 
 
 # -- starting, menu, mode interactions -----------------------------------------
@@ -524,6 +742,60 @@ def test_restart_keeps_weekly_records(tmp_path):
         "Weekly challenge (W):" in line
         for line in fresh.difficulty_menu_lines()
     )
+
+
+def test_weekly_records_accept_the_new_modifiers(tmp_path):
+    path = tmp_path / "records.json"
+    weeks = {
+        "glass_cannon": "2027-W01",
+        "hoarders_dream": "2027-W02",
+        "swift_descent": "2027-W03",
+        "second_wind": "2027-W04",
+    }
+    for key, week in weeks.items():
+        update = _record(path, week, modifier=key)
+        assert update.is_new_weekly_best
+    records = load_weekly_records(path)
+    for key, week in weeks.items():
+        assert records[week].modifier == key
+    # The recorded modifier recomputes to the same week, and the
+    # record survives a full records round trip.
+    for key, week in weeks.items():
+        monday = date.fromisocalendar(int(week[:4]), int(week[6:]), 1)
+        assert modifier_for_week(monday).key == key
+    data = records_to_data(load_records(path), weekly_records=records)
+    assert data["weekly_records"]["2027-W01"]["modifier"] == "glass_cannon"
+
+
+def test_death_records_a_glass_cannon_week(tmp_path):
+    path = tmp_path / "records.json"
+    game = weekly_game(GLASS_MONDAY, records_path=path)
+    game.choose_difficulty("normal")
+    game.level = 4
+    game.enemies_defeated = 7
+    game.player.hp = 0
+    game._announce_death()
+    record = load_weekly_records(path)["2027-W01"]
+    assert (record.depth, record.kills, record.modifier) == (
+        4, 7, "glass_cannon",
+    )
+    assert "New weekly best (Glass Cannon)!" in game.run_summary()
+    assert game.share_summary_line().endswith("| weekly Glass Cannon")
+
+
+def test_save_load_a_glass_cannon_week(tmp_path):
+    game = weekly_game(GLASS_MONDAY)
+    game.choose_difficulty("normal")
+    data = game.to_save_data()
+    assert data["weekly_modifier"] == "glass_cannon"
+    assert data["weekly_date"] == "2027-01-04"
+    loaded = Game.from_save_data(copy.deepcopy(data))
+    assert loaded.weekly and loaded.weekly_modifier.key == "glass_cannon"
+    assert loaded.weekly_date == GLASS_MONDAY
+    # The hero's baked-in stats survive the round trip exactly:
+    # the bonus is neither lost nor applied a second time.
+    assert loaded.player.attack == game.player.attack
+    assert loaded.player.defense == game.player.defense
 
 
 # -- i18n -----------------------------------------------------------------------

@@ -108,6 +108,7 @@ def test_status_effects_have_required_fields():
             or status.get("defense_delta", 0) != 0
             or status.get("foes_half_pace")
             or status.get("reflect_damage", 0) > 0
+            or status.get("attack_delta", 0) != 0
         ), key
         assert status["duration"] > 0, key
     assert statuses["regeneration"]["healing_per_turn"] > 0
