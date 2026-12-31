@@ -35,6 +35,7 @@ _BIOME_COLORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
     "ember_halls": ((112, 72, 60), (92, 58, 50)),
     "frost_vault": ((74, 104, 138), (58, 86, 116)),
     "aether_deep": ((96, 76, 138), (78, 60, 116)),
+    "verdant_deep": ((56, 102, 88), (40, 82, 68)),
 }
 _DEFAULT_COLORS = _BIOME_COLORS["stone_crypt"]
 # Colorblind: Okabe-Ito sky blue (far) / pale yellow (near),

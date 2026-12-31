@@ -486,6 +486,7 @@ from aetherfall.core.merchant import (
     gold_drop,
     merchant_settings_from_template,
     place_merchant,
+    sellable_entries,
 )
 from aetherfall.core.meta import (
     PERK_ORDER,
@@ -2289,7 +2290,8 @@ class Game:
         # additively; recipes themselves are fixed data.
         self.crafts_made = 0
 
-        # Gold: earned from defeated enemies, spent at merchants
+        # Gold: earned from defeated enemies and quests, spent at
+        # merchants; consumables also sell back to the merchant
         # (core/merchant.py). Run state, saved additively.
         self.gold = 0
 
@@ -2381,6 +2383,10 @@ class Game:
         self.floor_layout: str = LAYOUT_CLASSIC
 
         self.merchant: Merchant | None = None
+        # Shop overlay mode: False buys (the default every time the
+        # shop opens), True sells carried consumables back. Transient
+        # UI state like the overlay itself; never saved.
+        self.shop_selling: bool = False
 
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
@@ -6823,19 +6829,78 @@ class Game:
                 f"Merchant ($) and press {self._key_text('shop')}."
             )
             return False
+        # The shop always opens in buy mode; selling is a
+        # deliberate toggle inside the overlay (Tab), so a stray
+        # keypress can never put a sale where a purchase was meant.
+        self.shop_selling = False
         self.overlay = "shop"
         return True
+
+    def toggle_shop_mode(self) -> bool:
+        """Flip the shop between buying and selling; free action.
+
+        Only inside the shop overlay. The digit keys then act on
+        the shown list — stock to buy, carried consumables to
+        sell — with the same press-to-confirm contract either way.
+        """
+        if self.overlay != "shop":
+            return False
+        self.shop_selling = not self.shop_selling
+        self._play("ui_click")
+        return True
+
+    def shop_sell_entries(self) -> list:
+        """Carried consumables the merchant will buy back, priced.
+
+        Recomputed from the live inventory so the sell list and
+        the digit that sells an entry can never disagree.
+        """
+        return sellable_entries(
+            self.inventory,
+            load_item_templates(),
+            prices=load_merchant_settings().prices,
+        )
 
     def shop_lines(self) -> list[str]:
         """Shop overlay text: stock, prices, and the hero's gold.
 
         Kept as data like ``inventory_lines`` so tests can assert
         wording headlessly. Sold-out and unaffordable entries say so
-        in words, never color alone.
+        in words, never color alone. In sell mode the lines list
+        only the carried consumables the merchant buys back, at
+        their sell prices — gear, relics, arrows, and keys never
+        appear, so the sellable set is obvious from the list.
         """
+        if self.shop_selling:
+            lines = [
+                self.t("shop_sell_title", gold=self.gold),
+                self.t("shop_sell_hint"),
+                self.t("shop_switch_to_buy", key="Tab"),
+            ]
+            entries = self.shop_sell_entries()
+            if not entries:
+                lines.append(self.t("shop_sell_empty"))
+            else:
+                templates = load_item_templates()
+                for index, entry in enumerate(entries, start=1):
+                    name = templates.get(entry.key, {}).get(
+                        "name", entry.key
+                    )
+                    lines.append(
+                        self.t(
+                            "shop_sell_entry",
+                            index=index,
+                            name=name,
+                            price=entry.price,
+                            count=entry.count,
+                        )
+                    )
+            lines.append(self._overlay_footer("shop"))
+            return lines
         lines = [
             f"Merchant — supplies for gold (you have {self.gold} gold)",
             "Buying is free; press a number key to buy one.",
+            self.t("shop_switch_to_sell", key="Tab"),
         ]
         if self.merchant is None or not self.merchant.stock:
             lines.append("The merchant has nothing to sell.")
@@ -6897,6 +6962,41 @@ class Game:
             if purchase.key == "arrows"
             else f"You buy a {name} for {purchase.price} gold. "
             f"({self.gold} gold left.)"
+        )
+        self._play("pickup")
+        return True
+
+    def sell_to_merchant(self, index: int) -> bool:
+        """Sell sellable entry ``index`` (0-based) back; free action.
+
+        The entry is one of ``shop_sell_entries`` — carried
+        consumables only, at half their value. Success removes one
+        from the inventory and credits the gold at once; the item
+        does not join the merchant's stock. Failure (no merchant,
+        too far, no such entry) changes nothing. Sale gold is trade,
+        not earnings: ``run_stats.gold_earned`` deliberately does
+        not move, so the end-of-run summary keeps counting only
+        gold earned from kills and quests.
+        """
+        if not self.player.is_alive or self.merchant is None:
+            return False
+        if not self.merchant_adjacent():
+            self.log.append(self.t("shop_sell_too_far"))
+            return False
+        entries = self.shop_sell_entries()
+        if not 0 <= index < len(entries):
+            return False
+        entry = entries[index]
+        if self.inventory.get(entry.key, 0) <= 0:
+            return False
+        self.inventory[entry.key] -= 1
+        self.gold += entry.price
+        templates = load_item_templates()
+        name = templates.get(entry.key, {}).get("name", entry.key)
+        self.log.append(
+            self.t(
+                "shop_sold", name=name, price=entry.price, gold=self.gold
+            )
         )
         self._play("pickup")
         return True
@@ -8833,6 +8933,7 @@ class Game:
         game.entering_seed = False
         game.seed_entry = ""
         game.overlay = None
+        game.shop_selling = False
         game.inspected = None
         game.seed_message = None
         # Records/history are front-end state; handle_key reattaches
@@ -12247,16 +12348,27 @@ class Game:
                 enemy.alerted_turns = max(
                     enemy.alerted_turns, trap.duration
                 )
-            self.log.append(
-                f"You step on a {trap.name}! A bell rings out — "
-                + (
-                    f"{len(alerted)} "
-                    f"{'enemy is' if len(alerted) == 1 else 'enemies are'} "
-                    f"alerted to you for {trap.duration} turns!"
-                    if alerted
-                    else "but nothing nearby hears it."
+            if not alerted:
+                self.log.append(
+                    self.t("trap.alarm.none", name=trap.name)
                 )
-            )
+            elif len(alerted) == 1:
+                self.log.append(
+                    self.t(
+                        "trap.alarm.one",
+                        name=trap.name,
+                        duration=trap.duration,
+                    )
+                )
+            else:
+                self.log.append(
+                    self.t(
+                        "trap.alarm.many",
+                        name=trap.name,
+                        count=len(alerted),
+                        duration=trap.duration,
+                    )
+                )
             self._play("boss")
             return
         if trap.effect == "teleport":
@@ -21332,6 +21444,10 @@ def handle_key(
             game.choose_meta_perk(
                 None if digit == 0 else PERK_ORDER[digit - 1]
             )
+        elif game.overlay == "shop" and key == pygame.K_TAB:
+            # Tab flips the shop between buying and selling (free
+            # action); digits then act on the list the mode shows.
+            game.toggle_shop_mode()
         elif game.overlay == "shop" and key in (
             pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5,
             pygame.K_6, pygame.K_7, pygame.K_8, pygame.K_9,
@@ -21339,10 +21455,14 @@ def handle_key(
             pygame.K_KP5, pygame.K_KP6, pygame.K_KP7, pygame.K_KP8,
             pygame.K_KP9,
         ):
-            # Number keys buy while the shop is open (free action);
-            # the overlay stays open for another purchase.
+            # Number keys buy (or, in sell mode, sell) while the
+            # shop is open (free action); the overlay stays open
+            # for another trade.
             digit = key - pygame.K_1 if key <= pygame.K_9 else key - pygame.K_KP1
-            game.buy_from_merchant(digit)
+            if game.shop_selling:
+                game.sell_to_merchant(digit)
+            else:
+                game.buy_from_merchant(digit)
         elif key == pygame.K_ESCAPE or action == "cancel":
             game.close_overlay()
         elif game.overlay == "leaderboard" and key == pygame.K_TAB:
