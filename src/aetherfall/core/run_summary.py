@@ -1,0 +1,81 @@
+"""End-of-run summary screen: a finished run as readable rows.
+
+Pure and headless. ``Game`` gathers the run's tracked numbers
+(``core/run_stats.py`` totals and event counters) plus localized
+labels from the ``summary_*`` keys in ``core/i18n.py``; this module
+only lays them out as ``Label: value`` rows, so the layout is
+testable without a Game and every word lives in the string table.
+
+The optional-feature rows (Aether Fonts channeled, Sealed Vaults
+opened, cursed floors survived) appear only when the run actually
+met the feature, and the score row only for scored runs (a
+non-default mode or a banked victory) — the same rule the share
+line follows. Everything else is always shown, zeroes included:
+a quiet run's summary should still read as a complete report.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """One finished run's report data (strings pre-localized)."""
+
+    title: str
+    outcome: str
+    hero_line: str
+    depth_label: str
+    depth: int
+    turns: int
+    duration: str
+    kills: int
+    damage_dealt: int
+    damage_taken: int
+    items_used: int
+    gold_earned: int
+    bosses_defeated: int
+    relics_taken: int
+    fonts_channeled: int
+    vaults_opened: int
+    cursed_floors_survived: int
+    hero_level_line: str
+    score: int | None
+    seed: int
+    footer: str
+
+
+def run_summary_lines(
+    summary: RunSummary, labels: dict[str, str]
+) -> list[str]:
+    """Overlay rows for the summary screen, title first."""
+    lines = [
+        summary.title,
+        summary.outcome,
+        summary.hero_line,
+        f"{summary.depth_label}: {summary.depth}",
+        f"{labels['turns']}: {summary.turns}",
+        f"{labels['time']}: {summary.duration}",
+        f"{labels['kills']}: {summary.kills}",
+        f"{labels['damage_dealt']}: {summary.damage_dealt}",
+        f"{labels['damage_taken']}: {summary.damage_taken}",
+        f"{labels['gold']}: {summary.gold_earned}",
+        f"{labels['items']}: {summary.items_used}",
+        f"{labels['bosses']}: {summary.bosses_defeated}",
+        f"{labels['relics']}: {summary.relics_taken}",
+    ]
+    if summary.fonts_channeled > 0:
+        lines.append(f"{labels['fonts']}: {summary.fonts_channeled}")
+    if summary.vaults_opened > 0:
+        lines.append(f"{labels['vaults']}: {summary.vaults_opened}")
+    if summary.cursed_floors_survived > 0:
+        lines.append(
+            f"{labels['cursed']}: {summary.cursed_floors_survived}"
+        )
+    lines.append(summary.hero_level_line)
+    if summary.score is not None:
+        lines.append(f"{labels['score']}: {summary.score}")
+    lines.append(f"{labels['seed']}: {summary.seed}")
+    lines.append(summary.footer)
+    return lines

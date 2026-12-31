@@ -9,6 +9,12 @@ never read by rules, spawns, or seeds.
 
 Persisted additively in the run save (``run_stats``) and, as totals,
 in the past-runs history; older saves/history load with zeroes.
+
+Alongside the observer totals, ``RunStats`` carries plain run-event
+counters (gold earned, bosses defeated, relics taken, fonts
+channeled, vaults opened, cursed floors survived) that ``Game``
+increments directly at each event. They feed the end-of-run summary
+screen and are persisted with the same additive contract.
 """
 
 from __future__ import annotations
@@ -18,6 +24,16 @@ from dataclasses import dataclass, field
 MAX_FLOORS_KEPT = 200
 MAX_ITEMS_KEPT = 64
 BAR_WIDTH = 18
+
+# Direct event counters, serialized as top-level ``run_stats`` keys.
+EVENT_COUNTERS = (
+    "gold_earned",
+    "bosses_defeated",
+    "relics_taken",
+    "fonts_channeled",
+    "vaults_opened",
+    "cursed_floors_survived",
+)
 
 
 @dataclass
@@ -35,6 +51,14 @@ class RunStats:
     floors: dict[int, FloorStats] = field(default_factory=dict)
     items: dict[str, int] = field(default_factory=dict)
     elapsed_seconds: float = 0.0
+    # Run-event counters (see EVENT_COUNTERS): incremented by Game
+    # at the event itself, never derived from snapshots.
+    gold_earned: int = 0
+    bosses_defeated: int = 0
+    relics_taken: int = 0
+    fonts_channeled: int = 0
+    vaults_opened: int = 0
+    cursed_floors_survived: int = 0
     # Observer baselines (transient, never serialized).
     _hero_hp: int | None = field(default=None, repr=False)
     _enemy_hp: dict[int, int] = field(default_factory=dict, repr=False)
@@ -116,7 +140,7 @@ class RunStats:
         )
 
     def to_data(self) -> dict:
-        return {
+        data = {
             "floors": [
                 {
                     "depth": f.depth,
@@ -131,6 +155,9 @@ class RunStats:
             "items": dict(sorted(self.items.items())),
             "elapsed_seconds": round(self.elapsed_seconds, 3),
         }
+        for name in EVENT_COUNTERS:
+            data[name] = getattr(self, name)
+        return data
 
 
 def _is_int(value: object) -> bool:
@@ -156,7 +183,13 @@ def stats_from_data(data: object) -> RunStats | None:
         or not 0 <= elapsed <= 10**9
     ):
         return None
-    stats = RunStats(elapsed_seconds=float(elapsed))
+    counters = {}
+    for name in EVENT_COUNTERS:
+        value = data.get(name, 0)
+        if not _is_int(value) or value < 0 or value > 10**9:
+            return None
+        counters[name] = value
+    stats = RunStats(elapsed_seconds=float(elapsed), **counters)
     for entry in floors:
         if not isinstance(entry, dict):
             return None

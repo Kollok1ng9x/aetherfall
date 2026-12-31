@@ -353,6 +353,32 @@ STRINGS: dict[str, dict[str, str]] = {
             "Run summary: {difficulty}, depth {level}, {turns} turns, "
             "{kills} {enemy_word} defeated, seed {seed}."
         ),
+        # End-of-run summary screen (labels are bare nouns; the
+        # screen renders them as "Label: value" rows).
+        "summary_title": "Run summary",
+        "summary_outcome_victory": "Victory — depth {depth} cleared",
+        "summary_outcome_fallen": "Fallen at depth {depth}",
+        "summary_outcome_arena": "Arena — fallen on wave {wave}",
+        "summary_depth": "Depth reached",
+        "summary_wave": "Wave reached",
+        "summary_turns": "Turns",
+        "summary_time": "Time",
+        "summary_kills": "Enemies defeated",
+        "summary_damage_dealt": "Damage dealt",
+        "summary_damage_taken": "Damage taken",
+        "summary_gold": "Gold earned",
+        "summary_items": "Items used",
+        "summary_bosses": "Bosses defeated",
+        "summary_relics": "Relics collected",
+        "summary_fonts": "Aether Fonts channeled",
+        "summary_vaults": "Sealed Vaults opened",
+        "summary_cursed": "Cursed floors survived",
+        "summary_hero_level": "Hero level {level} (Rank {rank})",
+        "summary_score": "Score",
+        "summary_seed": "Seed",
+        "summary_footer": (
+            "Esc closes; {restart} restarts, {records} shows past runs."
+        ),
         "target_line": (
             "TARGET: {name} — {tiles} tiles, HP {hp}/{max_hp}   "
             "{target} cycle   {shoot} shoot   {stun} stun   "
@@ -435,6 +461,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "end.new_best": "New best run!",
         "end.press_restart": "Press R to run again.",
         "end.victory": "Victory",
+        "event.blood_moon.announcement": (
+            "A blood moon rises — your foes move faster, "
+            "and their pockets are richer."
+        ),
+        "event.blood_moon.name": "Blood Moon",
         "event.darkness.announcement": (
             "Darkness pools here — your sight reaches less far."
         ),
@@ -784,6 +815,32 @@ STRINGS: dict[str, dict[str, str]] = {
             "Resumo: {difficulty}, profundidade {level}, {turns} "
             "turnos, {kills} {enemy_word} derrotados, semente {seed}."
         ),
+        "summary_title": "Resumo da partida",
+        "summary_outcome_victory": (
+            "Vitória — profundidade {depth} conquistada"
+        ),
+        "summary_outcome_fallen": "Você caiu na profundidade {depth}",
+        "summary_outcome_arena": "Arena — você caiu na onda {wave}",
+        "summary_depth": "Profundidade alcançada",
+        "summary_wave": "Onda alcançada",
+        "summary_turns": "Turnos",
+        "summary_time": "Tempo",
+        "summary_kills": "Inimigos derrotados",
+        "summary_damage_dealt": "Dano causado",
+        "summary_damage_taken": "Dano sofrido",
+        "summary_gold": "Ouro ganho",
+        "summary_items": "Itens usados",
+        "summary_bosses": "Chefes derrotados",
+        "summary_relics": "Relíquias coletadas",
+        "summary_fonts": "Fontes do Éter canalizadas",
+        "summary_vaults": "Cofres selados abertos",
+        "summary_cursed": "Pisos amaldiçoados sobrevividos",
+        "summary_hero_level": "Nível do herói {level} (Posto {rank})",
+        "summary_score": "Pontuação",
+        "summary_seed": "Semente",
+        "summary_footer": (
+            "Esc fecha; {restart} recomeça, {records} mostra partidas."
+        ),
         "target_line": (
             "ALVO: {name} — {tiles} casas, HP {hp}/{max_hp}   "
             "{target} alterna   {shoot} tiro   {stun} atord.   "
@@ -879,6 +936,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "end.new_best": "Nova melhor partida!",
         "end.press_restart": "Pressione R para jogar de novo.",
         "end.victory": "Vitória",
+        "event.blood_moon.announcement": (
+            "Uma lua de sangue se ergue — seus inimigos se movem "
+            "mais rápido, e os bolsos deles estão mais cheios."
+        ),
+        "event.blood_moon.name": "Lua de Sangue",
         "event.darkness.announcement": (
             "A escuridão se acumula aqui — sua visão alcança menos."
         ),
@@ -1252,6 +1314,32 @@ STRINGS: dict[str, dict[str, str]] = {
             "Resumen de la partida: {difficulty}, profundidad {level}, {turns} turnos, "
             "{kills} {enemy_word} derrotados, semilla {seed}."
         ),
+        "summary_title": "Resumen de la partida",
+        "summary_outcome_victory": (
+            "Victoria — profundidad {depth} superada"
+        ),
+        "summary_outcome_fallen": "Has caído en la profundidad {depth}",
+        "summary_outcome_arena": "Arena — has caído en la oleada {wave}",
+        "summary_depth": "Profundidad alcanzada",
+        "summary_wave": "Oleada alcanzada",
+        "summary_turns": "Turnos",
+        "summary_time": "Tiempo",
+        "summary_kills": "Enemigos derrotados",
+        "summary_damage_dealt": "Daño infligido",
+        "summary_damage_taken": "Daño recibido",
+        "summary_gold": "Oro ganado",
+        "summary_items": "Objetos usados",
+        "summary_bosses": "Jefes derrotados",
+        "summary_relics": "Reliquias recogidas",
+        "summary_fonts": "Fuentes del Éter canalizadas",
+        "summary_vaults": "Bóvedas selladas abiertas",
+        "summary_cursed": "Pisos malditos superados",
+        "summary_hero_level": "Nivel del héroe {level} (Rango {rank})",
+        "summary_score": "Puntuación",
+        "summary_seed": "Semilla",
+        "summary_footer": (
+            "Esc cierra; {restart} reinicia, {records} muestra las partidas."
+        ),
         "target_line": (
             "OBJETIVO: {name} — {tiles} casillas, PV {hp}/{max_hp}   "
             "{target} alternar   {shoot} disparar   {stun} aturd.   "
@@ -1334,6 +1422,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "end.new_best": "¡Nueva mejor partida!",
         "end.press_restart": "Pulsa R para jugar otra vez.",
         "end.victory": "Victoria",
+        "event.blood_moon.announcement": (
+            "Una luna de sangre se alza — tus enemigos se mueven "
+            "más rápido y llevan los bolsillos más llenos."
+        ),
+        "event.blood_moon.name": "Luna de Sangre",
         "event.darkness.announcement": (
             "La oscuridad se acumula aquí — tu vista llega menos lejos."
         ),
