@@ -301,6 +301,7 @@ from aetherfall.core.elites import (
     should_spawn_elite,
 )
 from aetherfall.core.enchantments import (
+    FROST_STREAM_OFFSET,
     EnchantDropSettings,
     Enchantment,
     apply_enchantment,
@@ -310,6 +311,7 @@ from aetherfall.core.enchantments import (
     enchantment_label,
     enchantments_from_templates,
     gear_base_key,
+    roll_frost_proc,
 )
 from aetherfall.core.endgame import (
     ENDGAME_DEPTH,
@@ -367,6 +369,16 @@ from aetherfall.core.forge import (
     sacrifice_text,
 )
 from aetherfall.core.fov import compute_fov
+from aetherfall.core.gambling_chest import (
+    CURSE_STATUS_KEY as GAMBLER_CURSE_STATUS_KEY,
+)
+from aetherfall.core.gambling_chest import (
+    GAMBLERS_CHEST_STREAM_OFFSET,
+    GamblersChest,
+    gamble_payout,
+    gamblers_chest_at,
+    place_gamblers_chest,
+)
 from aetherfall.core.gloom_herald import (
     ERUPTION_DAMAGE_BONUS,
     GLOOM_HERALD_KEY,
@@ -731,6 +743,8 @@ from aetherfall.core.savegame import (
     fighter_to_dict,
     forge_from_dict,
     forge_to_dict,
+    gamblers_chest_from_dict,
+    gamblers_chest_to_dict,
     god_shrine_from_dict,
     god_shrine_to_dict,
     grid_from_rows,
@@ -752,6 +766,8 @@ from aetherfall.core.savegame import (
     secret_to_dict,
     shrine_from_dict,
     shrine_to_dict,
+    tinker_from_dict,
+    tinker_to_dict,
     trap_from_dict,
     trap_to_dict,
 )
@@ -845,6 +861,15 @@ from aetherfall.core.talents import (
     offer_talents,
     talent_settings,
     validate_talent_state,
+)
+from aetherfall.core.tinker import (
+    Tinker,
+    TinkerSettings,
+    choose_reroll_enchantment,
+    place_tinker,
+    tinker_remove_cost,
+    tinker_reroll_cost,
+    tinker_settings_from_template,
 )
 from aetherfall.core.torch_smoke import resolve_torch_smoke
 from aetherfall.core.touch import (
@@ -1006,6 +1031,7 @@ from aetherfall.sprites import (
     draw_fighter,
     draw_floater,
     draw_forge,
+    draw_gamblers_chest,
     draw_glow,
     draw_glow_trails,
     draw_god_shrine,
@@ -1025,6 +1051,7 @@ from aetherfall.sprites import (
     draw_spawn_animation,
     draw_stairs,
     draw_tile,
+    draw_tinker,
     draw_trap,
     draw_vault_trim,
     draw_vignette,
@@ -1726,6 +1753,14 @@ def load_merchant_settings() -> MerchantSettings:
     if templates is None:
         return merchant_settings_from_template(None)
     return merchant_settings_from_template(templates.get("merchant"))
+
+
+def load_tinker_settings() -> TinkerSettings:
+    """Tinker tuning from data/tinker.json (defaults if absent)."""
+    templates = _load_data("tinker.json")
+    if templates is None:
+        return tinker_settings_from_template(None)
+    return tinker_settings_from_template(templates.get("tinker"))
 
 
 def load_elite_settings() -> EliteSettings:
@@ -2588,12 +2623,18 @@ class Game:
         # these two fields, never stored anywhere else.
         self.floor_curse: FloorCurse | None = None
         self.cursed_chest: dict | None = None
+        # Gambler's Chest (core/gambling_chest.py): at most one
+        # per floor, rolled in _generate_level on its own stream,
+        # saved additively; its wager outcome is fixed at
+        # placement, so a reload can never re-roll it.
+        self.gamblers_chest: GamblersChest | None = None
         # Floor layout (core/map_gen.py): classic rooms, cavern,
         # ring arena, or corridor maze; rolled in _generate_level
         # on its own stream (level seed + 21), saved additively.
         self.floor_layout: str = LAYOUT_CLASSIC
 
         self.merchant: Merchant | None = None
+        self.tinker: Tinker | None = None
         # Shop overlay mode: False buys (the default every time the
         # shop opens), True sells carried consumables back. Transient
         # UI state like the overlay itself; never saved.
@@ -4364,6 +4405,8 @@ class Game:
         claimed.update(self.vault_tiles)
         if self.aether_font is not None:
             claimed.add(self.aether_font.position)
+        if self.gamblers_chest is not None:
+            claimed.add(self.gamblers_chest.position)
         return claimed
 
     def _place_seasonal_offering(self) -> None:
@@ -5800,6 +5843,10 @@ class Game:
             return self.god_shrine_lines()
         if self.overlay == "forge_shrine":
             return self.forge_shrine_lines()
+        if self.overlay == "gamblers_chest":
+            return self.gamblers_chest_lines()
+        if self.overlay == "tinker":
+            return self.tinker_lines()
         if self.overlay == "dialogue" and self.dialogue_npc is not None:
             return dialogue_lines(
                 self.dialogue_npc,
@@ -8024,6 +8071,7 @@ class Game:
             "cursed": self.t("summary_cursed"),
             "imbues": self.t("summary_imbues"),
             "secrets": self.t("summary_secrets"),
+            "gambles": self.t("summary_gambles"),
             "loop": self.t("summary_loop"),
             "score": self.t("summary_score"),
             "seed": self.t("summary_seed"),
@@ -8049,6 +8097,7 @@ class Game:
                 cursed_floors_survived=stats.cursed_floors_survived,
                 forge_imbues=stats.forge_imbues,
                 secrets_found=stats.secrets_found,
+                gambles_played=stats.gambles_played,
                 loop_count=self.loop_count,
                 hero_level_line=self.t(
                     "summary_hero_level",
@@ -9086,6 +9135,11 @@ class Game:
                 if self.merchant is not None
                 else None
             ),
+            "tinker": (
+                tinker_to_dict(self.tinker)
+                if self.tinker is not None
+                else None
+            ),
 
             "difficulty": self.difficulty,
             "ascension": self.ascension,
@@ -9169,6 +9223,12 @@ class Game:
             "aether_font": (
                 aether_font_to_dict(self.aether_font)
                 if self.aether_font is not None
+                else None
+            ),
+            # Additive: older saves omit it and load with no chest.
+            "gamblers_chest": (
+                gamblers_chest_to_dict(self.gamblers_chest)
+                if self.gamblers_chest is not None
                 else None
             ),
             "shrines": [shrine_to_dict(shrine) for shrine in self.shrines],
@@ -10291,6 +10351,46 @@ class Game:
             game._font_channel_hero = game.active_player
 
 
+        # Gambler's Chest is additive: older saves load with none.
+        # Placement guarantees the tile is a plain room floor tile
+        # nothing else claimed, so overlap with the stairs, a trap,
+        # a door/alcove, a shrine, a secret room, the sealed vault,
+        # or the font means a corrupt save. (Sharing with the hero,
+        # an enemy, or an item is reachable in play; the other
+        # chests load later and are checked against it there.)
+        game.gamblers_chest = gamblers_chest_from_dict(
+            data.get("gamblers_chest"), "gamblers_chest"
+        )
+        if game.gamblers_chest is not None:
+            gambler = game.gamblers_chest
+            require_floor(
+                game.grid, gambler.position, "gamblers_chest.position"
+            )
+            vault_tiles = (
+                set(game.sealed_vault.tiles)
+                if game.sealed_vault is not None
+                else set()
+            )
+            if (
+                gambler.position == game.stairs
+                or gambler.position in trap_positions
+                or gambler.position in door_tiles
+                or gambler.position in shrine_positions
+                or gambler.position in secret_tiles
+                or gambler.position in vault_tiles
+                or (
+                    game.sealed_vault is not None
+                    and gambler.position == game.sealed_vault.door
+                )
+                or (
+                    game.aether_font is not None
+                    and gambler.position == game.aether_font.position
+                )
+            ):
+                raise SaveError(
+                    "Save has a gambler's chest on an impossible tile."
+                )
+
         # Merchant is an additive field: older saves load with none.
         # Placement guarantees the tile is never the stairs, a trap,
         # a door/alcove, or a shrine, so overlap means a corrupt
@@ -10311,6 +10411,30 @@ class Game:
                 or game.merchant.position in shrine_positions
             ):
                 raise SaveError("Save has a merchant on an impossible tile.")
+
+        # Tinker is an additive field: older saves load with none.
+        # Placement guarantees the tile is never the stairs, a trap,
+        # a door/alcove, a shrine, or the merchant, so overlap with
+        # any of those means a corrupt save.
+        tinker_data = data.get("tinker")
+        game.tinker = (
+            tinker_from_dict(tinker_data, "tinker")
+            if tinker_data is not None
+            else None
+        )
+        if game.tinker is not None:
+            require_floor(game.grid, game.tinker.position, "tinker.position")
+            if (
+                game.tinker.position == game.stairs
+                or game.tinker.position in trap_positions
+                or game.tinker.position in door_tiles
+                or game.tinker.position in shrine_positions
+                or (
+                    game.merchant is not None
+                    and game.tinker.position == game.merchant.position
+                )
+            ):
+                raise SaveError("Save has a tinker on an impossible tile.")
 
 
         # Campfires are additive: older saves load with none. At
@@ -10765,6 +10889,21 @@ class Game:
             raise SaveError(
                 "Save has a cursed chest on a floor with no curse."
             )
+        # The gambler's chest (loaded earlier) never shares its
+        # tile with another chest; both chest dicts load after it,
+        # so the overlap is judged here.
+        if game.gamblers_chest is not None:
+            gambler_position = game.gamblers_chest.position
+            if (
+                game.cursed_chest is not None
+                and gambler_position == game.cursed_chest["position"]
+            ) or (
+                game.boss_chest is not None
+                and gambler_position == game.boss_chest["position"]
+            ):
+                raise SaveError(
+                    "Save has a gambler's chest on another chest's tile."
+                )
         # Additive: older saves load as "no potion drunk yet" on
         # their floor, matching how smoke/daily were added.
         potions_used = data.get("potions_used_this_floor", False)
@@ -11133,6 +11272,7 @@ class Game:
         self.floor_event = None
         self.floor_curse = None
         self.cursed_chest = None
+        self.gamblers_chest = None
         self.floor_layout = LAYOUT_CLASSIC
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
@@ -11364,6 +11504,7 @@ class Game:
         self.floor_event = None
         self.floor_curse = None
         self.cursed_chest = None
+        self.gamblers_chest = None
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
             x=ARENA_ROOM_X,
@@ -11487,6 +11628,7 @@ class Game:
                 curse_settings,
             )
         self.cursed_chest = None
+        self.gamblers_chest = None
         if event_yields_to_curse(
             self.floor_event, cursed=self.floor_curse is not None
         ):
@@ -11700,6 +11842,12 @@ class Game:
         # layout or spawns. See core/merchant.py.
         self.merchant = self._spawn_merchant()
 
+        # Tinker (level 3+, some floors): placed after the merchant
+        # with its own RNG stream (level seed + 39) on a tile nothing
+        # else claimed, so it never changes a seed's layout or
+        # spawns. See core/tinker.py.
+        self.tinker = self._spawn_tinker()
+
 
         # Campfire last of all (own stream, level seed + 24), on a
         # tile nothing else claimed — decor included — so it never
@@ -11762,6 +11910,8 @@ class Game:
             font_occupied.add(self.god_shrine.position)
         if self.merchant is not None:
             font_occupied.add(self.merchant.position)
+        if self.tinker is not None:
+            font_occupied.add(self.tinker.position)
         font_occupied.update(npc.position for npc in self.npcs)
         self.aether_font = place_aether_font(
             self.grid,
@@ -11800,6 +11950,26 @@ class Game:
                     "arrows": loot["arrows"],
                     "opened": False,
                 }
+
+        # Gambler's Chest (own stream, level seed + 39), placed
+        # after the font and the cursed chest on a tile nothing
+        # else claimed, so it never moves a seed's layout or
+        # spawns either. Withheld from cursed floors: the curse's
+        # extra chest owns the minimap's chest marker there, and
+        # one gamble per floor is enough. Its wager outcome is
+        # rolled now, at placement, and saved with the chest.
+        if self.floor_curse is None:
+            gambler_occupied = set(font_occupied)
+            if self.aether_font is not None:
+                gambler_occupied.add(self.aether_font.position)
+            self.gamblers_chest = place_gamblers_chest(
+                self.grid,
+                self.rooms,
+                seed=self._level_seed() + GAMBLERS_CHEST_STREAM_OFFSET,
+                level=self.level,
+                occupied=gambler_occupied,
+                boss_floor=self.level % 5 == 0,
+            )
 
         if self.coop:
             self._place_partner()
@@ -12935,6 +13105,38 @@ class Game:
             self.log.append(
                 f"{boss.name}'s {kind} crashes into empty floor!"
             )
+    def _frostbrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Frostbrand freeze on a hit.
+
+        Called from the bump/reach melee funnel for a surviving
+        target (the same funnel lifesteal rides; bow, knives, and
+        whirlwind never proc it). The roll rides its own seeded
+        stream — level seed + FROST_STREAM_OFFSET, mixed with the
+        turn count and the target tile like trap disarming — so
+        saving and reloading before a hit can never re-roll it.
+        The freeze itself goes through the status system
+        (apply_status), so wards turn it aside, a just-thawed
+        target's stun immunity refuses it, and the log line is the
+        status system's own.
+        """
+        rng = random.Random(
+            self._level_seed()
+            + FROST_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_frost_proc(
+            rng, self.player.weapon_frost_chance, is_boss=enemy.is_boss
+        ):
+            return
+        template = status_template("frozen")
+        if template is None:
+            return
+        message = apply_status(enemy, template)
+        if message:
+            self.log.append(message)
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -13696,6 +13898,29 @@ class Game:
             boss_floor=self.level % 5 == 0,
         )
 
+    def _spawn_tinker(self) -> Tinker | None:
+        """Place this floor's tinker, if the floor has one.
+
+        Own RNG stream (level seed + 39), placed after the
+        merchant and avoiding every claimed tile including the
+        shrines and the merchant, so the tinker never moves a
+        seed's layout, spawns, shrines, or merchant. See
+        core/tinker.py.
+        """
+        occupied = self._shrine_occupied()
+        occupied.update(shrine.position for shrine in self.shrines)
+        if self.merchant is not None:
+            occupied.add(self.merchant.position)
+        return place_tinker(
+            self.grid,
+            self.rooms,
+            load_tinker_settings(),
+            seed=self._level_seed() + 39,
+            level=self.level,
+            occupied=occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
     def _step_on_shrine(self, shrine: Shrine) -> None:
         """Use (or decline) a shrine the hero just stepped onto.
 
@@ -14193,6 +14418,7 @@ class Game:
         self.player.weapon_enchant = imbued.enchant
         self.player.weapon_enchant_score = imbued.enchant_score
         self.player.weapon_lifesteal = imbued.lifesteal
+        self.player.weapon_frost_chance = imbued.frost_chance
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -14213,6 +14439,402 @@ class Game:
             return False
         self.overlay = None
         self.log.append(self.t("forge_shrine_left"))
+        return True
+
+    def _offer_gamblers_chest(self) -> None:
+        """Offer the wager when the hero stands on the chest.
+
+        The move that stepped here is the turn, so enemies act
+        before the choice is answered; dying in that phase clears
+        the overlay (see ``_announce_death``). Choosing is free.
+        A played chest is spent scenery and never re-offers.
+        """
+        chest = gamblers_chest_at(self.gamblers_chest, self.player.position)
+        if (
+            chest is None
+            or chest.played
+            or not self.player.is_alive
+            or self.overlay is not None
+        ):
+            return
+        self.overlay = "gamblers_chest"
+        self.log.append(self.t("gamblers_chest_arrive"))
+        self._play("shrine")
+
+    def gamblers_chest_lines(self) -> list[str]:
+        """Gambler's Chest wager overlay text (free to read)."""
+        chest = self.gamblers_chest
+        lines = [self.t("gamblers_chest_title")]
+        if chest is None or chest.played:
+            lines.append(self.t("gamblers_chest_decline"))
+            return lines
+        lines.append(
+            self.t(
+                "gamblers_chest_offer",
+                stake=chest.stake,
+                gold=self.gold,
+            )
+        )
+        lines.append(
+            self.t("gamblers_chest_play", stake=chest.stake)
+        )
+        lines.append(self.t("gamblers_chest_decline"))
+        return lines
+
+    def choose_gamblers_chest(self) -> bool:
+        """Stake the gold and roll (key 1 in the overlay); free.
+
+        Pays the stake snapshotted at placement, settles the
+        outcome rolled at placement — jackpot/win/push return
+        gold (counted as earned, like quest gold), a loss keeps
+        it, and a curse keeps it and lays the Fatigue curse on
+        the hero through the normal status path. The chest is
+        spent either way and the play is counted. A hero who
+        cannot afford the stake is refused and spends nothing;
+        the chest stays ready.
+        """
+        chest = self.gamblers_chest
+        if (
+            self.overlay != "gamblers_chest"
+            or chest is None
+            or chest.played
+            or not self.player.is_alive
+        ):
+            return False
+        if self.gold < chest.stake:
+            self.log.append(
+                self.t(
+                    "gamblers_chest_poor",
+                    stake=chest.stake,
+                    gold=self.gold,
+                )
+            )
+            return False
+        self.gold -= chest.stake
+        payout = gamble_payout(chest.outcome, chest.stake)
+        if payout > 0:
+            self.gold += payout
+            self.run_stats.gold_earned += payout
+        chest.played = True
+        self.run_stats.gambles_played += 1
+        self.overlay = None
+        self.log.append(
+            self.t(
+                f"gamblers_chest_{chest.outcome}",
+                stake=chest.stake,
+                payout=payout,
+            )
+        )
+        if chest.outcome == "cursed":
+            template = status_template(GAMBLER_CURSE_STATUS_KEY)
+            if template is not None:
+                message = apply_status(self.player, template)
+                if message:
+                    self.log.append(message)
+        if payout > 0:
+            self.visual_effects.queue_burst(
+                "pickup", self.player.position
+            )
+            self._play("pickup")
+        else:
+            self._play("shrine")
+        return True
+
+    def decline_gamblers_chest(self) -> bool:
+        """Close the choice; the chest stays ready. Free."""
+        if self.overlay != "gamblers_chest":
+            return False
+        self.overlay = None
+        self.log.append(self.t("gamblers_chest_left"))
+        return True
+
+    # -- the tinker (core/tinker.py) --------------------------------
+
+    def tinker_adjacent(self) -> bool:
+        """True when the hero stands beside (or on) the tinker."""
+        if self.tinker is None:
+            return False
+        return (
+            max(
+                abs(self.player.position[0] - self.tinker.position[0]),
+                abs(self.player.position[1] - self.tinker.position[1]),
+            )
+            <= 1
+        )
+
+    def open_tinker(self) -> bool:
+        """Open the tinker's choice overlay; free, like the shop.
+
+        Bumping the tinker (or standing beside him) opens the
+        bench. A spent tinker has done his work: the bump only
+        logs his quiet line. With nothing to work on (no melee
+        weapon, or a weapon carrying no enchantment) the overlay
+        still opens and says so plainly, like the forge shrine's.
+        """
+        if not self.player.is_alive or self.tinker is None:
+            return False
+        if not self.tinker_adjacent():
+            return False
+        if self.tinker.spent:
+            self.log.append(self.t("tinker_spent"))
+            return False
+        self.log.append(self.t("tinker_arrive"))
+        self._play("shrine")
+        self.overlay = "tinker"
+        return True
+
+    def _tinker_state(self) -> str:
+        """What the tinker can do for the hero right now.
+
+        ``"no_weapon"`` — no melee weapon is equipped.
+        ``"no_enchant"`` — the weapon carries no enchantment, so
+        there is nothing to strip or reroll. ``"ok"`` — a service
+        can be bought (subject to gold and the reroll pool).
+        """
+        if not self.player.weapon_key:
+            return "no_weapon"
+        if not self.player.weapon_enchant:
+            return "no_enchant"
+        return "ok"
+
+    def _tinker_reroll_pool_empty(self) -> bool:
+        """True when no *other* enchantment is legal here.
+
+        The reroll pool is the forge's offer pool minus the
+        carried enchantment; at depth 3 that can leave nothing
+        (``plus_one`` is the only weapon enchantment, and the
+        weapon already carries it), so the overlay says so
+        instead of offering a purchase that cannot deliver.
+        """
+        carried = self.player.weapon_enchant
+        return not any(
+            enchantment.key != carried
+            and enchantment.applies_to("melee_weapon", self.level)
+            for enchantment in load_enchantments()
+        )
+
+    def tinker_lines(self) -> list[str]:
+        """Tinker overlay text (free to read/choose).
+
+        Names the carried enchantment and both prices in plain
+        words; a weapon with nothing to rework, or a depth whose
+        reroll pool is empty, says so instead of offering a
+        purchase.
+        """
+        lines = [self.t("tinker_title")]
+        if self.tinker is None or self.tinker.spent:
+            lines.append(self.t("tinker_decline"))
+            return lines
+        settings = load_tinker_settings()
+        state = self._tinker_state()
+        if state == "no_weapon":
+            lines.append(self.t("tinker_no_weapon"))
+        elif state == "no_enchant":
+            lines.append(
+                self.t(
+                    "tinker_no_enchant", weapon=self.player.weapon_name
+                )
+            )
+        else:
+            enchantments = load_enchantments()
+            carried = enchantment_by_key(
+                enchantments, self.player.weapon_enchant
+            )
+            if carried is not None:
+                lines.append(
+                    self.t(
+                        "tinker_current",
+                        enchant=enchantment_label(carried),
+                        description=carried.description,
+                        weapon=self.player.weapon_name,
+                    )
+                )
+                lines.append(
+                    self.t(
+                        "tinker_remove",
+                        cost=tinker_remove_cost(settings, self.level),
+                        enchant=enchantment_label(carried),
+                        weapon=self.player.weapon_name,
+                    )
+                )
+                if self._tinker_reroll_pool_empty():
+                    lines.append(
+                        self.t(
+                            "tinker_reroll_void",
+                            weapon=self.player.weapon_name,
+                        )
+                    )
+                else:
+                    lines.append(
+                        self.t(
+                            "tinker_reroll",
+                            cost=tinker_reroll_cost(settings, self.level),
+                            enchant=enchantment_label(carried),
+                        )
+                    )
+        lines.append(self.t("tinker_decline"))
+        return lines
+
+    def _rewrite_weapon(self, enchantment: Enchantment | None) -> bool:
+        """Rebuild the equipped weapon, with ``enchantment`` or none.
+
+        The same snapshot write-back a forge imbue uses: the
+        weapon is rebuilt from its template and the enchantment
+        (if any) applied once, so name, bonus, reach, and trait
+        fields can never keep a stale half of the old trait.
+        """
+        template = load_item_templates().get(self.player.weapon_key)
+        if template is None:
+            return False
+        rebuilt = item_from_template(
+            self.player.weapon_key, template, self.player.position
+        )
+        if enchantment is not None:
+            apply_enchantment(rebuilt, enchantment)
+        self.player.weapon_name = rebuilt.name
+        self.player.weapon_bonus = rebuilt.attack_bonus
+        self.player.weapon_reach = rebuilt.reach
+        self.player.weapon_enchant = rebuilt.enchant
+        self.player.weapon_enchant_score = rebuilt.enchant_score
+        self.player.weapon_lifesteal = rebuilt.lifesteal
+        return True
+
+    def choose_tinker_remove(self) -> bool:
+        """Strip the weapon's enchantment (key 1); free to decline.
+
+        Pays the depth-scaled strip price, rebuilds the weapon
+        unenchanted, and spends the tinker — one service per
+        bench. Refusals (no weapon, nothing to strip, too little
+        gold) spend nothing and leave the tinker ready.
+        """
+        if (
+            self.overlay != "tinker"
+            or self.tinker is None
+            or self.tinker.spent
+            or not self.player.is_alive
+        ):
+            return False
+        state = self._tinker_state()
+        if state == "no_weapon":
+            self.log.append(self.t("tinker_no_weapon"))
+            return False
+        if state == "no_enchant":
+            self.log.append(
+                self.t(
+                    "tinker_no_enchant", weapon=self.player.weapon_name
+                )
+            )
+            return False
+        settings = load_tinker_settings()
+        cost = tinker_remove_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("tinker_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        enchantments = load_enchantments()
+        carried = enchantment_by_key(
+            enchantments, self.player.weapon_enchant
+        )
+        if carried is None or not self._rewrite_weapon(None):
+            return False
+        self.gold -= cost
+        self.tinker.spent = True
+        self.overlay = None
+        self.log.append(
+            self.t(
+                "tinker_removed",
+                weapon=self.player.weapon_name,
+                enchant=enchantment_label(carried),
+                cost=cost,
+            )
+        )
+        self._play("equip")
+        return True
+
+    def choose_tinker_reroll(self) -> bool:
+        """Reroll the weapon's enchantment (key 2); free to decline.
+
+        Pays the depth-scaled reroll price and replaces the
+        carried enchantment with a different one from the forge's
+        offer pool at this depth — never the carried one. The roll
+        draws from the floor's own stream (level seed + 40), so
+        declining and choosing again can never fish for a better
+        result. One service per bench: the tinker goes dormant.
+        Refusals (no weapon, nothing carried, an empty reroll
+        pool, too little gold) spend nothing.
+        """
+        if (
+            self.overlay != "tinker"
+            or self.tinker is None
+            or self.tinker.spent
+            or not self.player.is_alive
+        ):
+            return False
+        state = self._tinker_state()
+        if state == "no_weapon":
+            self.log.append(self.t("tinker_no_weapon"))
+            return False
+        if state == "no_enchant":
+            self.log.append(
+                self.t(
+                    "tinker_no_enchant", weapon=self.player.weapon_name
+                )
+            )
+            return False
+        if self._tinker_reroll_pool_empty():
+            self.log.append(
+                self.t(
+                    "tinker_reroll_void", weapon=self.player.weapon_name
+                )
+            )
+            return False
+        settings = load_tinker_settings()
+        cost = tinker_reroll_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("tinker_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        enchantments = load_enchantments()
+        carried = enchantment_by_key(
+            enchantments, self.player.weapon_enchant
+        )
+        replacement = choose_reroll_enchantment(
+            random.Random(self._level_seed() + 40),
+            enchantments,
+            kind="melee_weapon",
+            level=self.level,
+            exclude_key=self.player.weapon_enchant,
+        )
+        if (
+            carried is None
+            or replacement is None
+            or not self._rewrite_weapon(replacement)
+        ):
+            return False
+        self.gold -= cost
+        self.tinker.spent = True
+        self.overlay = None
+        self.log.append(
+            self.t(
+                "tinker_rerolled",
+                weapon=self.player.weapon_name,
+                old=enchantment_label(carried),
+                new=enchantment_label(replacement),
+                description=replacement.description,
+                cost=cost,
+            )
+        )
+        self._play("equip")
+        return True
+
+    def decline_tinker(self) -> bool:
+        """Close the choice; the tinker stays ready. Free."""
+        if self.overlay != "tinker":
+            return False
+        self.overlay = None
+        self.log.append(self.t("tinker_left"))
         return True
 
 
@@ -14457,6 +15079,7 @@ class Game:
             shrine_positions=[shrine.position for shrine in self.shrines]
             + ([self.forge.position] if self.forge else [])
             + ([self.merchant.position] if self.merchant is not None else [])
+            + ([self.tinker.position] if self.tinker is not None else [])
             + [fire.position for fire in self.campfires]
             + ([self.god_shrine.position] if self.god_shrine is not None else [])
             + (
@@ -16826,6 +17449,12 @@ class Game:
             self.cancel_targeting(log=False)
             self.open_shop()
             return
+        if self.tinker is not None and target == self.tinker.position:
+            # Bumping the tinker opens his bench; no turn spent,
+            # like bumping the merchant.
+            self.cancel_targeting(log=False)
+            self.open_tinker()
+            return
 
 
         npc = npc_at(self.npcs, target)
@@ -16875,6 +17504,11 @@ class Game:
             self.log.append(message)
             self._note_attack(self.player, enemy, attacker_is_hero=True)
             self._play("enemy_death" if not enemy.is_alive else "hit")
+            if enemy.is_alive and self.player.weapon_frost_chance > 0:
+                # Frostbrand (enchanted melee weapon): a surviving
+                # target may freeze — adjacent and reach strikes
+                # alike, since both land through this funnel.
+                self._frostbrand_proc(enemy)
             if not enemy.is_alive:
                 # Stormcaller chain lightning: a melee kill arcs
                 # (see _chain_lightning). The hit's damage is what
@@ -17333,6 +17967,10 @@ class Game:
         # Same for a cursed floor's extra chest: the curse's
         # compensation, claimed by stepping onto it.
         self._open_cursed_chest()
+        # The Gambler's Chest never opens itself: stepping onto
+        # it offers the wager (a free choice overlay); walking
+        # away leaves it ready.
+        self._offer_gamblers_chest()
         # Same for the sealed vault's chest: the guardian is a
         # threat, not a lock, so stepping on the chest claims it
         # even with the guardian still standing.
@@ -18276,10 +18914,12 @@ class Game:
         if not self.player.is_alive and self.overlay in (
             "god",
             "forge_shrine",
+            "gamblers_chest",
+            "tinker",
         ):
             # Death in the enemy phase after stepping on a god or
-            # forge shrine: never trap the death screen behind a
-            # choice.
+            # forge shrine (or the gambler's chest): never trap
+            # the death screen behind a choice.
             self.overlay = None
         if self.party_defeated and not self._death_announced:
             # An unclaimed talent choice dies with the hero; the
@@ -19155,6 +19795,10 @@ class Game:
                         self.merchant is None
                         or step != self.merchant.position
                     )
+                    and (
+                        self.tinker is None
+                        or step != self.tinker.position
+                    )
                     and npc_at(self.npcs, step) is None
                 ):
 
@@ -19433,7 +20077,10 @@ class Game:
             # The sealed vault's chest marks the same way (the two
             # never share a floor: vaults skip boss floors), and a
             # cursed floor's extra chest takes the same slot when
-            # neither of those is present.
+            # neither of those is present. The gambler's chest is
+            # the last fallback: it never shares a floor with a
+            # boss or cursed chest, so it only ever yields to a
+            # sealed vault's chest, and marks until played.
             "chest": (
                 self.boss_chest["position"]
                 if self.boss_chest is not None
@@ -19447,6 +20094,10 @@ class Game:
                 if self.cursed_chest is not None
                 and not self.cursed_chest["opened"]
                 and self.cursed_chest["position"] in self.explored
+                else self.gamblers_chest.position
+                if self.gamblers_chest is not None
+                and not self.gamblers_chest.played
+                and self.gamblers_chest.position in self.explored
                 else None
 
             ),
@@ -19466,6 +20117,14 @@ class Game:
                 else None
 
 
+            ),
+            # Explored tinker only, with his spent state, like the
+            # shrine markers; never hinted at before seen.
+            "tinker": (
+                (self.tinker.position, self.tinker.spent)
+                if self.tinker is not None
+                and self.tinker.position in self.explored
+                else None
             ),
             "campfires": sorted(
                 (fire.position, fire.spent)
@@ -19893,6 +20552,14 @@ class Game:
         if self.forge is not None and self.forge.position in self.explored:
             state = "SPENT" if self.forge.spent else "READY"
             effects.append(f"FORGE {FORGE_GLYPH} {state}")
+        # An explored tinker is named in the HUD (ready vs spent)
+        # like the shrines; an unexplored one is never hinted at.
+        if (
+            self.tinker is not None
+            and self.tinker.position in self.explored
+        ):
+            state = "SPENT" if self.tinker.spent else "READY"
+            effects.append(f"TINKER {self.tinker.glyph} {state}")
         explored_fires = [
             fire for fire in self.campfires
             if fire.position in self.explored
@@ -21495,6 +22162,18 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
         )
+    if game.tinker is not None and game.tinker.position in game.visible:
+        draw_glow(
+            board, game.tinker.position,
+            semantic_color(palette, "tinker"),
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms,
+                game.tinker.position[0] * 31
+                + game.tinker.position[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     for item in game.items:
         if item.position in game.visible:
             draw_glow(
@@ -21675,6 +22354,20 @@ def draw(
                 palette=palette,
             ),
         ))
+    if (
+        game.gamblers_chest is not None
+        and game.gamblers_chest.position in game.explored
+    ):
+        gamblers_chest = game.gamblers_chest
+        entities.append((
+            gamblers_chest.position[1], gamblers_chest.position[0], 1,
+            functools.partial(
+                draw_gamblers_chest,
+                board, gamblers_chest, font, tile=TILE_SIZE, mode=mode,
+                dimmed=gamblers_chest.position not in game.visible,
+                palette=palette,
+            ),
+        ))
 
     for npc in game.npcs:
         # Visible only: wanderers drift, so explored memory would
@@ -21723,6 +22416,19 @@ def draw(
             lambda: draw_merchant(
                 board, merchant, font, tile=TILE_SIZE, mode=mode,
                 dimmed=merchant.position not in game.visible,
+                palette=palette,
+            ),
+        ))
+
+    if game.tinker is not None and game.tinker.position in game.explored:
+        # Explored tinker stays drawn from memory (dimmed), like
+        # the merchant; unexplored tinkers draw nothing.
+        tinker = game.tinker
+        entities.append((
+            tinker.position[1], tinker.position[0], 2,
+            lambda: draw_tinker(
+                board, tinker, font, tile=TILE_SIZE, mode=mode,
+                dimmed=tinker.position not in game.visible,
                 palette=palette,
             ),
         ))
@@ -23318,6 +24024,28 @@ def handle_key(
             game.choose_forge_shrine()
         elif key == pygame.K_ESCAPE or forge_action == "cancel":
             game.decline_forge_shrine()
+        return game
+
+    if game.overlay == "gamblers_chest":
+        # Wager choice: 1 (or numpad 1) stakes the gold and
+        # rolls, Esc/cancel walks away free (chest stays ready),
+        # F11 already handled above, every other key waits.
+        gambler_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_gamblers_chest()
+        elif key == pygame.K_ESCAPE or gambler_action == "cancel":
+            game.decline_gamblers_chest()
+    if game.overlay == "tinker":
+        # Bench choice: 1 strips, 2 rerolls (or numpad), Esc/cancel
+        # declines free (tinker stays ready), F11 already handled
+        # above, every other key waits.
+        tinker_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_tinker_remove()
+        elif key in (pygame.K_2, pygame.K_KP2):
+            game.choose_tinker_reroll()
+        elif key == pygame.K_ESCAPE or tinker_action == "cancel":
+            game.decline_tinker()
         return game
 
 

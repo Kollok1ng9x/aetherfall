@@ -128,6 +128,7 @@ from aetherfall.core.doors import LockedDoor
 from aetherfall.core.elites import affix_marker_shapes
 from aetherfall.core.endgame import crown_marker_shapes
 from aetherfall.core.forge import FORGE_GLYPH, Forge
+from aetherfall.core.gambling_chest import GamblersChest
 from aetherfall.core.gods import GodShrine
 from aetherfall.core.items import Item
 from aetherfall.core.map_gen import FLOOR, Point, grid_fingerprint
@@ -175,6 +176,7 @@ from aetherfall.core.tile_texture import (
     decal_accent,
     tile_decals,
 )
+from aetherfall.core.tinker import Tinker
 from aetherfall.core.traps import Trap
 from aetherfall.core.visuals import (
     AO_CORNER_ALPHA,
@@ -2947,6 +2949,87 @@ def draw_chest(
     )
 
 
+def draw_gamblers_chest(
+    screen: pygame.Surface,
+    chest: GamblersChest,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """The Gambler's Chest: a violet coffer with a coin emblem.
+
+    The silhouette is the chest family's, but the violet body
+    (the ``gamblers_chest`` semantic color) and the gold coin
+    roundel on the lid mark it as the wager at a glance — it is
+    never a mimic and never reads as a loot chest. Once played,
+    the lid stands up and the coffer reads empty, like a sprung
+    cache. ``¢`` glyph in shapes mode.
+    """
+    left, top = chest.position[0] * tile, chest.position[1] * tile
+    center = _center(chest.position, tile)
+    base = semantic_color(palette, "gamblers_chest")
+    color = dim(base, 2) if dimmed or chest.played else base
+    coin = semantic_color(palette, "chest")
+    if mode == RENDERER_SPRITES:
+        try:
+            body = (left + 3, top + 10, tile - 6, tile - 13)
+            pygame.draw.rect(screen, dim(color, 2), body)
+            pygame.draw.rect(screen, color, body, 2)
+            if chest.played:
+                # Lid flipped up behind the coffer; dark empty inside.
+                pygame.draw.rect(
+                    screen, dim(color, 2), (left + 3, top + 2, tile - 6, 7)
+                )
+                pygame.draw.rect(
+                    screen, color, (left + 3, top + 2, tile - 6, 7), 2
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (left + 5, top + 11, tile - 10, 4)
+                )
+            else:
+                # Domed lid with a centre band and the coin roundel.
+                pygame.draw.rect(
+                    screen, color, (left + 3, top + 6, tile - 6, 6)
+                )
+                pygame.draw.rect(
+                    screen, _lit(color, 1.3), (left + 3, top + 6, tile - 6, 2)
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE, (left + 3, top + 6, tile - 6, 6), 1
+                )
+                pygame.draw.circle(
+                    screen, coin, (center[0], top + 12), 4
+                )
+                pygame.draw.circle(
+                    screen, COLOR_OUTLINE, (center[0], top + 12), 4, 1
+                )
+                pygame.draw.circle(
+                    screen, dim(coin, 2), (center[0], top + 12), 1
+                )
+            for band_x in (left + 6, left + tile - 8):
+                pygame.draw.line(
+                    screen, color, (band_x, top + 10), (band_x, top + tile - 3), 2
+                )
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.rect(screen, dim(color, 2), (left + 3, top + 7, tile - 6, tile - 10))
+    pygame.draw.rect(screen, color, (left + 3, top + 7, tile - 6, tile - 10), 2)
+    if not chest.played:
+        pygame.draw.line(
+            screen, color, (left + 3, top + 12), (left + tile - 3, top + 12), 2
+        )
+    glyph = font.render(chest.glyph, True, color)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2,
+         center[1] - glyph.get_height() // 2 + 2),
+    )
+
+
 def draw_shrine(
     screen: pygame.Surface,
     shrine: Shrine,
@@ -3217,6 +3300,90 @@ def draw_forge(
              center[1] - glyph.get_height() // 2),
         )
 
+
+
+def draw_tinker(
+    screen: pygame.Surface,
+    tinker: Tinker,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The tinker: a workbench with an anvil, its keeper behind it.
+
+    Silhouette (bench + anvil, no awning) plus the ``¶`` glyph
+    distinguish the tinker from the merchant's stall, shrines, and
+    items in both modes and palettes; a spent tinker's bench is
+    packed away (dimmer, anvil gone). Memory draws are dimmed like
+    the merchant's. Only explored tinkers are ever passed here.
+    """
+    draw_shadow(screen, tinker.position, tile=tile, mode=mode, scale=1.1)
+    left = tinker.position[0] * tile + offset[0]
+    top = tinker.position[1] * tile + offset[1]
+    center = (
+        _center(tinker.position, tile)[0] + offset[0],
+        _center(tinker.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "tinker")
+    color = dim(base, 2) if dimmed or tinker.spent else base
+    wood = dim(COLOR_WOOD, 2) if dimmed else COLOR_WOOD
+    if mode == RENDERER_SPRITES:
+        try:
+            # Keeper behind the bench: head and shoulders.
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            pygame.draw.circle(screen, pale, (center[0], top + 10), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (center[0], top + 10), 3, 1)
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (center[0] - 4, top + 13, 8, tile - 22),
+            )
+            # Workbench across the lower tile, with legs.
+            pygame.draw.rect(
+                screen, wood, (left + 3, top + tile - 10, tile - 6, 4)
+            )
+            pygame.draw.rect(
+                screen, COLOR_OUTLINE,
+                (left + 3, top + tile - 10, tile - 6, 4), 1,
+            )
+            for leg in (5, tile - 7):
+                pygame.draw.rect(screen, wood, (left + leg, top + tile - 6, 2, 5))
+            if not tinker.spent:
+                # The anvil on the bench: flat face, waist, base —
+                # the forge shrine's silhouette at bench scale, in
+                # dark steel so it never reads as the shrine.
+                steel = dim((120, 125, 140), 2) if dimmed else (120, 125, 140)
+                anvil = [
+                    (left + 6, top + tile - 16), (left + 15, top + tile - 16),
+                    (left + 15, top + tile - 14), (left + 12, top + tile - 12),
+                    (left + 14, top + tile - 10), (left + 7, top + tile - 10),
+                    (left + 9, top + tile - 12), (left + 6, top + tile - 14),
+                ]
+                pygame.draw.polygon(screen, steel, anvil)
+                pygame.draw.polygon(screen, COLOR_OUTLINE, anvil, 1)
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: round bench backing, distinct from the merchant's
+        # square stall by silhouette before the ¶ glyph is read.
+        pygame.draw.circle(screen, dim(color, 2), center, tile // 4)
+        pygame.draw.circle(screen, color, center, tile // 4, 2)
+    glyph = font.render(tinker.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
 
 
 # -- items ---------------------------------------------------------------
@@ -6575,6 +6742,29 @@ def draw_minimap(
         pygame.draw.circle(
             screen, semantic_color(palette, "minimap_merchant"), (cx, cy), 1
         )
+
+    tinker = markers.get("tinker")
+    if tinker is not None:
+        position, spent = tinker
+        center = marker_center(position)
+        # Hammer outline: the tinker. Bright and larger while his
+        # bench is open, gray/smaller/thinner once he has done his
+        # work — the shrine ready/spent language, in the hammer
+        # silhouette.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("tinker", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_tinker"),
+                marker_points("tinker", center, 5),
+                2,
+            )
 
     for position, spent in markers.get("campfires", []):
         center = marker_center(position)
