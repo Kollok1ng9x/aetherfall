@@ -61,6 +61,7 @@ ACTIONS = (
     "craft",
     "dash",
     "whirlwind",
+    "disarm",
     "palette",
     "large_text",
     "ui_scale",
@@ -136,6 +137,17 @@ DEFAULT_KEYBINDINGS: dict[str, tuple[int, ...]] = {
     # already means something.) Both are remappable like the rest.
     "dash": (pygame.K_o,),
     "whirlwind": (pygame.K_SEMICOLON,),
+    # - disarms a spotted trap beside the hero. Every letter is
+    # claimed (and n/y/z are the canonical free remap targets the
+    # suite remaps other actions onto, so a default there would
+    # reject those remaps as duplicates); the minus key is only
+    # spoken for on the run-start menu (ascension down), where
+    # the fixed menu keys win anyway, exactly like S/D/C/T/M.
+    # Remappable like every other action. No gamepad intent:
+    # every standard pad button is bound (0-8) or the fixed
+    # screenshot button (R3), and the pad default table is a
+    # pinned bijection, so there is no free pad slot to give it.
+    "disarm": (pygame.K_MINUS,),
     "palette": (pygame.K_c,),
     "large_text": (pygame.K_t,),
     "mute": (pygame.K_m,),

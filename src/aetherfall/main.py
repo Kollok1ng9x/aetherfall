@@ -299,6 +299,7 @@ from aetherfall.core.enchantments import (
     choose_enchantment,
     drop_settings_from_template,
     enchantment_by_key,
+    enchantment_label,
     enchantments_from_templates,
     gear_base_key,
 )
@@ -407,6 +408,11 @@ from aetherfall.core.i18n import (
     translate,
 )
 from aetherfall.core.i18n import translate as ui_text
+from aetherfall.core.ironman import (
+    IRONMAN_SCORE_MULTIPLIER,
+    ironman_score,
+    normalize_ironman,
+)
 from aetherfall.core.items import (
     Item,
     equip_armor,
@@ -625,10 +631,12 @@ from aetherfall.core.records import (
     class_best_text,
     default_history_path,
     default_records_path,
+    ironman_best_text,
     load_ascension_records,
     load_class_records,
     load_daily_records,
     load_history,
+    load_ironman_records,
     load_mode_records,
     load_records,
     load_victories,
@@ -681,7 +689,9 @@ from aetherfall.core.run_stats import format_duration as format_run_duration
 from aetherfall.core.run_summary import RunSummary, run_summary_lines
 from aetherfall.core.save_migration import (
     MigrationResult,
+    backup_paths,
     build_save_recovery_prompt,
+    corrupt_path,
     migrate_save_data,
     rotate_save_backups,
 )
@@ -775,7 +785,11 @@ from aetherfall.core.settings_screen import (
 from aetherfall.core.shrines import (
     Shrine,
     ShrineSettings,
+    forge_offer_state,
+    forge_shrine_cost,
+    place_forge_shrine,
     place_shrine,
+    resolve_forge_offer,
     shrine_at,
     shrine_settings_from_template,
     use_shrine,
@@ -827,8 +841,12 @@ from aetherfall.core.touch import (
     tile_at_pixel,
 )
 from aetherfall.core.traps import (
+    DISARM_STREAM_OFFSET,
+    DISARM_XP,
     Trap,
     dart_threatens,
+    disarm_chance,
+    disarmable_traps,
     place_traps,
     reveal_adjacent_traps,
     trap_at,
@@ -1613,6 +1631,16 @@ def load_shrine_templates() -> dict:
             "glyph": "§",
             "color": [150, 140, 255],
         },
+        "forge_shrine": {
+            "name": "Forge Shrine",
+            "effect": "forge",
+            "min_level": 3,
+            "chance": 0.3,
+            "glyph": "†",
+            "color": [255, 150, 70],
+            "forge_base_cost": 30,
+            "forge_cost_per_level": 10,
+        },
     }
 
 
@@ -1718,6 +1746,7 @@ class Game:
         difficulty: str = DEFAULT_DIFFICULTY,
         hero_class: str = DEFAULT_HERO_CLASS,
         run_mode: str = DEFAULT_RUN_MODE,
+        ironman: bool = False,
         keybindings: dict[str, tuple[int, ...]] | None = None,
         *,
         choosing_difficulty: bool = False,
@@ -1836,6 +1865,14 @@ class Game:
         # saves load as the Expedition they were played as.
         # Generation/spawns never depend on it.
         self.run_mode = normalize_run_mode(run_mode)
+        # Ironman (core/ironman.py): opt-in stakes chosen on the
+        # menu (key B) or by --ironman before the run starts; it
+        # can never be toggled mid-run. Loading an ironman save
+        # consumes it (the file is deleted), the run's end deletes
+        # any save it still has, and its score counts double.
+        # Saved additively; older saves load as non-ironman.
+        # Generation/spawns never depend on it.
+        self.ironman = normalize_ironman(ironman)
         self.victory_achieved = False
         # Win screen is showing: input waits for continue/finish.
         self.victory_pending = False
@@ -1901,6 +1938,11 @@ class Game:
         )
         self.mode_records: dict[str, dict[str, BestRecord]] = (
             load_mode_records(records_path)
+            if records_path is not None
+            else {}
+        )
+        self.ironman_records: dict[str, BestRecord] = (
+            load_ironman_records(records_path)
             if records_path is not None
             else {}
         )
@@ -2829,6 +2871,10 @@ class Game:
         if not self.choosing_difficulty:
             return False
         self.arena_active = True
+        # Ironman stakes belong to dungeon runs; an arena attempt
+        # is separate (its own best file, its own score), so the
+        # flag never follows the player into the arena.
+        self.ironman = False
         self.tutorial_active = False
         self.tutorial_step = TUTORIAL_DONE
         self.choosing_difficulty = False
@@ -3241,10 +3287,13 @@ class Game:
 
     @property
     def score(self) -> int:
-        return run_score(
-            self.level,
-            self.enemies_defeated,
-            victory=self.victory_achieved,
+        return ironman_score(
+            run_score(
+                self.level,
+                self.enemies_defeated,
+                victory=self.victory_achieved,
+            ),
+            self.ironman,
         )
 
     def toggle_run_mode(self) -> str:
@@ -3259,6 +3308,21 @@ class Game:
         self.run_mode = next_run_mode(self.run_mode)
         self.log = self._opening_log()
         return self.run_mode
+
+    def toggle_ironman(self) -> bool:
+        """Flip Ironman from the start menu (key B).
+
+        Only valid while the menu is open, so the stakes can
+        never change mid-run: an ironman run is ironman from its
+        first floor or not at all. Nothing about the dungeon
+        changes — only what its saves are worth and what it
+        scores (see core/ironman.py).
+        """
+        if not self.choosing_difficulty:
+            return self.ironman
+        self.ironman = not self.ironman
+        self.log = self._opening_log()
+        return self.ironman
 
 
     @property
@@ -5525,6 +5589,8 @@ class Game:
 
         if self.overlay == "god":
             return self.god_shrine_lines()
+        if self.overlay == "forge_shrine":
+            return self.forge_shrine_lines()
         if self.overlay == "dialogue" and self.dialogue_npc is not None:
             return dialogue_lines(
                 self.dialogue_npc,
@@ -6748,8 +6814,12 @@ class Game:
                 "variants 16+ turn strange."
             ),
             (
+                # Compressed to fit the help panel's width
+                # budget at large text: the bell/rune details
+                # live in the guide and the traps' own log lines.
                 "Traps hide until you step beside one; dart: "
-                "step up/down! Bells alert; runes teleport."
+                f"dodge! Disarm {self._key_text('disarm')} a "
+                "spotted trap for XP; a slip springs it."
             ),
             (
                 f"Shrines ({shrine.glyph}) heal {shrine_percent}% max HP "
@@ -7375,6 +7445,16 @@ class Game:
                 f"{label} on {self.difficulty_label}{victories}: "
                 f"{mode_best_text(self.mode_records, self.difficulty, mode, self.records)}"
             )
+        # The ironman best rides along only when one exists, and
+        # takes a history row below like the other extra lines.
+        ironman_line = None
+        if self.difficulty in self.ironman_records:
+            ironman_line = (
+                f"{self.t('records_ironman')} "
+                f"({self.difficulty_label}): "
+                f"{ironman_best_text(self.ironman_records, self.difficulty)}"
+            )
+            lines.append(ironman_line)
 
         if not self.history:
             lines.append(self.t("records_empty_1"))
@@ -7382,11 +7462,12 @@ class Game:
         else:
             # An arena-best line above takes one row; show one
             # fewer history entry so the panel still fits. The
-            # daily-today line takes a row the same way.
+            # daily-today and ironman lines take a row the same way.
             shown = self.history[
                 :10
                 - (1 if self.arena_best else 0)
                 - (1 if today_line is not None else 0)
+                - (1 if ironman_line is not None else 0)
             ]
             lines.append(
                 self.t(
@@ -7604,7 +7685,9 @@ class Game:
         self._sync_run_stats()
         stats = self.run_stats
         scored = (
-            self.run_mode != DEFAULT_RUN_MODE or self.victory_achieved
+            self.run_mode != DEFAULT_RUN_MODE
+            or self.victory_achieved
+            or self.ironman
         )
         if self.arena_active:
             outcome = self.t(
@@ -7638,6 +7721,8 @@ class Game:
         hero_line = f"{hero_line} · {self.difficulty_label}"
         if self.ascension:
             hero_line += f" A{self.ascension}"
+        if self.ironman:
+            hero_line += f" · {self.t('summary_ironman')}"
         labels = {
             "turns": self.t("summary_turns"),
             "time": self.t("summary_time"),
@@ -7651,6 +7736,7 @@ class Game:
             "fonts": self.t("summary_fonts"),
             "vaults": self.t("summary_vaults"),
             "cursed": self.t("summary_cursed"),
+            "imbues": self.t("summary_imbues"),
             "score": self.t("summary_score"),
             "seed": self.t("summary_seed"),
         }
@@ -7673,6 +7759,7 @@ class Game:
                 fonts_channeled=stats.fonts_channeled,
                 vaults_opened=stats.vaults_opened,
                 cursed_floors_survived=stats.cursed_floors_survived,
+                forge_imbues=stats.forge_imbues,
                 hero_level_line=self.t(
                     "summary_hero_level",
                     level=self.hero_level,
@@ -8058,6 +8145,8 @@ class Game:
                 f"{self.ascension_label}: "
                 f"{ascension_stack_text(self.ascension)}"
             )
+        if self.ironman:
+            lines.append(self.t("log_ironman"))
         if self.coop:
             lines.append(
                 "Hotseat co-op: P1 moves with WASD, P2 with arrows/"
@@ -8506,6 +8595,13 @@ class Game:
             f"Mode: {self.run_mode_label} (E toggles) — {mode_goal}."
         )
         add(
+            self.t(
+                "menu_ironman",
+                state=self.t("on" if self.ironman else "off"),
+                mult=IRONMAN_SCORE_MULTIPLIER,
+            )
+        )
+        add(
             "I inventory. L inspect. P past runs. "
             f"{self._key_text('achievements')} achievements. F1 help. "
             "F7 lore. 0 tutorial. "
@@ -8613,6 +8709,7 @@ class Game:
             # saves load as the classic start they were played).
             "meta_perk": self._run_perk_key,
             "run_mode": self.run_mode,
+            "ironman": self.ironman,
             "victory_achieved": self.victory_achieved,
             "victory_pending": self.victory_pending,
             "run_finished": self.run_finished,
@@ -9132,6 +9229,12 @@ class Game:
                 + "."
             )
         game.run_mode = run_mode
+        # Ironman is additive: older saves load as the
+        # non-ironman runs they were played as.
+        ironman = data.get("ironman", False)
+        if not isinstance(ironman, bool):
+            raise SaveError("Save field 'ironman' must be true or false.")
+        game.ironman = ironman
         for flag in (
             "victory_achieved", "victory_pending",
             "run_finished", "run_recorded",
@@ -9273,6 +9376,7 @@ class Game:
         game.class_records = {}
         game.ascension_records = {}
         game.mode_records = {}
+        game.ironman_records = {}
         game.victories = {}
 
         game.daily_records = {}
@@ -10370,6 +10474,37 @@ class Game:
         self._save_slot_infos = None
         return target
 
+    @staticmethod
+    def _delete_save_chain(target: Path) -> None:
+        """Best-effort delete of a save file and its whole chain.
+
+        The chain is the file itself, its rotated backups
+        (``.bak1``-``.bak3``), and the ``.corrupt`` quarantine:
+        an ironman save must leave nothing behind that could
+        resurrect the run, including through the recovery
+        prompt's backup candidates. Failures are ignored — a
+        file that cannot be deleted must never crash the game.
+        """
+        for path in (target, *backup_paths(target), corrupt_path(target)):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+    def _consume_ironman_save(self) -> None:
+        """Delete this run's save chain (ironman stakes).
+
+        Called when an ironman run ends (death or finishing at
+        the win screen): the run is over and recorded, and no
+        save of it may survive to be loaded again. Non-ironman
+        runs keep the classic behavior — their saves are theirs
+        to reload as often as they like.
+        """
+        if not self.ironman:
+            return
+        self._delete_save_chain(self.save_slot_file())
+        self._save_slot_infos = None
+
     @classmethod
     def save_recovery_prompt(cls, path: Path | None = None):
         """Recovery prompt data for a save path and its backups.
@@ -10405,7 +10540,9 @@ class Game:
         try:
             # Real saves are ~15 KB; refuse absurd files before reading
             # them into memory. Loading never writes, so a failed load
-            # leaves the existing save byte-for-byte intact.
+            # leaves the existing save byte-for-byte intact. (A
+            # *successful* ironman load is the one exception: it
+            # consumes the save — see the end of this method.)
             if target.stat().st_size > 4 * 1024 * 1024:
                 raise SaveError("Save file is too large to be an Aetherfall save.")
             text = target.read_text(encoding="utf-8")
@@ -10448,6 +10585,15 @@ class Game:
         game.save_path = base_path
         game.save_slot = file_slot
         game._save_slot_infos = None
+        if game.ironman:
+            # Ironman stakes: a successful load consumes the
+            # save. The file and its rotated backups are deleted,
+            # so the run now exists only in memory (plus whatever
+            # save the player writes next, which a later load
+            # will consume the same way). Only a successful load
+            # reaches this line, so a corrupt ironman save is
+            # never destroyed by merely trying to read it.
+            cls._delete_save_chain(target)
         return game
 
     @classmethod
@@ -10902,10 +11048,10 @@ class Game:
             self.items.extend(self._spawn_bonus_items())
         self.traps = self._spawn_traps()
         # Shrines (level 2+, some floors): placed last, each with
-        # its own RNG stream (healing level seed + 6, ward + 7) on a
-        # tile nothing else claimed, so neither ever changes a
-        # seed's layout or spawns, and the ward never moves the
-        # healing shrine.
+        # its own RNG stream (healing level seed + 6, ward + 7,
+        # forge + 36) on a tile nothing else claimed, so none ever
+        # changes a seed's layout or spawns, and the later kinds
+        # never move the earlier ones.
         self.shrines = self._spawn_shrines()
         # Room variety last, own RNG streams (pillars +8, vault +9,
         # decor +10), on tiles nothing else claimed, so a seed's
@@ -12679,7 +12825,9 @@ class Game:
         for trap in spotted:
             self.log.append(
                 f"You spot a {trap.name} nearby! "
-                "Walk around it — stepping on it will spring it."
+                "Walk around it, or disarm it "
+                f"({self._key_text('disarm')}) — "
+                "stepping on it will spring it."
             )
 
     def _trigger_trap(self, trap: Trap) -> None:
@@ -12826,6 +12974,62 @@ class Game:
         if not trap.damage and not trap.status_key:
             self.log.append(f"You step on a {trap.name}! It clicks, spent.")
 
+    def disarm_trap(self) -> None:
+        """Attempt to disarm a spotted trap beside the hero (the
+        disarm action, default -).
+
+        Only a revealed, unspent trap within one tile can be
+        attempted — hidden traps must be spotted first, so there
+        is no blind disarming. The attempt costs a turn either
+        way: success spends the trap without springing it and
+        pays ``DISARM_XP``; failure springs the trap on the hero
+        at once, exactly as stepping on it would. With nothing
+        disarmable beside the hero the press is a free no-op
+        with a hint, like a whirlwind swung at empty air.
+
+        The roll is deterministic for the run state (level seed
+        + the disarm stream, the turn count, and the trap tile):
+        each attempt costs a turn, so the next attempt rolls
+        fresh, while saving and reloading before an attempt can
+        never re-roll it.
+        """
+        if not self.player.is_alive or self._resolve_stunned_turn():
+            return
+        candidates = disarmable_traps(self.traps, self.player.position)
+        if not candidates:
+            self.log.append(self.t("trap.disarm.none"))
+            return
+        trap = candidates[0]
+        self.cancel_targeting(log=False)
+        rng = random.Random(
+            self._level_seed()
+            + DISARM_STREAM_OFFSET
+            + self.turn_count * 131
+            + trap.position[0] * 17
+            + trap.position[1]
+        )
+        if rng.random() < disarm_chance(self.hero_level):
+            trap.disarmed = True
+            trap.triggered = True
+            self.log.append(
+                self.t(
+                    "trap.disarm.success", name=trap.name, xp=DISARM_XP
+                )
+            )
+            self._play("pickup")
+            if not self.tutorial_active:
+                self.hero_xp += DISARM_XP
+                # Same visible feedback as a kill's XP: a violet
+                # floater at the trap's tile.
+                self.visual_effects.queue_xp(trap.position, DISARM_XP)
+                self._apply_level_ups()
+        else:
+            self.log.append(
+                self.t("trap.disarm.fail", name=trap.name)
+            )
+            self._trigger_trap(trap)
+        self._finish_player_turn()
+
     def _shrine_occupied(self) -> set[tuple[int, int]]:
         """Tiles no shrine may claim (see core/shrines.py)."""
         occupied = {self.player.position, self.stairs}
@@ -12882,11 +13086,45 @@ class Game:
             boss_floor=self.level % 5 == 0,
         )
 
+    def _spawn_forge_shrine(
+        self,
+        healing: Shrine | None = None,
+        ward: Shrine | None = None,
+    ) -> Shrine | None:
+        """Place this floor's forge shrine, if the floor has one.
+
+        Same placement rules as its siblings, with its own RNG
+        stream (level seed + 36) and the healing and ward shrine
+        tiles also occupied, so the forge shrine never changes a
+        seed's layout, spawns, or other shrines. The stream also
+        rolls the offered enchantment (after the tile), so the
+        offer belongs to the floor. See core/shrines.py.
+        """
+        occupied = self._shrine_occupied()
+        for shrine in (healing, ward):
+            if shrine is not None:
+                occupied.add(shrine.position)
+        return place_forge_shrine(
+            self.grid,
+            self.rooms,
+            load_shrine_settings("forge_shrine"),
+            seed=self._level_seed() + 36,
+            level=self.level,
+            occupied=occupied,
+            enchantments=load_enchantments(),
+            boss_floor=self.level % 5 == 0,
+        )
+
     def _spawn_shrines(self) -> list[Shrine]:
-        """This floor's shrines: healing first, then ward (either optional)."""
+        """This floor's shrines: healing, then ward, then forge."""
         healing = self._spawn_shrine()
         ward = self._spawn_ward_shrine(healing)
-        return [shrine for shrine in (healing, ward) if shrine is not None]
+        forge = self._spawn_forge_shrine(healing, ward)
+        return [
+            shrine
+            for shrine in (healing, ward, forge)
+            if shrine is not None
+        ]
 
     def _spawn_merchant(self) -> Merchant | None:
         """Place this floor's merchant, if the floor has one.
@@ -12916,7 +13154,9 @@ class Game:
         Healing: hurt heals once and spends it; full HP stays
         ready. Ward: clears negative statuses and steadies once;
         with nothing to clear while already steadied it stays
-        ready. Either way the move that stepped here is the turn,
+        ready. Forge: opens the imbue choice (the step is the
+        turn; the choice itself is free, like a god shrine).
+        Either way the move that stepped here is the turn,
         so enemies still act afterwards, and a spent shrine is
         ordinary floor with a quiet log. Healing cures no status.
         """
@@ -12924,6 +13164,22 @@ class Game:
             return
         if shrine.spent:
             self.log.append(f"The {shrine.name} is spent and quiet.")
+            return
+        if shrine.effect == "forge":
+            # The one-time re-roll resolves as the hero steps up:
+            # if the equipped weapon already carries the offered
+            # enchantment, the forge names another (stream + 37),
+            # stored on the shrine so reopening can never re-roll.
+            resolve_forge_offer(
+                shrine,
+                self.player.weapon_enchant,
+                load_enchantments(),
+                level=self.level,
+                rng=random.Random(self._level_seed() + 37),
+            )
+            self.log.append(self.t("forge_shrine_arrive"))
+            self._play("shrine")
+            self.overlay = "forge_shrine"
             return
         if shrine.effect == "ward":
             outcome = use_ward_shrine(shrine, self.player)
@@ -13238,6 +13494,177 @@ class Game:
         self.log.append(
             "You step back from the god shrine. It stays ready."
         )
+        return True
+
+    def _active_forge_shrine(self) -> Shrine | None:
+        """The ready forge shrine under the hero, if any."""
+        shrine = shrine_at(self.shrines, self.player.position)
+        if (
+            shrine is not None
+            and shrine.effect == "forge"
+            and not shrine.spent
+        ):
+            return shrine
+        return None
+
+    def forge_shrine_lines(self) -> list[str]:
+        """Forge shrine imbue overlay text (free to read/choose).
+
+        Names the offered enchantment and the one the weapon
+        already carries in plain words, with the gold price, so a
+        replacement is never a surprise; a forge with nothing to
+        offer this weapon (none equipped, or the offer is the
+        carried enchantment and the re-roll found nothing else)
+        says so instead of offering a purchase.
+        """
+        shrine = self._active_forge_shrine()
+        lines = [self.t("forge_shrine_title")]
+        if shrine is None:
+            lines.append(self.t("forge_shrine_decline"))
+            return lines
+        settings = load_shrine_settings("forge_shrine")
+        cost = forge_shrine_cost(settings, self.level)
+        state = forge_offer_state(shrine, self.player)
+        enchantments = load_enchantments()
+        offered = enchantment_by_key(
+            enchantments, shrine.offered_enchant
+        )
+        carried = enchantment_by_key(
+            enchantments, self.player.weapon_enchant
+        )
+        if state == "no_weapon":
+            lines.append(self.t("forge_shrine_no_weapon"))
+        else:
+            if offered is not None:
+                lines.append(
+                    self.t(
+                        "forge_shrine_offer",
+                        enchant=enchantment_label(offered),
+                        description=offered.description,
+                        cost=cost,
+                        gold=self.gold,
+                    )
+                )
+            if carried is None:
+                lines.append(
+                    self.t(
+                        "forge_shrine_current_none",
+                        weapon=self.player.weapon_name,
+                    )
+                )
+            else:
+                lines.append(
+                    self.t(
+                        "forge_shrine_current",
+                        weapon=self.player.weapon_name,
+                        enchant=enchantment_label(carried),
+                        description=carried.description,
+                    )
+                )
+            if state == "void":
+                lines.append(
+                    self.t(
+                        "forge_shrine_void",
+                        weapon=self.player.weapon_name,
+                    )
+                )
+            elif carried is None:
+                lines.append(
+                    self.t(
+                        "forge_shrine_imbue",
+                        cost=cost,
+                        weapon=self.player.weapon_name,
+                        enchant=enchantment_label(offered) if offered else "",
+                    )
+                )
+            else:
+                lines.append(
+                    self.t(
+                        "forge_shrine_replace",
+                        cost=cost,
+                        current=enchantment_label(carried),
+                        offered=enchantment_label(offered) if offered else "",
+                    )
+                )
+        lines.append(self.t("forge_shrine_decline"))
+        return lines
+
+    def choose_forge_shrine(self) -> bool:
+        """Confirm the imbue (key 1 in the overlay); free to decline.
+
+        Pays the depth-scaled price, rebuilds the equipped weapon
+        from its template with the offered enchantment applied
+        (the same snapshot write-back a gear swap uses), spends
+        the shrine, and counts the imbue. Refusals — no weapon,
+        a void offer, too little gold — spend nothing and leave
+        the shrine ready.
+        """
+        shrine = self._active_forge_shrine()
+        if (
+            self.overlay != "forge_shrine"
+            or shrine is None
+            or not self.player.is_alive
+        ):
+            return False
+        state = forge_offer_state(shrine, self.player)
+        if state == "no_weapon":
+            self.log.append(self.t("forge_shrine_no_weapon"))
+            return False
+        if state == "void":
+            self.log.append(
+                self.t(
+                    "forge_shrine_void",
+                    weapon=self.player.weapon_name,
+                )
+            )
+            return False
+        settings = load_shrine_settings("forge_shrine")
+        cost = forge_shrine_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t(
+                    "forge_shrine_poor", cost=cost, gold=self.gold
+                )
+            )
+            return False
+        enchantments = load_enchantments()
+        offered = enchantment_by_key(
+            enchantments, shrine.offered_enchant
+        )
+        template = load_item_templates().get(self.player.weapon_key)
+        if offered is None or template is None:
+            return False
+        self.gold -= cost
+        imbued = item_from_template(
+            self.player.weapon_key, template, self.player.position
+        )
+        apply_enchantment(imbued, offered)
+        self.player.weapon_name = imbued.name
+        self.player.weapon_bonus = imbued.attack_bonus
+        self.player.weapon_reach = imbued.reach
+        self.player.weapon_enchant = imbued.enchant
+        self.player.weapon_enchant_score = imbued.enchant_score
+        self.player.weapon_lifesteal = imbued.lifesteal
+        shrine.spent = True
+        self.run_stats.forge_imbues += 1
+        self.overlay = None
+        self.log.append(
+            self.t(
+                "forge_shrine_done",
+                weapon=self.player.weapon_name,
+                enchant=enchantment_label(offered),
+                cost=cost,
+            )
+        )
+        self._play("equip")
+        return True
+
+    def decline_forge_shrine(self) -> bool:
+        """Close the choice; the shrine stays ready. Free."""
+        if self.overlay != "forge_shrine":
+            return False
+        self.overlay = None
+        self.log.append(self.t("forge_shrine_left"))
         return True
 
 
@@ -16667,9 +17094,20 @@ class Game:
             f"defeated, seed {self.seed}. "
             f"Hero level {self.hero_level} (Rank {self.hero_rank()})."
         )
-        if self.run_mode != DEFAULT_RUN_MODE or self.victory_achieved:
+        if (
+            self.run_mode != DEFAULT_RUN_MODE
+            or self.victory_achieved
+            or self.ironman
+        ):
+            mode_text = self.run_mode_label
+            if self.ironman:
+                mode_text = (
+                    f"{mode_text} Ironman"
+                    if self.run_mode != DEFAULT_RUN_MODE
+                    else "Ironman"
+                )
             summary += (
-                f" {self.run_mode_label}, {self.score} pts"
+                f" {mode_text}, {self.score} pts"
                 + (" (won)" if self.victory_achieved else "")
                 + "."
             )
@@ -16699,7 +17137,9 @@ class Game:
                 turns=self.turn_count,
             )
         scored = (
-            self.run_mode != DEFAULT_RUN_MODE or self.victory_achieved
+            self.run_mode != DEFAULT_RUN_MODE
+            or self.victory_achieved
+            or self.ironman
         )
 
         line = run_summary_line(
@@ -16721,6 +17161,8 @@ class Game:
             daily_modifier_label=self.daily_modifier_label,
 
         )
+        if self.ironman:
+            line += " | ironman"
         return line + " | hotseat co-op" if self.coop else line
 
     def death_epitaph(self) -> str:
@@ -16824,6 +17266,9 @@ class Game:
         self.victory_pending = False
         self.run_finished = True
         self._record_finished_run("victory")
+        # The run is over: an ironman run's save dies with it,
+        # so the finished run cannot be reloaded and replayed.
+        self._consume_ironman_save()
         self.log.append(
             f"You claim the victory at depth {self.level} "
             f"({self.score} pts)."
@@ -16861,6 +17306,7 @@ class Game:
                 mode=self.run_mode,
                 score=self.score,
                 victory=self.victory_achieved,
+                ironman=self.ironman,
             )
             if update.is_new_best:
                 self.records[self.difficulty] = update.current
@@ -16872,6 +17318,15 @@ class Game:
                 self.mode_records.setdefault(self.difficulty, {})[
                     self.run_mode
                 ] = BestRecord(
+                    depth=self.level,
+                    kills=self.enemies_defeated,
+                    turns=self.turn_count,
+                    seed=self.seed,
+                    score=self.score,
+                    victory=self.victory_achieved,
+                )
+            if update.is_new_ironman_best:
+                self.ironman_records[self.difficulty] = BestRecord(
                     depth=self.level,
                     kills=self.enemies_defeated,
                     turns=self.turn_count,
@@ -16921,9 +17376,13 @@ class Game:
                 if not hero.is_alive:
                     self._announce_hero_fallen(index)
             return
-        if not self.player.is_alive and self.overlay == "god":
-            # Death in the enemy phase after stepping on a god
-            # shrine: never trap the death screen behind a choice.
+        if not self.player.is_alive and self.overlay in (
+            "god",
+            "forge_shrine",
+        ):
+            # Death in the enemy phase after stepping on a god or
+            # forge shrine: never trap the death screen behind a
+            # choice.
             self.overlay = None
         if self.party_defeated and not self._death_announced:
             # An unclaimed talent choice dies with the hero; the
@@ -16980,6 +17439,7 @@ class Game:
                         if self.daily_modifier
                         else None
                     ),
+                    ironman=self.ironman,
                 )
                 if update.is_new_best:
                     self.records[self.difficulty] = update.current
@@ -16995,6 +17455,15 @@ class Game:
                     self.mode_records.setdefault(self.difficulty, {})[
                         self.run_mode
                     ] = BestRecord(
+                        depth=self.level,
+                        kills=self.enemies_defeated,
+                        turns=self.turn_count,
+                        seed=self.seed,
+                        score=self.score,
+                        victory=self.victory_achieved,
+                    )
+                if update.is_new_ironman_best:
+                    self.ironman_records[self.difficulty] = BestRecord(
                         depth=self.level,
                         kills=self.enemies_defeated,
                         turns=self.turn_count,
@@ -17096,6 +17565,12 @@ class Game:
                     )
                 except OSError:
                     self.replay_note = "Replay not saved."
+            # The run is over: an ironman run's save dies with
+            # it, so the lost run can never be reloaded — death
+            # is final. (Arena attempts never carry the flag;
+            # start_arena clears it.)
+            if not self.arena_active:
+                self._consume_ironman_save()
             fallen = (
                 f"You have fallen in the arena on wave "
                 f"{self.arena_wave} with score {self.arena_score}. "
@@ -17899,8 +18374,8 @@ class Game:
         (the boss room) rather than tracking the boss through walls.
         Revealed traps are marked once their tile is explored (live
         and spent traps are distinguished), as are explored doors
-        (locked vs opened) and explored shrines (healing and ward
-        under separate keys, ready vs spent); the Aether Font marks
+        (locked vs opened) and explored shrines (healing, ward,
+        and forge under separate keys, ready vs spent); the Aether Font marks
         once explored and only while unspent — a spent font is
         inert scenery and drops off the map, like an opened chest.
         Hidden traps, unexplored shrines, enemies, and items
@@ -17963,7 +18438,7 @@ class Game:
             "shrines": sorted(
                 (shrine.position, shrine.spent)
                 for shrine in self.shrines
-                if shrine.effect != "ward"
+                if shrine.effect == "heal"
                 and shrine.position in self.explored
             ),
             "features": sorted(
@@ -17982,6 +18457,12 @@ class Game:
                 (shrine.position, shrine.spent)
                 for shrine in self.shrines
                 if shrine.effect == "ward"
+                and shrine.position in self.explored
+            ),
+            "forge_shrines": sorted(
+                (shrine.position, shrine.spent)
+                for shrine in self.shrines
+                if shrine.effect == "forge"
                 and shrine.position in self.explored
             ),
             # An unopened boss chest marks once its tile is
@@ -18429,9 +18910,14 @@ class Game:
             shrine for shrine in self.shrines
             if shrine.position in self.explored
         ]
-        # One tag per kind present, healing first, so a ward shrine
-        # never hides behind (or masquerades as) a healing shrine.
-        for effect, label in (("heal", "SHRINE"), ("ward", "WARD")):
+        # One tag per kind present, healing first, so a ward or
+        # forge shrine never hides behind (or masquerades as) a
+        # healing shrine.
+        for effect, label in (
+            ("heal", "SHRINE"),
+            ("ward", "WARD"),
+            ("forge", "FORGE SHRINE"),
+        ):
             kind = [s for s in explored_shrines if s.effect == effect]
             if not kind:
                 continue
@@ -21857,6 +22343,17 @@ def handle_key(
 
         return game
 
+    if game.overlay == "forge_shrine":
+        # Imbue choice: 1 (or numpad 1) confirms the purchase,
+        # Esc/cancel declines free (shrine stays ready), F11
+        # already handled above, every other key waits.
+        forge_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_forge_shrine()
+        elif key == pygame.K_ESCAPE or forge_action == "cancel":
+            game.decline_forge_shrine()
+        return game
+
 
 
     if game.overlay == "arena":
@@ -22148,7 +22645,7 @@ def handle_key(
         }
         fixed_menu_keys = {
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
-            pygame.K_0, pygame.K_a, pygame.K_e,
+            pygame.K_0, pygame.K_a, pygame.K_e, pygame.K_b,
             pygame.K_h, pygame.K_7, pygame.K_8, pygame.K_9,
             pygame.K_c, pygame.K_t, pygame.K_EQUALS, pygame.K_MINUS,
             pygame.K_KP_PLUS, pygame.K_KP_MINUS,
@@ -22262,6 +22759,10 @@ def handle_key(
             game.toggle_overlay("stats")
         elif key == pygame.K_e:
             game.toggle_run_mode()
+        elif key == pygame.K_b:
+            # Fixed menu key: B toggles ironman stakes for the
+            # run being set up (never mid-run).
+            game.toggle_ironman()
         elif key in menu_keys:
             game.choose_difficulty(menu_keys[key])
         elif key == pygame.K_s:
@@ -22419,6 +22920,8 @@ def handle_key(
         game.begin_dash()
     elif action == "whirlwind":
         game.whirlwind()
+    elif action == "disarm":
+        game.disarm_trap()
     elif action == "palette":
         game.toggle_palette()
     elif action == "large_text":
@@ -22562,6 +23065,7 @@ def handle_key(
                 difficulty: dict(per_mode)
                 for difficulty, per_mode in game.mode_records.items()
             }
+            loaded.ironman_records = dict(game.ironman_records)
             loaded.victories = dict(game.victories)
 
             loaded.daily_records = dict(game.daily_records)
@@ -22702,6 +23206,7 @@ def handle_key(
             difficulty: dict(per_mode)
             for difficulty, per_mode in game.mode_records.items()
         }
+        fresh.ironman_records = dict(game.ironman_records)
         fresh.victories = dict(game.victories)
 
         fresh.daily_records = dict(game.daily_records)
@@ -23380,6 +23885,18 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         const="endless",
         default=argparse.SUPPRESS,
         help="start in endless score-attack mode; see --mode.",
+    )
+    parser.add_argument(
+        "--ironman",
+        action="store_true",
+        help=(
+            "ironman run: one life with stakes — loading a save "
+            "consumes it (the file is deleted), the run's end "
+            "deletes any save it still has, and its score counts "
+            "double. Chosen before the run starts and never "
+            "changeable mid-run. Pressing B on the run-start "
+            "menu toggles it."
+        ),
     )
     parser.add_argument(
         "--final-boss",
@@ -24123,6 +24640,8 @@ async def run_game(argv: list[str] | None = None) -> int:
         seed=seed,
         hero_class=args.hero_class or DEFAULT_HERO_CLASS,
         run_mode=getattr(args, "run_mode", None) or DEFAULT_RUN_MODE,
+        # An arena attempt is never an ironman dungeon run.
+        ironman=args.ironman and not args.arena,
         keybindings=keybindings,
         gamepad_bindings=pad_bindings,
         choosing_difficulty=not tutorial and not args.arena,

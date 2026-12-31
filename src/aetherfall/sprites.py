@@ -2297,8 +2297,10 @@ def draw_trap(
 
     Only revealed traps are ever passed here (hidden traps draw
     nothing, so the board never leaks them). A triggered trap is
-    spent: drawn flattened/dimmed so it reads as safe. The glyph is
-    drawn in both modes, so trap type never depends on color alone.
+    spent: drawn flattened/dimmed so it reads as safe. A disarmed
+    trap is spent too, but crossed out, so dismantled never reads
+    as sprung. The glyph is drawn in both modes, so trap type
+    never depends on color alone.
     """
     left, top = trap.position[0] * tile, trap.position[1] * tile
     center = _center(trap.position, tile)
@@ -2344,6 +2346,18 @@ def draw_trap(
                 )
         except Exception:  # noqa: BLE001, S110 - fall back to glyph below
             pass
+    if trap.disarmed:
+        # Dismantled, not sprung: a cross over the tile in both
+        # modes, so a disarmed trap never reads as one that fired
+        # (those only flatten/dim). Drawn under the glyph.
+        pygame.draw.line(
+            screen, color, (left + 4, top + 4),
+            (left + tile - 4, top + tile - 4), 2,
+        )
+        pygame.draw.line(
+            screen, color, (left + tile - 4, top + 4),
+            (left + 4, top + tile - 4), 2,
+        )
     glyph = font.render(trap.glyph, True, color)
     screen.blit(
         glyph,
@@ -2939,11 +2953,13 @@ def draw_shrine(
 
     Healing shrines carry an orb with a cross and the ``&`` glyph;
     ward shrines carry a shield with a ward rune and the ``§``
-    glyph — silhouette and glyph, drawn in both modes like trap
-    glyphs, distinguish the kinds without color. A spent shrine is
-    dimmed, cracked, and its orb/shield is gone, so ready vs spent
-    never depends on color alone either. Only explored shrines are
-    ever passed here.
+    glyph; forge shrines carry a small anvil with a flame tongue
+    and the ``†`` glyph (hexagon backing in shapes mode) —
+    silhouette and glyph, drawn in both modes like trap glyphs,
+    distinguish the kinds without color. A spent shrine is
+    dimmed, cracked, and its orb/shield/anvil is gone, so ready
+    vs spent never depends on color alone either. Only explored
+    shrines are ever passed here.
     """
     draw_shadow(screen, shrine.position, tile=tile, mode=mode, scale=1.1)
     left = shrine.position[0] * tile + offset[0]
@@ -3009,6 +3025,36 @@ def draw_shrine(
                         (center[0] + dx, top + 8 + dy),
                         (center[0] + dx, top + 11 + dy), 1,
                     )
+            elif shrine.effect == "forge":
+                # A small anvil with a flame tongue: flat striking
+                # face, horn, narrow waist, flared base — the forge
+                # room's silhouette at shrine scale, so the kind
+                # differs by silhouette alone.
+                flame = [
+                    (center[0] - 2, top + 3), (center[0] + 2, top + 3),
+                    (center[0], top),
+                ]
+                pygame.draw.polygon(screen, color, flame)
+                pygame.draw.rect(
+                    screen, color, (center[0] - 7, top + 3, 14, 3)
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE,
+                    (center[0] - 7, top + 3, 14, 3), 1,
+                )
+                pygame.draw.rect(
+                    screen, color, (center[0] + 7, top + 4, 3, 2)
+                )
+                pygame.draw.rect(
+                    screen, stone, (center[0] - 2, top + 6, 4, 3)
+                )
+                pygame.draw.rect(
+                    screen, color, (center[0] - 5, top + 9, 10, 3)
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE,
+                    (center[0] - 5, top + 9, 10, 3), 1,
+                )
             else:
                 # Glowing orb with a healing cross.
                 pygame.draw.circle(screen, color, (center[0], top + 8), 5)
@@ -3038,6 +3084,18 @@ def draw_shrine(
             (center[0] + tile // 3, center[1]),
             (center[0], center[1] + tile // 3),
             (center[0] - tile // 3, center[1]),
+        ]
+        pygame.draw.polygon(screen, stone, points)
+        pygame.draw.polygon(screen, color, points, 2)
+    elif shrine.effect == "forge":
+        # Hexagon backing in shapes mode: forge vs healing square
+        # and ward diamond.
+        points = [
+            (
+                center[0] + round((tile // 3) * math.cos(math.radians(60 * i))),
+                center[1] + round((tile // 3) * math.sin(math.radians(60 * i))),
+            )
+            for i in range(6)
         ]
         pygame.draw.polygon(screen, stone, points)
         pygame.draw.polygon(screen, color, points, 2)
@@ -6207,7 +6265,8 @@ def draw_minimap(
     hero filled diamond (gently pulsing, steady under reduced
     motion), stairs ``>`` chevron, door square outline (filled
     center while locked), healing shrine up triangle, ward shrine
-    down triangle (bright while ready, gray/thin once spent),
+    down triangle, forge shrine anvil outline (each bright while
+    ready, gray/thin once spent),
     boss hollow eight-point star, live revealed trap X, spent
     trap gray dot, seasonal offering pentagon outline (bright
     while ready, gray/thin once claimed), aether font basin
@@ -6366,6 +6425,25 @@ def draw_minimap(
                 screen,
                 semantic_color(palette, "minimap_ward_shrine"),
                 marker_points("ward_shrine", center, 5),
+                2,
+            )
+    for position, spent in markers.get("forge_shrines", []):
+        center = marker_center(position)
+        # Anvil outline: a forge shrine. Bright and larger while
+        # ready, gray/smaller/thinner once spent — the shrine
+        # ready/spent language, in the anvil silhouette.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("forge_shrine", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_forge_shrine"),
+                marker_points("forge_shrine", center, 5),
                 2,
             )
     chest = markers.get("chest")
