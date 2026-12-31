@@ -12,6 +12,11 @@ met the feature, and the score row only for scored runs (a
 non-default mode or a banked victory) — the same rule the share
 line follows. Everything else is always shown, zeroes included:
 a quiet run's summary should still read as a complete report.
+
+A daily run's seed row is replaced by a daily line naming the
+run as a daily and giving its calendar date (the seed rides
+along, so the run stays reproducible) — the row count is the
+same either way, so the panel budget never grows.
 """
 
 from __future__ import annotations
@@ -44,6 +49,9 @@ class RunSummary:
     score: int | None
     seed: int
     footer: str
+    # Pre-localized "Daily run: <date> (seed <seed>)" line for a
+    # daily run; replaces the plain seed row when set.
+    daily_line: str | None = None
 
 
 def run_summary_lines(
@@ -76,6 +84,9 @@ def run_summary_lines(
     lines.append(summary.hero_level_line)
     if summary.score is not None:
         lines.append(f"{labels['score']}: {summary.score}")
-    lines.append(f"{labels['seed']}: {summary.seed}")
+    if summary.daily_line is not None:
+        lines.append(summary.daily_line)
+    else:
+        lines.append(f"{labels['seed']}: {summary.seed}")
     lines.append(summary.footer)
     return lines

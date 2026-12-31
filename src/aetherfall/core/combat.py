@@ -80,6 +80,8 @@ class Fighter:
     affix_marker: str = ""
     affix_drain_fraction: float = 0.0
     affix_thorns_damage: int = 0
+    affix_thorns_fraction: float = 0.0
+    affix_thorns_cap: int = 0
     affix_extra_steps: int = 0
     affix_blast_damage: int = 0
     affix_blast_radius: int = 0
@@ -220,6 +222,7 @@ def resolve_attack(
     status_effect: StatusEffect | None = None,
     verb: str = "hits",
     bonus_damage: int = 0,
+    attacker_dashing: bool = False,
 ) -> str:
     """Apply one attack from ``attacker`` to ``defender``.
 
@@ -234,6 +237,9 @@ def resolve_attack(
     message (which may contain a second sentence for the status).
     ``bonus_damage`` adds to the attack value (the Shadow's first
     strike) without turning a melee hit ranged: thorns still bite.
+    ``attacker_dashing`` marks an attacker mid-dash (the game layer's
+    dash i-frames): a barbed defender's reflection cannot catch a
+    dashing attacker, exactly as a telegraphed shot cannot.
     """
     attack_value = (
         attacker.effective_attack if damage_value is None else damage_value
@@ -293,6 +299,42 @@ def resolve_attack(
         )
         if not attacker.is_alive:
             message += f" {attacker.name} is defeated!"
+    # Barbed (fraction reflection): a melee attacker takes back a
+    # fraction of the HP damage the hit actually dealt, capped per
+    # hit *before* armor, then blunted by the attacker's effective
+    # defense with the same max(1, value - defense) formula as any
+    # attack — so the reflection goes through the normal damage
+    # intake, never around it. Like flat thorns it bites even on
+    # the killing blow (the affix is visible; the blow was the
+    # attacker's choice), and like a telegraphed shot it cannot
+    # catch a dashing attacker. Ranged hits reflect nothing: the
+    # bow is the safe answer, and damage a shield pool absorbed
+    # was never taken, so it reflects nothing either.
+    if (
+        defender.affix_thorns_fraction > 0
+        and damage_value is None
+        and attacker.is_alive
+        and hp_damage > 0
+    ):
+        if attacker_dashing:
+            message += (
+                f" Barbs slash at {attacker.name}, but the dash "
+                "carries them clear."
+            )
+        else:
+            reflected = max(
+                1, int(hp_damage * defender.affix_thorns_fraction)
+            )
+            if defender.affix_thorns_cap > 0:
+                reflected = min(reflected, defender.affix_thorns_cap)
+            reflected = max(1, reflected - attacker.effective_defense)
+            attacker.hp = max(0, attacker.hp - reflected)
+            message += (
+                f" Barbs reflect {reflected} damage "
+                f"back at {attacker.name}."
+            )
+            if not attacker.is_alive:
+                message += f" {attacker.name} is defeated!"
     if not defender.is_alive or hp_damage == 0:
         # A fully absorbed hit never reaches the body: no frozen
         # shatter, no status. Break the shield first.

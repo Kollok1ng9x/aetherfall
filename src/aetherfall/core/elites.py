@@ -1,11 +1,11 @@
 """Elite enemy variants: rarer, tougher, guaranteed potion drop.
 
 Each elite also rolls one **affix** (vampiric, thorns, swift,
-armored, explosive) from ``data/elites.json``. The affix is named in
+armored, explosive, barbed) from ``data/elites.json``. The affix is named in
 the enemy's name (``Vampiric Elite Goblin Skirmisher``) so every log
 line, target label, and inspect title carries it, and a distinct
 shape badge is drawn on the elite ring (droplet / spikes / chevrons /
-shield / burst — never color alone). In exchange for the affix
+shield / burst / spiked ball — never color alone). In exchange for the affix
 ability, an affixed elite keeps only part of the plain elite stat
 bonus (lower HP multiplier and attack bonus, per-affix in the data),
 so affixes add variety without making Normal harder overall. The
@@ -140,8 +140,9 @@ class AffixSettings:
 
     Mechanics are parameter-driven, not key-driven: any affix with
     ``drain_fraction`` drains, any with ``thorns_damage`` reflects
-    melee hits, and so on, so a hand-edited ``data/elites.json`` can
-    invent affixes from the same parts. The stat fields *replace*
+    melee hits, any with ``thorns_fraction`` reflects a fraction of
+    the damage it takes from melee hits, and so on, so a hand-edited
+    ``data/elites.json`` can invent affixes from the same parts. The stat fields *replace*
     part of the plain elite bonus (see module docstring): the
     defaults (HP x1.6, attack +1 instead of x2.0/+2) are the
     conservative trade for the ability.
@@ -161,6 +162,12 @@ class AffixSettings:
     drain_fraction: float = 0.0
     # Flat damage reflected to a melee attacker.
     thorns_damage: int = 0
+    # Fraction of the HP damage taken from a melee hit reflected
+    # back at the attacker (rounded down, min 1 before armor),
+    # capped at ``thorns_cap`` raw damage per hit (0 = uncapped)
+    # before the attacker's defense blunts it like any attack.
+    thorns_fraction: float = 0.0
+    thorns_cap: int = 0
     # Extra movement steps per enemy turn (never extra attacks).
     extra_steps: int = 0
     # On death, prime a blast: damage to everything within
@@ -201,9 +208,18 @@ DEFAULT_AFFIXES: tuple[AffixSettings, ...] = (
         ),
         blast_damage=5, blast_radius=1, fuse_turns=2,
     ),
+    AffixSettings(
+        key="barbed", name="Barbed", marker="barbs",
+        description=(
+            "Half the damage it takes from melee hits is reflected "
+            "back at the attacker, blunted by their armor "
+            "(max 5 per hit). Ranged attacks are safe."
+        ),
+        thorns_fraction=0.5, thorns_cap=5,
+    ),
 )
 
-AFFIX_MARKERS = ("droplet", "spikes", "chevrons", "shield", "burst")
+AFFIX_MARKERS = ("droplet", "spikes", "chevrons", "shield", "burst", "barbs")
 
 
 def affixes_from_template(template: object) -> tuple[AffixSettings, ...]:
@@ -295,6 +311,19 @@ def affixes_from_template(template: object) -> tuple[AffixSettings, ...]:
                 thorns_damage=_int(
                     "thorns_damage", base.thorns_damage if base else 0, 0, 99
                 ),
+                thorns_fraction=min(
+                    1.0,
+                    max(
+                        0.0,
+                        _float(
+                            "thorns_fraction",
+                            base.thorns_fraction if base else 0.0,
+                        ),
+                    ),
+                ),
+                thorns_cap=_int(
+                    "thorns_cap", base.thorns_cap if base else 0, 0, 99
+                ),
                 extra_steps=_int(
                     "extra_steps", base.extra_steps if base else 0, 0, 3
                 ),
@@ -364,6 +393,8 @@ def apply_elite(
         fighter.affix_marker = affix.marker
         fighter.affix_drain_fraction = affix.drain_fraction
         fighter.affix_thorns_damage = affix.thorns_damage
+        fighter.affix_thorns_fraction = affix.thorns_fraction
+        fighter.affix_thorns_cap = affix.thorns_cap
         fighter.affix_extra_steps = affix.extra_steps
         fighter.affix_blast_damage = affix.blast_damage
         fighter.affix_blast_radius = affix.blast_radius
@@ -433,6 +464,22 @@ def affix_marker_shapes(
                 (cx - r * 0.8, cy - r * 0.85), (cx + r * 0.8, cy - r * 0.85),
                 (cx + r * 0.8, cy + r * 0.1), (cx, cy + r),
                 (cx - r * 0.8, cy + r * 0.1),
+            )),
+        ]
+    if marker == "barbs":  # barbed: a spiked ball — hub and cross spikes
+        return [
+            ("circle", (cx, cy, r * 0.4)),
+            ("lines", (
+                (cx - r, cy - r), (cx + r, cy + r),
+            )),
+            ("lines", (
+                (cx + r, cy - r), (cx - r, cy + r),
+            )),
+            ("lines", (
+                (cx - r, cy), (cx + r, cy),
+            )),
+            ("lines", (
+                (cx, cy - r), (cx, cy + r),
             )),
         ]
     # burst (explosive, and the fallback): eight-point star

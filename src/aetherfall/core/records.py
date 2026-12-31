@@ -36,9 +36,11 @@ difficulty) sit beside those; older files load with none, and a
 file written without them is byte-identical to the old format.
 
 An additive ``daily_records`` mapping beside ``records`` keeps the
-best daily-challenge run per calendar date (depth, then kills, like
-the overall bests, plus the difficulty/class/modifier it was set
-under), capped to the most recent ``DAILY_RECORDS_LIMIT`` dates.
+best daily-challenge run per calendar date (a victory outranks any
+depth, then depth, then kills, plus the difficulty/class/modifier
+it was set under), capped to the most recent
+``DAILY_RECORDS_LIMIT`` dates. The ``victory`` flag is additive
+too: older daily entries load as not won.
 
 Beside it, ``~/.aetherfall/history.json`` (or ``$AETHERFALL_HISTORY``)
 keeps a short past-runs history: every finished run (difficulty,
@@ -127,16 +129,28 @@ class DailyRecord:
     kills: int
     turns: int = 0
     seed: int | None = None
+    # Additive: daily entries written before victories were tracked
+    # load as not won.
+    victory: bool = False
 
     def beats(self, other: DailyRecord | None) -> bool:
-        """True if this run replaces ``other`` (deeper, then kills)."""
+        """True if this run replaces ``other``.
+
+        A victory outranks any depth — winning the day is the
+        headline result — then deeper, then more kills.
+        """
         if other is None:
             return True
-        return (self.depth, self.kills) > (other.depth, other.kills)
+        return (self.victory, self.depth, self.kills) > (
+            other.victory, other.depth, other.kills
+        )
 
     def describe(self) -> str:
         enemy_word = "kill" if self.kills == 1 else "kills"
-        return f"depth {self.depth}, {self.kills} {enemy_word}"
+        text = f"depth {self.depth}, {self.kills} {enemy_word}"
+        if self.victory:
+            text += ", won"
+        return text
 
 
 @dataclass(frozen=True)
@@ -260,6 +274,7 @@ def _daily_record_from_data(
         kills=record.kills,
         turns=record.turns,
         seed=record.seed,
+        victory=record.victory,
     )
 
 
@@ -537,6 +552,7 @@ def records_to_data(
                     BestRecord(
                         record.depth, record.kills,
                         record.turns, record.seed,
+                        victory=record.victory,
                     )
                 ),
             }
@@ -627,6 +643,7 @@ def update_record(
                 kills=kills,
                 turns=turns,
                 seed=seed,
+                victory=bool(victory),
             )
             previous_daily = daily_records.get(daily_date)
     victory_count = victories.get(difficulty, 0)

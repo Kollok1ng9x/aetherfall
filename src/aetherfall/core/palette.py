@@ -839,6 +839,24 @@ def save_music_preference(music: bool, path: Path | None = None) -> bool:
     return _save_settings({"music": bool(music)}, path)
 
 
+def load_dynamic_music_preference(path: Path | None = None) -> bool:
+    """Saved dynamic-music flag; missing/corrupt settings mean on.
+
+    Only an explicit ``false`` pins the reactive layers to their
+    calm mix, so settings files from before the toggle existed
+    (no ``dynamic_music`` key) keep the score that follows the
+    fight (see ``core/music.py``).
+    """
+    return _load_settings(path).get("dynamic_music") is not False
+
+
+def save_dynamic_music_preference(
+    enabled: bool, path: Path | None = None
+) -> bool:
+    """Persist the dynamic-music flag atomically; False on failure."""
+    return _save_settings({"dynamic_music": bool(enabled)}, path)
+
+
 def normalize_music_volume(value: object) -> int:
     """A music volume percent in [0, 100]; junk means the default 35."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):

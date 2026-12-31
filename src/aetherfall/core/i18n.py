@@ -272,6 +272,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "records_empty_1": "No finished runs yet. Your history starts",
         "records_empty_2": "with your first fall; good luck down there.",
         "records_recent": "Recent runs (newest first, {shown} of {kept} kept):",
+        "records_daily_today_best": "Daily today {date} ({modifier}): {result}",
+        "records_daily_today_none": (
+            "Daily today {date} ({modifier}): not attempted yet"
+        ),
         # Opening log
         "log_opening": (
             "You descend into Aetherfall — the {biome}. {tagline} "
@@ -376,6 +380,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_hero_level": "Hero level {level} (Rank {rank})",
         "summary_score": "Score",
         "summary_seed": "Seed",
+        "summary_daily": "Daily run: {date} (seed {seed})",
         "summary_footer": (
             "Esc closes; {restart} restarts, {records} shows past runs."
         ),
@@ -414,6 +419,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "{key} {name} hits adjacent foes ({cooldown} cd)."
         ),
         "affix.armored": "Armored",
+        "affix.barbed": "Barbed",
         "affix.explosive": "Explosive",
         "affix.swift": "Swift",
         "affix.thorns": "Thorned",
@@ -739,6 +745,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "records_empty_1": "Nenhuma partida terminada ainda. Seu histórico",
         "records_empty_2": "começa na primeira queda; boa sorte lá embaixo.",
         "records_recent": "Recentes (novas primeiro, {shown} de {kept}):",
+        "records_daily_today_best": "Diária de hoje {date} ({modifier}): {result}",
+        "records_daily_today_none": (
+            "Diária de hoje {date} ({modifier}): ainda não tentada"
+        ),
         "log_opening": (
             "Você desce em Aetherfall — {biome}. {tagline} "
             "Dificuldade: {difficulty}. {seed}."
@@ -838,6 +848,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_hero_level": "Nível do herói {level} (Posto {rank})",
         "summary_score": "Pontuação",
         "summary_seed": "Semente",
+        "summary_daily": "Partida diária: {date} (semente {seed})",
         "summary_footer": (
             "Esc fecha; {restart} recomeça, {records} mostra partidas."
         ),
@@ -878,6 +889,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "{key} {name} atinge inimigos adjacentes (recarga {cooldown})."
         ),
         "affix.armored": "Blindado",
+        "affix.barbed": "Farpado",
         "affix.explosive": "Explosivo",
         "affix.swift": "Veloz",
         "affix.thorns": "Espinhoso",
@@ -1234,6 +1246,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "records_empty_1": "Aún no hay partidas terminadas. Tu historial empieza",
         "records_empty_2": "con tu primera caída; buena suerte ahí abajo.",
         "records_recent": "Partidas recientes (la más nueva primero, {shown} de {kept} guardadas):",
+        "records_daily_today_best": "Diaria de hoy {date} ({modifier}): {result}",
+        "records_daily_today_none": (
+            "Diaria de hoy {date} ({modifier}): aún no intentada"
+        ),
         # Opening log
         "log_opening": (
             "Bajas a Aetherfall — {biome}. {tagline} "
@@ -1337,6 +1353,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_hero_level": "Nivel del héroe {level} (Rango {rank})",
         "summary_score": "Puntuación",
         "summary_seed": "Semilla",
+        "summary_daily": "Partida diaria: {date} (semilla {seed})",
         "summary_footer": (
             "Esc cierra; {restart} reinicia, {records} muestra las partidas."
         ),
@@ -1375,6 +1392,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "{key} {name} golpea a los enemigos adyacentes (recarga {cooldown})."
         ),
         "affix.armored": "Blindado",
+        "affix.barbed": "Con púas",
         "affix.explosive": "Explosivo",
         "affix.swift": "Veloz",
         "affix.thorns": "Espinoso",

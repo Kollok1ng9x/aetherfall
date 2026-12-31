@@ -41,6 +41,16 @@ own HP fraction. It never reads unseen enemies, spawn tables, or
 the seed, and it is presentation only: generation, rules, and
 saves never depend on it.
 
+Two refinements keep the score steady instead of twitchy. A
+boss *fight*, once joined, counts as combat for as long as the
+boss lives (``boss_engaged``), even when the boss steps out of
+view for a turn — only the boss *layer* stays sight-keyed, so
+the drone still never sounds for a boss the hero has not met.
+And the ``IntensityDirector`` latches engagement: after the
+last visible threat leaves, the score holds its combat level
+for ``ENGAGEMENT_HOLD_SECONDS`` of quiet before calming, so an
+enemy blinking around a corner cannot flap the music.
+
 Ported from the deferred ``feat/dynamic-music`` branch: its
 preference system (float volume, F8 level cycle, palette helpers)
 was *not* ported — the merged ambient-music system already owns
@@ -52,7 +62,7 @@ their generator came over.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 LAYERS = ("pad", "pulse", "arp", "boss")
 
@@ -145,6 +155,11 @@ class MusicState:
     visible_enemies: int = 0
     aiming_enemies: int = 0
     boss_visible: bool = False
+    # A boss fight is underway: the boss has been seen on this
+    # floor and still lives. Combat intensity holds for the whole
+    # fight, even while the boss is briefly out of view; only the
+    # boss *layer* keys off ``boss_visible`` (see layer_gains).
+    boss_engaged: bool = False
     hp_fraction: float = 1.0
     # Menu/tutorial/death: calm bed only, whatever the floor holds.
     calm: bool = False
@@ -173,7 +188,9 @@ def intensity(state: MusicState) -> float:
         # Low HP only bites while something can actually hurt you.
         if hp <= 0.5:
             score += 0.22 * (0.5 - hp) / 0.5
-    if state.boss_visible:
+    if state.boss_visible or state.boss_engaged:
+        # A boss fight is combat for its whole length, not only
+        # while the boss happens to be on screen.
         score = max(score, 0.78)
         if hp <= 0.25:
             score += 0.12
@@ -251,6 +268,109 @@ def smooth_gains(
         else:
             result[layer] = now + math.copysign(step, goal - now)
     return result
+
+
+# -- engagement latch ---------------------------------------------------
+
+# Seconds of *no visible threat* the score sits out before it
+# believes the fight is over. Long enough that an enemy stepping
+# around a corner (or the boss crossing a doorway) cannot flap
+# the layers, short enough that a finished fight still settles
+# while the player loots the room. The gain smoothing in
+# ``smooth_gains`` then takes a few more seconds to fully calm.
+ENGAGEMENT_HOLD_SECONDS = 4.0
+
+
+def is_engaged(state: MusicState) -> bool:
+    """True while ``state`` shows a live threat to react to.
+
+    A visible enemy, a visible boss, or a boss fight in progress
+    all engage the score; a calm state (menu, tutorial, death)
+    never does, whatever the floor holds.
+    """
+    if state.calm:
+        return False
+    return (
+        state.visible_enemies > 0
+        or state.boss_visible
+        or state.boss_engaged
+    )
+
+
+class IntensityDirector:
+    """Feeds the layer gains a flap-proof danger snapshot.
+
+    Stateful wrapper over the pure model above: each frame the
+    front end hands it the hero's ``MusicState`` and a frame
+    delta, and it returns the state whose ``layer_gains`` should
+    be targeted. While a threat is visible the snapshot passes
+    through untouched. When the last threat leaves, the most
+    recent engaged snapshot's danger (enemy/aim counts and boss
+    engagement) is held for ``hold_seconds`` of quiet, then
+    released — the hysteresis that keeps an enemy blinking in
+    and out of view from pumping the pulse/arp layers.
+
+    The held merge is conservative: ``calm`` and the biome always
+    come from the *current* state (menus and death calm the score
+    at once, and a descent re-voices immediately), HP stays live,
+    and ``boss_visible`` is never held — the boss layer sounds
+    only for a boss on screen right now, hold or no hold.
+    """
+
+    def __init__(
+        self, hold_seconds: float = ENGAGEMENT_HOLD_SECONDS
+    ) -> None:
+        try:
+            hold = float(hold_seconds)
+        except (TypeError, ValueError):
+            hold = ENGAGEMENT_HOLD_SECONDS
+        if not math.isfinite(hold) or hold < 0:
+            hold = ENGAGEMENT_HOLD_SECONDS
+        self.hold_seconds = hold
+        self._held: MusicState | None = None
+        self._quiet_seconds = 0.0
+
+    @property
+    def holding(self) -> bool:
+        """True while a past engagement is being sat out."""
+        return self._held is not None
+
+    def reset(self) -> None:
+        """Forget any engagement (music toggled off, new bank)."""
+        self._held = None
+        self._quiet_seconds = 0.0
+
+    def update(
+        self, state: MusicState, dt_seconds: float
+    ) -> MusicState:
+        """The effective snapshot for this frame's gain targets."""
+        if state.calm:
+            # Menus, the tutorial, and death calm the score at
+            # once; no holdover from the fight that just ended.
+            self.reset()
+            return state
+        if is_engaged(state):
+            self._held = state
+            self._quiet_seconds = 0.0
+            return state
+        if self._held is None:
+            return state
+        try:
+            dt = float(dt_seconds)
+        except (TypeError, ValueError):
+            dt = 0.0
+        if math.isfinite(dt) and dt > 0:
+            self._quiet_seconds += dt
+        if self._quiet_seconds >= self.hold_seconds:
+            self.reset()
+            return state
+        held = self._held
+        return replace(
+            state,
+            visible_enemies=held.visible_enemies,
+            aiming_enemies=held.aiming_enemies,
+            boss_engaged=state.boss_engaged or held.boss_engaged,
+        )
 
 
 # -- procedural loop rendering ----------------------------------------

@@ -175,6 +175,8 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "affix_marker": fighter.affix_marker,
         "affix_drain_fraction": fighter.affix_drain_fraction,
         "affix_thorns_damage": fighter.affix_thorns_damage,
+        "affix_thorns_fraction": fighter.affix_thorns_fraction,
+        "affix_thorns_cap": fighter.affix_thorns_cap,
         "affix_extra_steps": fighter.affix_extra_steps,
         "affix_blast_damage": fighter.affix_blast_damage,
         "affix_blast_radius": fighter.affix_blast_radius,
@@ -623,10 +625,18 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         and 0.0 <= affix_drain <= 1.0,
         f"Save field '{field}.affix_drain_fraction' must be 0..1.",
     )
+    affix_thorns_fraction = data.get("affix_thorns_fraction", 0.0)  # type: ignore[union-attr]
+    _require(
+        isinstance(affix_thorns_fraction, (int, float))
+        and not isinstance(affix_thorns_fraction, bool)
+        and 0.0 <= affix_thorns_fraction <= 1.0,
+        f"Save field '{field}.affix_thorns_fraction' must be 0..1.",
+    )
     # Caps keep a hand-edited save from priming a floor-wide blast
     # or a hundred-step enemy; real affixes are far below these.
     for affix_field, cap in (
         ("affix_thorns_damage", 99),
+        ("affix_thorns_cap", 99),
         ("affix_extra_steps", 3),
         ("affix_blast_damage", 99),
         ("affix_blast_radius", 3),
@@ -807,6 +817,11 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         affix_thorns_damage=_as_int(
             data.get("affix_thorns_damage", 0),  # type: ignore[union-attr]
             f"{field}.affix_thorns_damage", minimum=0,
+        ),
+        affix_thorns_fraction=float(affix_thorns_fraction),
+        affix_thorns_cap=_as_int(
+            data.get("affix_thorns_cap", 0),  # type: ignore[union-attr]
+            f"{field}.affix_thorns_cap", minimum=0,
         ),
         affix_extra_steps=_as_int(
             data.get("affix_extra_steps", 0),  # type: ignore[union-attr]

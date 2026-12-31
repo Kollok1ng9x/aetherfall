@@ -128,6 +128,8 @@ def _fighter_defaults(fighter: object) -> None:
             "affix_marker": "",
             "affix_drain_fraction": 0.0,
             "affix_thorns_damage": 0,
+            "affix_thorns_fraction": 0.0,
+            "affix_thorns_cap": 0,
             "affix_extra_steps": 0,
             "affix_blast_damage": 0,
             "affix_blast_radius": 0,
