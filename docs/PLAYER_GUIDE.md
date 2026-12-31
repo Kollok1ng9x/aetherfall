@@ -69,7 +69,7 @@ shows your active bindings.
 | R | Restart (back to the menu) |
 | Esc | Cancel targeting/dash, close overlays |
 
-Menu keys are fixed: **4/5/6** pick a class, **1/2/3** start on
+Menu keys are fixed: **4/5/6/7/8** pick a class, **1/2/3** start on
 Story/Normal/Hard, **S** seed entry, **D** daily, **0** tutorial.
 
 ## Hero classes
@@ -82,6 +82,8 @@ every class the same floors.
 | Wanderer | 40 | 8 | 2 | 10 | Potion, bow, 12 arrows | Balanced, no bonus |
 | Warden | 46 | 7 | 2 (+1 leather) | 9 | Potion, bow, 8 arrows | +2 HP when descending |
 | Pyromancer | 34 | 7 | 1 | 11 | Potion, bow, 18 arrows, smoke bomb | Ember arrows: +1 bow damage |
+| Shadow | 32 | 8 | 1 | 11 | Potion, bow, 8 arrows, blink scroll | First strike: +3 melee once per floor |
+| Stormcaller | 36 | 8 | 1 | 11 | Potion, bow, 12 arrows | Chain lightning: kills arc half damage to a foe within 2 tiles |
 
 Both abilities are shared by every class (only the names change):
 
@@ -227,6 +229,11 @@ automatically and drop what they replaced.
   HP once, only when you step on it hurt — at full HP it stays
   ready. A ward shrine (`§`) clears poison/stun/frozen and steadies
   you for 3 turns, once.
+- **Aether Fonts** (level 2+, non-boss floors): stand on the font
+  (`Ω`) and wait to channel for 3 turns while enemies keep acting.
+  Taking damage or doing anything else breaks the channel; finishing
+  grants +1 attack, +1 defense, or +10 max HP for the rest of the
+  run. Each font works once, and ignoring one costs nothing.
 - **Rooms** may hold cover pillars, treasure vaults, and harmless
   biome decor. Explored tiles are remembered dimmed; the minimap
   only ever shows what you have explored.

@@ -72,6 +72,19 @@ ignoring it costs nothing but the gamble. Stepping onto the chest
 claims it, even with the guardian still standing — if you can
 survive the grab.
 
+### What is the Aether Font?
+
+From level 2, some non-boss floors hold an Aether Font (`Ω`) in an
+ordinary room. Stand on it and wait to channel: three consecutive
+turns spent waiting on the tile, while enemies keep acting. Taking
+damage — a blow, a trap, even a poison tick — breaks the channel
+and loses the progress, as does attacking, moving off, or using an
+item mid-channel. Finishing grants one gift for the rest of the
+run, chosen when the floor is generated: +1 attack, +1 defense, or
++10 max HP (which also heals 10). Each font works once and then is
+inert scenery. Nothing is ever gated behind one — walk past and
+lose nothing but the gamble.
+
 ### How do seeds and the daily run work?
 
 A seed (0 to 2147483647) plus a difficulty reproduces the same dungeon:
