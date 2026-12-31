@@ -42,9 +42,24 @@ it was set under), capped to the most recent
 ``DAILY_RECORDS_LIMIT`` dates. The ``victory`` flag is additive
 too: older daily entries load as not won.
 
+An additive ``weekly_records`` mapping beside ``daily_records``
+keeps the best weekly-challenge run per ISO week (keyed
+``YYYY-Www``, ranked exactly like the daily bests), capped to the
+most recent ``WEEKLY_RECORDS_LIMIT`` weeks; older files load with
+none.
+
 An additive ``ironman_records`` mapping likewise keeps the best
 ironman run per difficulty (see ``core/ironman.py``), ranked by
 score like the mode bests; older files load with none.
+
+An additive ``hall_of_fame`` list beside those remembers the most
+recent ``HALL_OF_FAME_LIMIT`` *victorious* runs (hero class and
+level, difficulty, depth, score, the relic carried at the end, the
+date, and the mode marks — run mode, ascension tier, ironman, daily
+modifier). Only runs that end in victory are offered (see
+:func:`append_hall_of_fame`); deaths never enter the hall, record
+writes preserve the section, and older files load with an empty
+hall.
 
 Beside it, ``~/.aetherfall/history.json`` (or ``$AETHERFALL_HISTORY``)
 keeps a short past-runs history: every finished run (difficulty,
@@ -71,6 +86,11 @@ from aetherfall.core.daily_challenges import (
 from aetherfall.core.difficulty import DIFFICULTIES
 from aetherfall.core.hero_classes import DEFAULT_HERO_CLASS, HERO_CLASSES
 from aetherfall.core.run_modes import DEFAULT_RUN_MODE, RUN_MODES
+from aetherfall.core.weekly_challenges import (
+    WEEKLY_MODIFIER_KEYS,
+    week_from_key,
+    weekly_modifier_for_key,
+)
 
 RECORDS_FORMAT = "aetherfall-records"
 RECORDS_VERSION = 1
@@ -80,6 +100,10 @@ HISTORY_VERSION = 1
 HISTORY_LIMIT = 20
 # Daily bests kept, newest dates first when pruning.
 DAILY_RECORDS_LIMIT = 60
+# Victorious runs remembered in the Hall of Fame, newest first.
+HALL_OF_FAME_LIMIT = 20
+# Weekly bests kept, newest weeks first when pruning.
+WEEKLY_RECORDS_LIMIT = 26
 # Outcomes a finished run can have. Only "fallen" happens today;
 # the others are accepted so a future victory/abandon flow (or a
 # hand-edited file) needs no format change.
@@ -159,6 +183,99 @@ class DailyRecord:
 
 
 @dataclass(frozen=True)
+class HallOfFameEntry:
+    """One victorious run remembered in the Hall of Fame.
+
+    Only runs that end in victory are entered (see
+    :func:`append_hall_of_fame`); a run that banks a win and later
+    falls is a death, and deaths never enter the hall. The hero
+    carries a single relic slot, so ``relics`` holds at most one
+    name today — the names (not keys) are stored so the hall stays
+    readable even if relic data is retuned later.
+    """
+
+    date: str  # ISO YYYY-MM-DD, the day the run was won
+    hero_class: str
+    hero_level: int
+    difficulty: str
+    depth: int
+    kills: int
+    turns: int = 0
+    score: int = 0
+    mode: str = DEFAULT_RUN_MODE
+    relics: tuple[str, ...] = ()
+    # Mode marks: the ascension tier (0 = none), the ironman flag,
+    # and the daily modifier key ("" for non-daily runs).
+    ascension: int = 0
+    ironman: bool = False
+    daily_modifier: str = ""
+
+    def describe(
+        self, difficulty_label: str, hero_class_label: str | None = None
+    ) -> str:
+        """One-line hall entry for the records overlay."""
+        enemy_word = "kill" if self.kills == 1 else "kills"
+        class_text = hero_class_label or self.hero_class
+        text = (
+            f"{self.date} {class_text} Lv {self.hero_level} "
+            f"({difficulty_label}): depth {self.depth}, "
+            f"{self.kills} {enemy_word}, {self.score} pts"
+        )
+        marks = ""
+        if self.mode != DEFAULT_RUN_MODE:
+            marks += f", {RUN_MODES[self.mode].label}"
+        if self.ascension:
+            marks += f", A{self.ascension}"
+        if self.ironman:
+            marks += ", Ironman"
+        if self.daily_modifier:
+            modifier = modifier_for_key(self.daily_modifier)
+            if modifier is not None:
+                marks += f", daily {modifier.label}"
+        text += marks
+        if self.relics:
+            text += f" · {', '.join(self.relics)}"
+        return text
+
+
+@dataclass(frozen=True)
+class WeeklyRecord:
+    """The best weekly-challenge run for one ISO week."""
+
+    week: str  # ISO YYYY-Www, the weekly seed's week
+    modifier: str  # weekly_challenges key
+    difficulty: str
+    hero_class: str
+    depth: int
+    kills: int
+    turns: int = 0
+    seed: int | None = None
+    # Additive, like the daily entries: written before victories
+    # were tracked would load as not won.
+    victory: bool = False
+
+    def beats(self, other: WeeklyRecord | None) -> bool:
+        """True if this run replaces ``other``.
+
+        Ranked exactly like the daily bests: a victory outranks
+        any depth — winning the week is the headline result —
+        then deeper, then more kills.
+        """
+        if other is None:
+            return True
+        return (self.victory, self.depth, self.kills) > (
+            other.victory, other.depth, other.kills
+        )
+
+    def describe(self) -> str:
+        enemy_word = "kill" if self.kills == 1 else "kills"
+        text = f"depth {self.depth}, {self.kills} {enemy_word}"
+        if self.victory:
+            text += ", won"
+        return text
+
+
+@dataclass(frozen=True)
 class RecordUpdate:
     """Outcome of offering a finished run to the records file."""
 
@@ -184,6 +301,10 @@ class RecordUpdate:
     # runs that named their date + modifier).
     is_new_daily_best: bool = False
     previous_daily: DailyRecord | None = None
+    # Weekly-challenge best for the run's week (only for weekly
+    # runs that named their week + modifier).
+    is_new_weekly_best: bool = False
+    previous_weekly: WeeklyRecord | None = None
     # Ironman best for the run's difficulty (only for ironman
     # runs; ranked by score like the mode bests).
     is_new_ironman_best: bool = False
@@ -287,6 +408,103 @@ def _daily_record_from_data(
     )
 
 
+def _hall_entry_from_data(data: object) -> HallOfFameEntry | None:
+    if not isinstance(data, dict):
+        return None
+    date = data.get("date", "")
+    if not isinstance(date, str):
+        return None
+    if date:
+        try:
+            datetime.date.fromisoformat(date)
+        except ValueError:
+            return None
+    hero_class = data.get("hero_class", DEFAULT_HERO_CLASS)
+    if not isinstance(hero_class, str) or hero_class not in HERO_CLASSES:
+        return None
+    difficulty = data.get("difficulty")
+    if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
+        return None
+    hero_level = data.get("hero_level", 1)
+    if not (_is_int(hero_level) and 1 <= hero_level <= 999):
+        return None
+    depth = data.get("depth")
+    kills = data.get("kills")
+    turns = data.get("turns", 0)
+    score = data.get("score", 0)
+    if not (_is_int(depth) and depth >= 1):
+        return None
+    if not (_is_int(kills) and kills >= 0):
+        return None
+    if not (_is_int(turns) and turns >= 0):  # type: ignore[operator]
+        return None
+    if not (_is_int(score) and score >= 0):  # type: ignore[operator]
+        return None
+    mode = data.get("mode", DEFAULT_RUN_MODE)
+    if mode not in RUN_MODES:
+        return None
+    relics = data.get("relics", [])
+    if not isinstance(relics, list) or not all(
+        isinstance(name, str) and 0 < len(name) <= 80 for name in relics
+    ):
+        return None
+    ascension = data.get("ascension", 0)
+    if not (_is_int(ascension) and 0 <= ascension <= MAX_ASCENSION):
+        return None
+    ironman = data.get("ironman", False)
+    if not isinstance(ironman, bool):
+        return None
+    daily_modifier = data.get("daily_modifier", "")
+    if daily_modifier != "" and daily_modifier not in DAILY_MODIFIER_KEYS:
+        return None
+    return HallOfFameEntry(
+        date=date,
+        hero_class=hero_class,  # type: ignore[arg-type]
+        hero_level=hero_level,  # type: ignore[arg-type]
+        difficulty=difficulty,
+        depth=depth,
+        kills=kills,
+        turns=turns,  # type: ignore[arg-type]
+        score=score,  # type: ignore[arg-type]
+        mode=mode,  # type: ignore[arg-type]
+        relics=tuple(relics[:8]),
+        ascension=ascension,  # type: ignore[arg-type]
+        ironman=ironman,
+        daily_modifier=daily_modifier,  # type: ignore[arg-type]
+    )
+
+
+def _weekly_record_from_data(
+    week: object, data: object
+) -> WeeklyRecord | None:
+    if not isinstance(week, str) or not isinstance(data, dict):
+        return None
+    if week_from_key(week) is None:
+        return None
+    modifier = data.get("modifier")
+    difficulty = data.get("difficulty")
+    hero_class = data.get("hero_class", DEFAULT_HERO_CLASS)
+    record = _record_from_data(data)
+    if (
+        modifier not in WEEKLY_MODIFIER_KEYS
+        or difficulty not in DIFFICULTIES
+        or hero_class not in HERO_CLASSES
+        or record is None
+    ):
+        return None
+    return WeeklyRecord(
+        week=week,
+        modifier=modifier,  # type: ignore[arg-type]
+        difficulty=difficulty,  # type: ignore[arg-type]
+        hero_class=hero_class,  # type: ignore[arg-type]
+        depth=record.depth,
+        kills=record.kills,
+        turns=record.turns,
+        seed=record.seed,
+        victory=record.victory,
+    )
+
+
 def _load_records_data(
     path: Path | None = None,
 ) -> tuple[
@@ -297,16 +515,18 @@ def _load_records_data(
     dict[str, int],
     dict[str, DailyRecord],
     dict[str, BestRecord],
+    list[HallOfFameEntry],
+    dict[str, WeeklyRecord],
 ]:
     """(overall, per-class, per-tier, per-mode, victories, daily,
-    ironman)."""
+    ironman, hall of fame, weekly)."""
     target = path if path is not None else default_records_path()
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
-        return {}, {}, {}, {}, {}, {}, {}
+        return {}, {}, {}, {}, {}, {}, {}, [], {}
     if not isinstance(data, dict):
-        return {}, {}, {}, {}, {}, {}, {}
+        return {}, {}, {}, {}, {}, {}, {}, [], {}
 
     entries = data.get("records", data)
     records: dict[str, BestRecord] = {}
@@ -378,8 +598,26 @@ def _load_records_data(
             record = _record_from_data(entry)
             if record is not None:
                 ironman_records[key] = record
+    hall_of_fame: list[HallOfFameEntry] = []
+    hall_entries = data.get("hall_of_fame")
+    if isinstance(hall_entries, list):
+        hall_of_fame = [
+            entry
+            for entry in (
+                _hall_entry_from_data(entry) for entry in hall_entries
+            )
+            if entry is not None
+        ][:HALL_OF_FAME_LIMIT]
+    weekly_records: dict[str, WeeklyRecord] = {}
+    weekly_entries = data.get("weekly_records")
+    if isinstance(weekly_entries, dict):
+        for week, entry in weekly_entries.items():
+            weekly_record = _weekly_record_from_data(week, entry)
+            if weekly_record is not None:
+                weekly_records[week] = weekly_record
     return (records, class_records, ascension_records, mode_records,
-            victories, daily_records, ironman_records)
+            victories, daily_records, ironman_records, hall_of_fame,
+            weekly_records)
 
 
 
@@ -440,6 +678,19 @@ def load_ironman_records(
     return _load_records_data(path)[6]
 
 
+def load_hall_of_fame(
+    path: Path | None = None,
+) -> list[HallOfFameEntry]:
+    """Victorious runs in the Hall of Fame, newest first (additive).
+
+    Older records files have no ``hall_of_fame`` and yield ``[]``;
+    individually invalid entries are skipped like the past-runs
+    history, and the result is capped at ``HALL_OF_FAME_LIMIT``
+    even if the file holds more. Never raises.
+    """
+    return _load_records_data(path)[7]
+
+
 def ascension_best(
     records: dict[str, BestRecord],
     ascension_records: dict[str, dict[int, BestRecord]],
@@ -485,6 +736,18 @@ def load_daily_records(
     overall records. Never raises.
     """
     return _load_records_data(path)[5]
+
+
+def load_weekly_records(
+    path: Path | None = None,
+) -> dict[str, WeeklyRecord]:
+    """Best weekly-challenge run per ISO week key (additive field).
+
+    Older records files have no ``weekly_records`` and yield
+    ``{}``; invalid week/modifier/record entries are skipped
+    like the daily ones. Never raises.
+    """
+    return _load_records_data(path)[8]
 
 
 def class_best(
@@ -533,6 +796,32 @@ def _nested_to_data(
     }
 
 
+def _hall_entry_to_data(entry: HallOfFameEntry) -> dict:
+    data = {
+        "date": entry.date,
+        "hero_class": entry.hero_class,
+        "hero_level": entry.hero_level,
+        "difficulty": entry.difficulty,
+        "depth": entry.depth,
+        "kills": entry.kills,
+        "turns": entry.turns,
+    }
+    # Additive: omitted when unset, keeping old files byte-identical.
+    if entry.score:
+        data["score"] = entry.score
+    if entry.mode != DEFAULT_RUN_MODE:
+        data["mode"] = entry.mode
+    if entry.relics:
+        data["relics"] = list(entry.relics)
+    if entry.ascension:
+        data["ascension"] = entry.ascension
+    if entry.ironman:
+        data["ironman"] = True
+    if entry.daily_modifier:
+        data["daily_modifier"] = entry.daily_modifier
+    return data
+
+
 def records_to_data(
     records: dict[str, BestRecord],
     class_records: dict[str, dict[str, BestRecord]] | None = None,
@@ -541,6 +830,8 @@ def records_to_data(
     victories: dict[str, int] | None = None,
     daily_records: dict[str, DailyRecord] | None = None,
     ironman_records: dict[str, BestRecord] | None = None,
+    hall_of_fame: list[HallOfFameEntry] | None = None,
+    weekly_records: dict[str, WeeklyRecord] | None = None,
 ) -> dict:
     data: dict = {
         "format": RECORDS_FORMAT,
@@ -597,6 +888,33 @@ def records_to_data(
             }
             for day, record in recent
         }
+    # Additive: omitted entirely when empty, like the other
+    # sections; record writes pass the loaded hall through so a
+    # best-run update never wipes the remembered victories.
+    if hall_of_fame:
+        data["hall_of_fame"] = [
+            _hall_entry_to_data(entry)
+            for entry in hall_of_fame[:HALL_OF_FAME_LIMIT]
+        ]
+    if weekly_records:
+        recent_weeks = sorted(weekly_records.items())[
+            -WEEKLY_RECORDS_LIMIT:
+        ]
+        data["weekly_records"] = {
+            week: {
+                "modifier": record.modifier,
+                "difficulty": record.difficulty,
+                "hero_class": record.hero_class,
+                **_record_to_data(
+                    BestRecord(
+                        record.depth, record.kills,
+                        record.turns, record.seed,
+                        victory=record.victory,
+                    )
+                ),
+            }
+            for week, record in recent_weeks
+        }
     return data
 
 
@@ -615,6 +933,8 @@ def update_record(
     victory: bool = False,
     daily_date: str | None = None,
     daily_modifier: str | None = None,
+    weekly_week: str | None = None,
+    weekly_modifier: str | None = None,
     ironman: bool = False,
 ) -> RecordUpdate:
     """Offer a finished run; persist it only if it beats a record.
@@ -623,7 +943,9 @@ def update_record(
     ``hero_class``/``mode`` name valid values, the per-class and
     per-mode (score-ranked) bests compete too, and an ``ironman``
     run competes for the per-difficulty ironman best (also
-    score-ranked). The file is written when any best is beaten.
+    score-ranked). A run naming a ``daily_date``/``weekly_week``
+    and its modifier also competes for that date's/week's
+    challenge best. The file is written when any best is beaten.
     A ``victory`` run also increments the difficulty's victory
     count and forces a write. Callers must offer each finished
     run exactly once. Never raises for a corrupt existing file
@@ -638,7 +960,8 @@ def update_record(
     )
     (
         records, class_records, ascension_records, mode_records,
-        victories, daily_records, ironman_records,
+        victories, daily_records, ironman_records, hall_of_fame,
+        weekly_records,
     ) = _load_records_data(path)
     valid_tier = (
         ascension
@@ -692,6 +1015,27 @@ def update_record(
                 victory=bool(victory),
             )
             previous_daily = daily_records.get(daily_date)
+    # Weekly best competes only when the run names a real ISO
+    # week and a known modifier, exactly like the daily best.
+    weekly_current: WeeklyRecord | None = None
+    previous_weekly: WeeklyRecord | None = None
+    if (
+        weekly_week is not None
+        and weekly_modifier in WEEKLY_MODIFIER_KEYS
+        and week_from_key(weekly_week) is not None
+    ):
+        weekly_current = WeeklyRecord(
+            week=weekly_week,
+            modifier=weekly_modifier,
+            difficulty=difficulty,
+            hero_class=valid_class or DEFAULT_HERO_CLASS,
+            depth=depth,
+            kills=kills,
+            turns=turns,
+            seed=seed,
+            victory=bool(victory),
+        )
+        previous_weekly = weekly_records.get(weekly_week)
     victory_count = victories.get(difficulty, 0)
     if difficulty not in DIFFICULTIES:
         return RecordUpdate(
@@ -707,6 +1051,10 @@ def update_record(
     )
     is_new_daily_best = daily_current is not None and daily_current.beats(
         previous_daily
+    )
+    is_new_weekly_best = (
+        weekly_current is not None
+        and weekly_current.beats(previous_weekly)
     )
     explicit_mode = (
         mode_records.get(difficulty, {}).get(valid_mode)
@@ -731,7 +1079,7 @@ def update_record(
     if not (
         is_new_best or is_new_class_best or is_new_ascension_best
         or is_new_mode_best or victory or is_new_daily_best
-        or is_new_ironman_best
+        or is_new_ironman_best or is_new_weekly_best
 
     ):
         return RecordUpdate(
@@ -747,6 +1095,8 @@ def update_record(
             previous_mode=previous_mode,
             is_new_daily_best=False,
             previous_daily=previous_daily,
+            is_new_weekly_best=False,
+            previous_weekly=previous_weekly,
             is_new_ironman_best=False,
             previous_ironman=previous_ironman,
             victories=victory_count,
@@ -762,12 +1112,15 @@ def update_record(
         mode_records.setdefault(difficulty, {})[valid_mode] = mode_current
     if is_new_daily_best and daily_current is not None:
         daily_records[daily_current.date] = daily_current
+    if is_new_weekly_best and weekly_current is not None:
+        weekly_records[weekly_current.week] = weekly_current
     if is_new_ironman_best:
         ironman_records[difficulty] = mode_current
     data = records_to_data(
         records, class_records, ascension_records, mode_records,
         victories, daily_records=daily_records,
-        ironman_records=ironman_records,
+        ironman_records=ironman_records, hall_of_fame=hall_of_fame,
+        weekly_records=weekly_records,
     )
     # Preserve the additive achievements sections sharing this
     # file (core/achievements.py, core/achievements_wave2.py);
@@ -805,6 +1158,8 @@ def update_record(
             previous_mode=previous_mode,
             is_new_daily_best=is_new_daily_best,
             previous_daily=previous_daily,
+            is_new_weekly_best=is_new_weekly_best,
+            previous_weekly=previous_weekly,
             is_new_ironman_best=is_new_ironman_best,
             previous_ironman=previous_ironman,
             victories=victory_count,
@@ -823,6 +1178,8 @@ def update_record(
         previous_mode=previous_mode,
         is_new_daily_best=is_new_daily_best,
         previous_daily=previous_daily,
+        is_new_weekly_best=is_new_weekly_best,
+        previous_weekly=previous_weekly,
         is_new_ironman_best=is_new_ironman_best,
         previous_ironman=previous_ironman,
         victories=victory_count,
@@ -843,6 +1200,7 @@ def run_summary_line(
     mode_label: str | None = None,
     score: int | None = None,
     daily_modifier_label: str | None = None,
+    weekly_modifier_label: str | None = None,
 
 ) -> str:
     """Copy-friendly one-line run summary for sharing a finished run.
@@ -863,6 +1221,10 @@ def run_summary_line(
         f" | daily {daily_modifier_label}"
         if daily_modifier_label else ""
     )
+    weekly_text = (
+        f" | weekly {weekly_modifier_label}"
+        if weekly_modifier_label else ""
+    )
     return (
         f"Aetherfall {version} | {difficulty_label}{class_text}"
         f"{ascension_text}{mode_text} | "
@@ -870,7 +1232,7 @@ def run_summary_line(
         f"seed {seed} | "
         f"depth {depth} | {kills} {kill_word} | {turns} {turn_word}"
         f"{score_text} | "
-        f"{outcome}{daily_text}"
+        f"{outcome}{daily_text}{weekly_text}"
     )
 
 
@@ -881,13 +1243,15 @@ def new_best_note(
     ascension: int = 0,
     mode_label: str | None = None,
     daily_modifier_label: str | None = None,
+    weekly_modifier_label: str | None = None,
 ) -> str:
     """Death-summary note for a new best, or ``""`` when not beaten.
 
     An overall best is named first; a class-only best (the run did
     not beat the overall record for its difficulty) names the
     class instead, so the achievement is never silent. A daily
-    best appends to whichever note the run already earned.
+    best appends to whichever note the run already earned, and a
+    weekly best appends the same way.
     """
     note = ""
     if update.is_new_best:
@@ -922,6 +1286,9 @@ def new_best_note(
     if update.is_new_daily_best and daily_modifier_label:
         daily_note = f"New daily best ({daily_modifier_label})!"
         note = f"{note} {daily_note}" if note else daily_note
+    if update.is_new_weekly_best and weekly_modifier_label:
+        weekly_note = f"New weekly best ({weekly_modifier_label})!"
+        note = f"{note} {weekly_note}" if note else weekly_note
     return note
 
 
@@ -1013,6 +1380,11 @@ class PastRun:
     victory: bool = False
     # Additive: "" for non-daily runs and pre-challenge history.
     daily_modifier: str = ""
+    # Additive victory-loop count (core/victory_loop.py): 0 for
+    # unlooped runs and pre-loop history.
+    loop_count: int = 0
+    # Additive: "" for non-weekly runs and pre-weekly history.
+    weekly_modifier: str = ""
 
 
     def describe(
@@ -1034,6 +1406,12 @@ class PastRun:
             modifier = modifier_for_key(self.daily_modifier)
             if modifier is not None:
                 mode_text += f", daily {modifier.label}"
+        if self.loop_count:
+            mode_text += f", loop {self.loop_count}"
+        if self.weekly_modifier:
+            weekly = weekly_modifier_for_key(self.weekly_modifier)
+            if weekly is not None:
+                mode_text += f", weekly {weekly.label}"
         text = (
 
             f"{date_text}{difficulty_label}{class_text}: "
@@ -1089,6 +1467,12 @@ def _past_run_from_data(data: object) -> PastRun | None:
     daily_modifier = data.get("daily_modifier", "")
     if daily_modifier != "" and daily_modifier not in DAILY_MODIFIER_KEYS:
         return None
+    loop_count = data.get("loop_count", 0)
+    if not (_is_int(loop_count) and loop_count >= 0):
+        return None
+    weekly_modifier = data.get("weekly_modifier", "")
+    if weekly_modifier != "" and weekly_modifier not in WEEKLY_MODIFIER_KEYS:
+        return None
 
     if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
         return None
@@ -1123,6 +1507,8 @@ def _past_run_from_data(data: object) -> PastRun | None:
         score=score,  # type: ignore[arg-type]
         victory=victory,
         daily_modifier=daily_modifier,  # type: ignore[arg-type]
+        loop_count=loop_count,  # type: ignore[arg-type]
+        weekly_modifier=weekly_modifier,  # type: ignore[arg-type]
     )
 
 
@@ -1169,6 +1555,10 @@ def _past_run_to_data(run: PastRun) -> dict:
         data["victory"] = True
     if run.daily_modifier:
         data["daily_modifier"] = run.daily_modifier
+    if run.loop_count:
+        data["loop_count"] = run.loop_count
+    if run.weekly_modifier:
+        data["weekly_modifier"] = run.weekly_modifier
     data["damage_dealt"] = run.damage_dealt
     data["damage_taken"] = run.damage_taken
     data["items_used"] = run.items_used
@@ -1206,6 +1596,8 @@ def append_history(
     score: int = 0,
     victory: bool = False,
     daily_modifier: str = "",
+    loop_count: int = 0,
+    weekly_modifier: str = "",
 ) -> tuple[list[PastRun], bool]:
     """Prepend one finished run, capped, written atomically.
 
@@ -1227,6 +1619,10 @@ def append_history(
             daily_modifier != ""
             and daily_modifier not in DAILY_MODIFIER_KEYS
         )
+        or (
+            weekly_modifier != ""
+            and weekly_modifier not in WEEKLY_MODIFIER_KEYS
+        )
     ):
         return existing, False
     run = PastRun(
@@ -1246,6 +1642,8 @@ def append_history(
         score=max(0, score),
         victory=bool(victory),
         daily_modifier=daily_modifier,
+        loop_count=max(0, loop_count),
+        weekly_modifier=weekly_modifier,
     )
     runs = [run, *existing][:HISTORY_LIMIT]
     try:
@@ -1259,3 +1657,105 @@ def append_history(
     except OSError:
         return runs, False
     return runs, True
+
+
+# -- hall of fame -----------------------------------------------------------
+
+
+def append_hall_of_fame(
+    path: Path,
+    difficulty: str,
+    *,
+    depth: int,
+    kills: int,
+    hero_class: str = DEFAULT_HERO_CLASS,
+    hero_level: int = 1,
+    turns: int = 0,
+    score: int = 0,
+    mode: str = DEFAULT_RUN_MODE,
+    relics: tuple[str, ...] | list[str] = (),
+    ascension: int = 0,
+    ironman: bool = False,
+    daily_modifier: str = "",
+    date: str | None = None,
+) -> tuple[list[HallOfFameEntry], bool]:
+    """Prepend one *victorious* run to the Hall of Fame.
+
+    Returns the new hall (newest first, capped at
+    ``HALL_OF_FAME_LIMIT``) and whether it was saved. Callers offer
+    only runs that ended in victory — deaths never enter the hall.
+    The write replaces just the ``hall_of_fame`` key of the records
+    file, preserving every other section verbatim (the
+    :func:`aetherfall.core.achievements.save_achievements`
+    pattern), and record writes pass the section through, so the
+    hall survives best-run updates in either order. Never raises:
+    a corrupt existing file is replaced by a fresh wrapper holding
+    just this hall, and an unwritable target still returns the
+    in-memory hall so the records overlay can show the win this
+    session. An unknown difficulty/class/mode/modifier records
+    nothing.
+    """
+    existing = load_hall_of_fame(path)
+    if (
+        not isinstance(difficulty, str)
+        or difficulty not in DIFFICULTIES
+        or not isinstance(hero_class, str)
+        or hero_class not in HERO_CLASSES
+        or mode not in RUN_MODES
+        or (
+            daily_modifier != ""
+            and daily_modifier not in DAILY_MODIFIER_KEYS
+        )
+    ):
+        return existing, False
+    names = tuple(
+        name.strip()
+        for name in relics
+        if isinstance(name, str) and name.strip()
+    )[:8]
+    entry = HallOfFameEntry(
+        date=date if date is not None else datetime.date.today().isoformat(),
+        hero_class=hero_class,
+        hero_level=min(999, max(1, hero_level)),
+        difficulty=difficulty,
+        depth=max(1, depth),
+        kills=max(0, kills),
+        turns=max(0, turns),
+        score=max(0, score),
+        mode=mode,
+        relics=names,
+        ascension=(
+            ascension
+            if isinstance(ascension, int)
+            and not isinstance(ascension, bool)
+            and 0 <= ascension <= MAX_ASCENSION
+            else 0
+        ),
+        ironman=bool(ironman),
+        daily_modifier=daily_modifier,
+    )
+    entries = [entry, *existing][:HALL_OF_FAME_LIMIT]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        data = {
+            "format": RECORDS_FORMAT,
+            "version": RECORDS_VERSION,
+            "records": {},
+        }
+    data["hall_of_fame"] = [
+        _hall_entry_to_data(item) for item in entries
+    ]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(data, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+    except OSError:
+        return entries, False
+    return entries, True

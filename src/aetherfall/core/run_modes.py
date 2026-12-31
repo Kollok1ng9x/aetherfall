@@ -4,7 +4,9 @@ Expedition is the default and preserves the classic open-ended
 descent until the victory depth: clearing depth
 :data:`VICTORY_DEPTH` — defeating its boss and taking the stairs
 down — wins the run, after which the player may finish there or
-keep descending endlessly with the victory banked.
+bank the win and descend into the victory loop
+(``core/victory_loop.py``), which re-arms the same offer every 15
+depths.
 Endless (score attack) skips the victory interruption entirely;
 the run is scored from the first floor and ends only in death.
 

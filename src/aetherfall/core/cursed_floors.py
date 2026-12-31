@@ -249,6 +249,27 @@ def roll_floor_curse(
     return _build_curse(rng.choice(CURSE_KEYS), settings)
 
 
+def forced_floor_curse(
+    level_seed: int,
+    level: int,
+    settings: CursedFloorSettings = DEFAULT_CURSED_FLOOR_SETTINGS,
+) -> FloorCurse | None:
+    """The curse a floor *must* carry (the weekly Cursed Depths).
+
+    Same eligibility as :func:`roll_floor_curse` — never below
+    ``min_level``, never on a boss floor — but the chance draw
+    always succeeds. The kind comes from the same +31 stream,
+    consuming the chance draw first, so on a floor where the
+    natural roll would have fired, the forced curse is the very
+    curse that roll would have picked.
+    """
+    if level < settings.min_level or level % 5 == 0:
+        return None
+    rng = random.Random(level_seed + CURSE_STREAM_OFFSET)
+    rng.random()  # the chance draw, consumed so the kind matches
+    return _build_curse(rng.choice(CURSE_KEYS), settings)
+
+
 def cursed_potion_heal(heal: int, curse: FloorCurse | None) -> int:
     """A potion's heal amount under ``curse`` (thirst only).
 

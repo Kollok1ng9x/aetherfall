@@ -15,6 +15,10 @@ The daily run is the same idea with a shared seed: everyone who
 starts a daily run on the same calendar date gets the seed
 ``YYYYMMDD`` for that date (2026-12-19 -> ``20261219``), so daily
 runs can be compared and reproduced later by entering that seed.
+
+The weekly challenge (``core/weekly_challenges.py``) is the daily's
+sibling at week scale: everyone who starts it in the same ISO week
+gets the seed ``YYYYWW`` for that week (2026-12-31 -> ``202653``).
 """
 
 from __future__ import annotations
@@ -38,6 +42,23 @@ def daily_seed(on: date | None = None) -> int:
     """
     day = on if on is not None else date.today()
     return day.year * 10000 + day.month * 100 + day.day
+
+
+def weekly_seed(on: date | None = None) -> int:
+    """The weekly-challenge seed for a date: ``YYYYWW`` as an integer.
+
+    ``YYYY`` is the ISO week-numbering year and ``WW`` the ISO
+    week (01-53) containing ``on``, so everyone who starts the
+    weekly challenge in the same ISO week gets the same seed
+    (2026-12-31 -> ``202653``), the weekly sibling of
+    :func:`daily_seed`. ``on`` is injectable for the same reason
+    the daily's is; it defaults to today, local time. The result
+    always fits the entered-seed range, so a weekly seed can be
+    re-entered manually on any later week.
+    """
+    day = on if on is not None else date.today()
+    iso_year, iso_week, _weekday = day.isocalendar()
+    return iso_year * 100 + iso_week
 
 
 def random_seed(rng: random.Random | None = None) -> int:

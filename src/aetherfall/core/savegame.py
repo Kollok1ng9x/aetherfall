@@ -31,7 +31,8 @@ Layout (version 2; version 1 saves are upgraded by
 
       "god_shrine": {...} | null, "patron": "kaelith" | null, // additive
 
-      // "daily" (daily-run flag), "ironman" (ironman-run flag),
+      // "daily" (daily-run flag), "weekly" (weekly-challenge
+      // flag), "ironman" (ironman-run flag),
       // "smoke_turns" (active smoke),
       // fighter
       // "is_elite"/"elite_drop"/"elite_drop_claimed" and the elite

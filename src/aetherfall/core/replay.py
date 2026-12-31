@@ -11,6 +11,7 @@ A finished run is saved as plain, inspectable JSON under
       "seed": 1234,
       "difficulty": "normal",
       "daily": false,
+      "weekly": false,
       "date": "2026-12-19",
       "actions": ["move_right", "wait", "heal"],
       "result": {
@@ -138,6 +139,9 @@ class Replay:
     game_version: str = ""
     date: str = ""
     result: ReplayResult | None = None
+    # Additive: replays written before the weekly challenge load
+    # as the non-weekly runs they were.
+    weekly: bool = False
 
     def to_data(self) -> dict:
         data: dict = {
@@ -147,6 +151,7 @@ class Replay:
             "seed": self.seed,
             "difficulty": self.difficulty,
             "daily": self.daily,
+            "weekly": self.weekly,
             "date": self.date,
             "actions": list(self.actions),
         }
@@ -162,6 +167,7 @@ class ReplayRecorder:
     seed: int
     difficulty: str
     daily: bool = False
+    weekly: bool = False
     game_version: str = ""
     actions: list[str] = field(default_factory=list)
 
@@ -183,6 +189,7 @@ class ReplayRecorder:
             difficulty=self.difficulty,
             actions=tuple(self.actions),
             daily=self.daily,
+            weekly=self.weekly,
             game_version=self.game_version,
             date=(
                 date
@@ -253,6 +260,9 @@ def replay_from_data(data: object) -> Replay:
     daily = data.get("daily", False)
     if not isinstance(daily, bool):
         raise ReplayError("Replay 'daily' must be true or false.")
+    weekly = data.get("weekly", False)
+    if not isinstance(weekly, bool):
+        raise ReplayError("Replay 'weekly' must be true or false.")
     game_version = data.get("game_version", "")
     if not isinstance(game_version, str):
         raise ReplayError("Replay 'game_version' must be text.")
@@ -283,6 +293,7 @@ def replay_from_data(data: object) -> Replay:
         difficulty=difficulty,  # type: ignore[arg-type]
         actions=tuple(actions),
         daily=daily,
+        weekly=weekly,
         game_version=game_version,
         date=date,
         result=_result_from_data(result) if result is not None else None,

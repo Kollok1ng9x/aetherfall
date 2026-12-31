@@ -8,7 +8,8 @@ testable without a Game and every word lives in the string table.
 
 The optional-feature rows (Aether Fonts channeled, Sealed Vaults
 opened, cursed floors survived, Forge Shrine imbues, secret rooms
-found) appear only when the run actually met the feature, and the
+found, victory loop reached) appear only when the run actually
+met the feature, and the
 score row only for scored runs (a
 non-default mode or a banked victory) — the same rule the share
 line follows. Everything else is always shown, zeroes included:
@@ -17,7 +18,9 @@ a quiet run's summary should still read as a complete report.
 A daily run's seed row is replaced by a daily line naming the
 run as a daily and giving its calendar date (the seed rides
 along, so the run stays reproducible) — the row count is the
-same either way, so the panel budget never grows.
+same either way, so the panel budget never grows. A weekly
+challenge run's seed row is replaced the same way by a weekly
+line naming its ISO week.
 """
 
 from __future__ import annotations
@@ -54,9 +57,16 @@ class RunSummary:
     forge_imbues: int = 0
     # Additive: secret rooms discovered this run.
     secrets_found: int = 0
+    # Additive: victory loop reached (core/victory_loop.py); the
+    # loop row appears only for a run that descended into a loop.
+    loop_count: int = 0
     # Pre-localized "Daily run: <date> (seed <seed>)" line for a
     # daily run; replaces the plain seed row when set.
     daily_line: str | None = None
+    # Pre-localized "Weekly run: week <week> (seed <seed>)" line
+    # for a weekly challenge run; replaces the plain seed row
+    # when set (a run is never both daily and weekly).
+    weekly_line: str | None = None
 
 
 def run_summary_lines(
@@ -90,11 +100,15 @@ def run_summary_lines(
         lines.append(f"{labels['imbues']}: {summary.forge_imbues}")
     if summary.secrets_found > 0:
         lines.append(f"{labels['secrets']}: {summary.secrets_found}")
+    if summary.loop_count > 0:
+        lines.append(f"{labels['loop']}: {summary.loop_count}")
     lines.append(summary.hero_level_line)
     if summary.score is not None:
         lines.append(f"{labels['score']}: {summary.score}")
     if summary.daily_line is not None:
         lines.append(summary.daily_line)
+    elif summary.weekly_line is not None:
+        lines.append(summary.weekly_line)
     else:
         lines.append(f"{labels['seed']}: {summary.seed}")
     lines.append(summary.footer)

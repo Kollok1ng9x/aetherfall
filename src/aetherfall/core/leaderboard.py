@@ -30,11 +30,11 @@ score, then depth, then kills, then fewer turns, then earlier
 date, then name — fully deterministic, so exports merged on
 another machine rank identically.
 
-Modes: ``standard`` and ``daily`` are what the game produces
-today; ``expedition``/``endless`` are accepted so entries written
-by a future run-modes build (or imported from one) need no format
-change. Outcomes match the history file (``fallen`` today,
-``victory``/``abandoned`` accepted).
+Modes: ``standard``, ``daily`` and ``weekly`` are what the game
+produces today; ``expedition``/``endless`` are accepted so entries
+written by a future run-modes build (or imported from one) need
+no format change. Outcomes match the history file (``fallen``
+today, ``victory``/``abandoned`` accepted).
 """
 
 from __future__ import annotations
@@ -61,10 +61,11 @@ LEADERBOARD_DISPLAY_LIMIT = 10
 NAME_MAX_LENGTH = 16
 DEFAULT_NAME = "Anonymous"
 
-LEADERBOARD_MODES = ("standard", "daily", "expedition", "endless")
+LEADERBOARD_MODES = ("standard", "daily", "weekly", "expedition", "endless")
 MODE_LABELS = {
     "standard": "Standard",
     "daily": "Daily",
+    "weekly": "Weekly",
     "expedition": "Expedition",
     "endless": "Endless",
 }

@@ -179,6 +179,7 @@ def _migrate_1_to_2(data: JsonObject) -> JsonObject:
         data,
         {
             "daily": False,
+            "weekly": False,
             "tutorial_active": False,
             "tutorial_step": "move",
             "smoke_turns": 0,
