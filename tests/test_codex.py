@@ -107,7 +107,7 @@ def test_starting_pack_is_discovered_enemies_are_not():
     assert game.codex.items >= {"health_potion", "short_bow", "arrows"}
     text = "\n".join(game.codex_lines())
     assert "Discovered:" in text and "/18 enemies" in text
-    assert "/29 items" in text
+    assert "/32 items" in text
     # Nothing unseen is named: undiscovered rows stay ???.
     for template in load_enemy_templates().values():
         if template["name"] not in text:
