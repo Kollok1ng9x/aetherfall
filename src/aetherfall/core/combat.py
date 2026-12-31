@@ -165,14 +165,22 @@ class Fighter:
     sharpen_bonus: int = 0
     arrow_bonus: int = 0
 
+    # Aether Font boons (core/aether_font.py): run-long +1s from
+    # completed channels, uncapped (each floor's font works once).
+    # Same contract as the campfire bonuses: on the fighter, not
+    # the gear, and saved additively.
+    font_attack_bonus: int = 0
+    font_defense_bonus: int = 0
+
 
     @property
     def effective_defense(self) -> int:
-        """Base defense plus armor, forge-armor, and modifier."""
+        """Base defense plus armor, forge-armor, font, and modifier."""
         return (
             self.defense
             + self.armor_bonus
             + self.forge_armor_bonus
+            + self.font_defense_bonus
             + self.defense_modifier
         )
 
@@ -184,6 +192,7 @@ class Fighter:
             + self.weapon_bonus
             + self.forge_weapon_bonus
             + self.sharpen_bonus
+            + self.font_attack_bonus
             + self.attack_modifier
         )
 

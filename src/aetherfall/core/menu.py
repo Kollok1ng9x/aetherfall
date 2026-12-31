@@ -9,8 +9,8 @@ draws what this module resolves; ``main.py`` owns the menu text
 and input, which are unchanged.
 
 The menu is a three-step flow (hero, difficulty, Enter) with an
-arrow-key cursor over the six selectable rows; 4/5/6 and 1/2/3
-remain as direct shortcuts. The "selected" row is the one the
+arrow-key cursor over the selectable rows; the class keys and
+1/2/3 remain as direct shortcuts. The "selected" row is the one the
 cursor rests on (or the seed-entry row while typing a seed),
 and it is marked by shape as well as color—a triangle marker in
 the gutter, a filled/bordered row panel, and bold text—so it

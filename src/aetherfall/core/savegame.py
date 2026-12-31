@@ -55,6 +55,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from aetherfall.core.aether_font import FONT_BOONS, AetherFont
 from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
 from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
 from aetherfall.core.combat import Fighter
@@ -223,6 +224,10 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         # Additive campfire bonuses; older saves omit both (0).
         "sharpen_bonus": fighter.sharpen_bonus,
         "arrow_bonus": fighter.arrow_bonus,
+
+        # Additive aether-font boons; older saves omit both (0).
+        "font_attack_bonus": fighter.font_attack_bonus,
+        "font_defense_bonus": fighter.font_defense_bonus,
 
     }
 
@@ -746,6 +751,17 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             f"Save field '{field}.{bonus_field}' must be an integer in [0, 3].",
         )
 
+    # Aether-font boons are additive (older saves: 0) and uncapped
+    # by design — one +1 per font channeled — but a corrupt or
+    # hand-edited save still cannot go negative or absurd.
+    for bonus_field in ("font_attack_bonus", "font_defense_bonus"):
+        value = data.get(bonus_field, 0)  # type: ignore[union-attr]
+        _require(
+            isinstance(value, int) and not isinstance(value, bool)
+            and 0 <= value <= 999,
+            f"Save field '{field}.{bonus_field}' must be an integer in [0, 999].",
+        )
+
     aiming_at = _as_int(data.get("aiming_at", 0), f"{field}.aiming_at", minimum=0)  # type: ignore[union-attr]
     _require(aiming_at <= 1, f"Save field '{field}.aiming_at' must be 0 or 1.")
     return Fighter(
@@ -903,6 +919,9 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
 
         sharpen_bonus=data.get("sharpen_bonus", 0),  # type: ignore[union-attr]
         arrow_bonus=data.get("arrow_bonus", 0),  # type: ignore[union-attr]
+
+        font_attack_bonus=data.get("font_attack_bonus", 0),  # type: ignore[union-attr]
+        font_defense_bonus=data.get("font_defense_bonus", 0),  # type: ignore[union-attr]
 
     )
 
@@ -1197,6 +1216,80 @@ def _as_forge_tier(value: object, field: str) -> int:
         f"Save field '{field}' must be an integer in [0, {FORGE_MAX_TIER}].",
     )
     return cast(int, value)
+
+
+def aether_font_to_dict(font: AetherFont) -> JsonObject:
+    return {
+        "position": list(font.position),
+        "boon": font.boon,
+        "name": font.name,
+        "glyph": font.glyph,
+        "color": list(font.color),
+        "channel_turns": font.channel_turns,
+        "attack_bonus": font.attack_bonus,
+        "defense_bonus": font.defense_bonus,
+        "max_hp_bonus": font.max_hp_bonus,
+        "spent": font.spent,
+    }
+
+
+def aether_font_from_dict(
+    data: JsonObject | None, field: str = "aether_font"
+) -> AetherFont | None:
+    """This floor's Aether Font, or None (additive: older saves omit it).
+
+    The boon must be one of the fixed set and the magnitudes in
+    the same ranges the settings loader allows, so a hand-edited
+    save cannot mint a font with an unknown gift or a huge one.
+    """
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    boon = data.get("boon")  # type: ignore[union-attr]
+    _require(
+        boon in FONT_BOONS,
+        f"Save field '{field}.boon' is unknown: {boon!r}.",
+    )
+    glyph = data.get("glyph", "Ω")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    for capped, cap in (
+        ("channel_turns", 10),
+        ("attack_bonus", 99),
+        ("defense_bonus", 99),
+        ("max_hp_bonus", 999),
+    ):
+        value = data.get(capped)  # type: ignore[union-attr]
+        if value is not None:
+            _require(
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and value <= cap,
+                f"Save field '{field}.{capped}' must be an integer "
+                f"no greater than {cap}.",
+            )
+    return AetherFont(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        boon=boon,  # type: ignore[arg-type]
+        name=_as_str(data.get("name", "Aether Font"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [140, 220, 255]), f"{field}.color"),  # type: ignore[union-attr]
+        channel_turns=_as_int(  # type: ignore[union-attr]
+            data.get("channel_turns", 3), f"{field}.channel_turns", minimum=1
+        ),
+        attack_bonus=_as_int(  # type: ignore[union-attr]
+            data.get("attack_bonus", 1), f"{field}.attack_bonus", minimum=0
+        ),
+        defense_bonus=_as_int(  # type: ignore[union-attr]
+            data.get("defense_bonus", 1), f"{field}.defense_bonus", minimum=0
+        ),
+        max_hp_bonus=_as_int(  # type: ignore[union-attr]
+            data.get("max_hp_bonus", 10), f"{field}.max_hp_bonus", minimum=1
+        ),
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+    )
 
 
 def forge_from_dict(data: JsonObject | None, field: str = "forge") -> Forge | None:

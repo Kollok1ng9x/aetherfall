@@ -405,6 +405,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "class.shadow": "Shadow",
         "class.shadow.desc": "Frail assassin; blink start, first strike.",
         "class.shadow.trait": "first strike +3 melee once per floor",
+        "class.stormcaller": "Stormcaller",
+        "class.stormcaller.desc": "Lightning duelist; kills arc.",
+        "class.stormcaller.trait": "kills arc half damage within 2 tiles",
         "class.wanderer": "Wanderer",
         "class.wanderer.desc": "Balanced delver; the classic hero.",
         "class.wanderer.trait": "balanced, no trait bonus",
@@ -838,6 +841,14 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "class.shadow.trait": (
             "primeiro golpe +3 de dano corpo a corpo, uma vez por andar"
+        ),
+        "class.stormcaller": "Invocador de Raios",
+        "class.stormcaller.desc": (
+            "Duelista do raio; mortes lançam arcos em inimigos próximos."
+        ),
+        "class.stormcaller.trait": (
+            "mortes lançam raios com metade do dano "
+            "em um inimigo a até 2 casas"
         ),
         "class.wanderer": "Andarilho",
         "class.wanderer.desc": "Explorador equilibrado; o herói clássico.",

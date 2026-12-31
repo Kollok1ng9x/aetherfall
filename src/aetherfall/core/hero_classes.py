@@ -1,4 +1,4 @@
-"""Hero classes: four conservative run-start trade-offs.
+"""Hero classes: five conservative run-start trade-offs.
 
 The Wanderer is deliberately identical to the pre-class hero
 (40 HP, attack 8, defense 2, speed 10, one health potion, a short
@@ -14,6 +14,11 @@ visible weakness rather than being strict upgrades:
   blink scroll and a first strike: the first bump-attack melee
   hit on each floor carries a damage bonus. A small class quest
   (first-strike kills) rewards one more blink scroll.
+* Stormcaller — a fast, thin-skinned lightning duelist. When its
+  bow shot or melee hit kills an enemy, chain lightning arcs to
+  the nearest other enemy within 2 tiles for half the hit's
+  damage (round down, minimum 1), once per kill, never chaining
+  further (see ``core/chain_lightning.py``).
 
 Classes never change dungeon generation, enemy scaling, item
 placement, or difficulty numbers. The same seed and difficulty
@@ -49,6 +54,12 @@ class HeroClass:
     # Added to the first bump-attack melee hit on each floor
     # (Shadow's first strike; whirlwind/bow never spend it).
     first_strike_bonus: int = 0
+    # Chain lightning (Stormcaller): when a bow shot or melee hit
+    # kills, lightning arcs to the nearest other enemy within
+    # 2 tiles for the hit's damage divided by this number (round
+    # down, minimum 1). 0 means the class has no arc. See
+    # ``core/chain_lightning.py``.
+    chain_arc_divisor: int = 0
     # Optional class quest flavor: ``quest_text`` names the goal
     # (``quest_goal`` first-strike kills for the Shadow); empty/0
     # means the class has no quest. Progress is run state in
@@ -72,6 +83,8 @@ class HeroClass:
                 f"first strike +{self.first_strike_bonus} melee "
                 "once per floor"
             )
+        if self.key == "stormcaller":
+            return "kills arc half damage within 2 tiles"
         return "balanced, no trait bonus"
 
 
@@ -147,11 +160,32 @@ HERO_CLASSES: dict[str, HeroClass] = {
         quest_text="fell 3 foes with a first strike",
         quest_goal=3,
     ),
+    "stormcaller": HeroClass(
+        key="stormcaller",
+        label="Stormcaller",
+        description="Lightning duelist; kills arc.",
+        # The signature is paid for in staying power: defense 1
+        # (below the Wanderer's 2) and 36 HP (below 40), in line
+        # with the Pyromancer's fragility, traded for the
+        # duelist's speed 11 and full attack 8.
+        max_hp=36,
+        attack=8,
+        defense=1,
+        speed=11,
+        starting_items=(
+            ("health_potion", 1),
+            ("short_bow", 1),
+            ("arrows", 12),
+        ),
+        chain_arc_divisor=2,
+    ),
 }
 
 DEFAULT_HERO_CLASS = "wanderer"
-# Menu order for the run-start selection (keys 4/5/6/7).
-HERO_CLASS_ORDER = ("wanderer", "warden", "pyromancer", "shadow")
+# Menu order for the run-start selection (keys 4/5/6/7/8).
+HERO_CLASS_ORDER = (
+    "wanderer", "warden", "pyromancer", "shadow", "stormcaller"
+)
 
 
 def hero_class_settings(key: str | None) -> HeroClass:

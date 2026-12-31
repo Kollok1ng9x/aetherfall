@@ -20,6 +20,8 @@ prop, cloak pattern, signature weapon, and shapes-fallback badge:
   emblem, ember orb, flame staff, triangle badge.
 * Shadow — asymmetric dark cloak, deep hood and mask, crescent
   emblem, paired curved daggers, crescent badge.
+* Stormcaller — swept-back cloak, storm circlet, lightning-bolt
+  emblem, crackling storm orb, storm spear, bolt badge.
 
 Equipped melee tiers remain readable (dagger/sword/axe by length
 and head shape) but are styled per class: heavy guards for the
@@ -45,7 +47,9 @@ DEFAULT_CLASS_SPRITE = "wanderer"
 # Renderable classes, including the Shadow ahead of its gameplay
 # merge. This is intentionally not ``HERO_CLASS_ORDER``: menu/save
 # validation stays with ``core/hero_classes.py``.
-CLASS_SPRITE_ORDER = ("wanderer", "warden", "pyromancer", "shadow")
+CLASS_SPRITE_ORDER = (
+    "wanderer", "warden", "pyromancer", "shadow", "stormcaller"
+)
 
 
 @dataclass(frozen=True)
@@ -79,9 +83,10 @@ class HeroWeaponVariant:
     """Resolved held-weapon drawing choice.
 
     ``kind`` is the silhouette family (``sword``, ``mace``,
-    ``staff``, ``paired_daggers``, ``dagger``, or ``axe``);
-    ``style`` carries the class treatment (``balanced``,
-    ``heavy``, ``ember``, or ``curved``); ``tier`` is the equipped
+    ``staff``, ``paired_daggers``, ``spear``, ``dagger``, or
+    ``axe``); ``style`` carries the class treatment (``balanced``,
+    ``heavy``, ``ember``, ``curved``, or ``charged``); ``tier`` is
+    the equipped
     melee bonus the drawing represents (0 = signature weapon).
     """
 
@@ -140,6 +145,18 @@ _PROFILES: dict[str, HeroSpriteProfile] = {
         cloak_pattern="slash",
         badge="crescent",
     ),
+    "stormcaller": HeroSpriteProfile(
+        key="stormcaller",
+        label="Stormcaller",
+        body_half_width=8,
+        headwear="circlet",
+        emblem="bolt",
+        offhand="storm_orb",
+        signature_weapon="spear",
+        weapon_style="charged",
+        cloak_pattern="zigzag",
+        badge="bolt",
+    ),
 }
 
 # Cloak/trim/accent/edge per palette. Wanderer values are the
@@ -174,6 +191,12 @@ _COLORS: dict[str, dict[str, HeroSpriteColors]] = {
             accent=(225, 214, 255),
             weapon_edge=(176, 164, 235),
         ),
+        "stormcaller": HeroSpriteColors(
+            cloak=(36, 84, 168),
+            trim=(255, 240, 170),
+            accent=(160, 240, 255),
+            weapon_edge=(220, 240, 255),
+        ),
     },
     PALETTE_COLORBLIND: {
         "wanderer": HeroSpriteColors(
@@ -199,6 +222,12 @@ _COLORS: dict[str, dict[str, HeroSpriteColors]] = {
             trim=(86, 180, 233),
             accent=(245, 245, 245),
             weapon_edge=(190, 225, 245),
+        ),
+        "stormcaller": HeroSpriteColors(
+            cloak=(86, 180, 233),
+            trim=(240, 228, 66),
+            accent=(0, 114, 178),
+            weapon_edge=(245, 245, 245),
         ),
     },
     PALETTE_HIGH_CONTRAST: {
@@ -226,6 +255,12 @@ _COLORS: dict[str, dict[str, HeroSpriteColors]] = {
             accent=(255, 255, 255),
             weapon_edge=(225, 200, 255),
         ),
+        "stormcaller": HeroSpriteColors(
+            cloak=(0, 170, 255),
+            trim=(255, 255, 0),
+            accent=(255, 255, 255),
+            weapon_edge=(200, 240, 255),
+        ),
     },
 }
 
@@ -234,6 +269,7 @@ _SIGNATURE_LABELS = {
     "mace": "heavy mace",
     "staff": "ember staff",
     "paired_daggers": "paired curved daggers",
+    "spear": "storm spear",
 }
 _TIER_KINDS = {1: "dagger", 2: "sword", 3: "axe"}
 _TIER_LABELS = {
@@ -249,6 +285,9 @@ _TIER_LABELS = {
     ("curved", 1): "curved dagger",
     ("curved", 2): "curved sword",
     ("curved", 3): "hooked axe",
+    ("charged", 1): "charged dagger",
+    ("charged", 2): "charged sword",
+    ("charged", 3): "charged axe",
 }
 # Exact data keys win over a stale/odd bonus value, so a hand-made
 # fighter carrying the axe key never draws a dagger silhouette.
