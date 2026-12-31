@@ -68,6 +68,16 @@ from aetherfall.core.achievements_wave2 import (
 from aetherfall.core.achievements_wave2 import (
     unlock_message as wave2_unlock_message,
 )
+from aetherfall.core.aether_font import (
+    FONT_STREAM_OFFSET,
+    AetherFont,
+    AetherFontSettings,
+    aether_font_at,
+    aether_font_settings_from_template,
+    apply_font_boon,
+    boon_summary,
+    place_aether_font,
+)
 from aetherfall.core.ambient import ambient_particles, color_grade
 from aetherfall.core.arena import (
     ARENA_CHOICES,
@@ -164,6 +174,11 @@ from aetherfall.core.campfire import (
     place_campfire,
     rest_healing,
     safe_tiles,
+)
+from aetherfall.core.chain_lightning import (
+    apply_arc_damage,
+    arc_damage,
+    find_arc_target,
 )
 from aetherfall.core.codex import CODEX_PAGES, Codex, load_codex, save_codex
 from aetherfall.core.codex import codex_lines as build_codex_lines
@@ -654,6 +669,8 @@ from aetherfall.core.savegame import (
     SAVE_FORMAT,
     SAVE_VERSION,
     SaveError,
+    aether_font_from_dict,
+    aether_font_to_dict,
     campfire_from_dict,
     campfire_to_dict,
     door_from_dict,
@@ -887,6 +904,7 @@ from aetherfall.sound import (
 from aetherfall.sprites import (
     RENDERER_SPRITES,
     cached_sys_font,
+    draw_aether_font,
     draw_biome_feature,
     draw_campfire,
     draw_chest,
@@ -1567,6 +1585,16 @@ def load_sealed_vault_settings() -> SealedVaultSettings:
     )
 
 
+def load_aether_font_settings() -> AetherFontSettings:
+    """Aether-font tuning from data/aether_font.json (defaults)."""
+    templates = _load_data("aether_font.json")
+    if templates is None:
+        return aether_font_settings_from_template(None)
+    return aether_font_settings_from_template(
+        templates.get("aether_font")
+    )
+
+
 def load_affix_settings() -> tuple[AffixSettings, ...]:
     """Elite affixes from data/elites.json (built-ins if absent)."""
     templates = _load_data("elites.json")
@@ -2231,6 +2259,21 @@ class Game:
         self.secrets: list[SecretRoom] = []
         self.sealed_vault: SealedVault | None = None
         self.shrines: list[Shrine] = []
+        # Aether Font (core/aether_font.py): at most one per floor,
+        # placed truly last; additive save. ``font_channel`` is the
+        # channeling hero's progress on this floor's font (turns
+        # held); ``_font_channel_hero`` is that hero's index (co-op:
+        # the partner's actions never break the channel) and
+        # ``_font_channel_hp`` the hero's HP when the last channel
+        # turn resolved, so damage taken since — in co-op the foes
+        # act after both heroes — still breaks it. ``_font_channel_turn``
+        # is a transient flag marking the turn _finish_player_turn
+        # is resolving as a channel turn.
+        self.aether_font: AetherFont | None = None
+        self.font_channel: int = 0
+        self._font_channel_hero: int = 0
+        self._font_channel_hp: int | None = None
+        self._font_channel_turn: bool = False
         # Forge room (core/forge.py): rare anvil, additive save.
         self.forge: Forge | None = None
 
@@ -3287,7 +3330,7 @@ class Game:
     def choose_hero_class(
         self, hero_class: str, player_index: int = 0
     ) -> bool:
-        """Pick a hero class from the start menu (4/5/6, P2: 7/8/9).
+        """Pick a hero class from the start menu (4/5/6/7/8, P2: 7/8/9).
 
         Only valid while the menu is open, so class can never be
         changed mid-run. The floor is not regenerated: generation
@@ -3812,6 +3855,8 @@ class Game:
         claimed.update(self.pillars)
         claimed.update(self.decor)
         claimed.update(self.vault_tiles)
+        if self.aether_font is not None:
+            claimed.add(self.aether_font.position)
         return claimed
 
     def _place_seasonal_offering(self) -> None:
@@ -6131,7 +6176,7 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily, E mode, 0 tutorial, A arena, 4/5/6/7 class,"
+                "D daily, E mode, 0 tutorial, A arena, 4/5/6/7/8 class,"
             ),
             (
                 "F1 help, F2 lighting, F3 motion, F4 fx, "
@@ -7581,7 +7626,7 @@ class Game:
         selectable class/difficulty lines (drawn as panels), header
         rows are the step/section headings (drawn bold), and the
         selected row is the one the arrow-key cursor rests on (the
-        seed-entry line while typing a seed). Keys 4/5/6/7 still pick
+        seed-entry line while typing a seed). Keys 4/5/6/7/8 still pick
         the class and 1/2/3 still start at once; both selections
         carry a ``[selected]`` marker in text, never color alone.
         """
@@ -7736,7 +7781,7 @@ class Game:
         else:
             add(
                 "Arrows + Enter start. "
-                "Keys: 4/5/6/7 class, 1/2/3 diff., A arena, "
+                "Keys: 4/5/6/7/8 class, 1/2/3 diff., A arena, "
                 "O achievements. "
                 f"{self._key_text('settings')} settings. "
                 f"{self._key_text('codex')} codex."
@@ -7840,6 +7885,9 @@ class Game:
             "seasonal_offering_claimed": self.seasonal_offering_claimed,
             "level": self.level,
             "turn_count": self.turn_count,
+            # Additive: channel progress on this floor's Aether
+            # Font; older saves omit it and load with no channel.
+            "font_channel": self.font_channel,
             "enemies_defeated": self.enemies_defeated,
             "grid": grid_to_rows(self.grid),
             "rooms": [
@@ -7863,6 +7911,12 @@ class Game:
             "sealed_vault": (
                 sealed_vault_to_dict(self.sealed_vault)
                 if self.sealed_vault is not None
+                else None
+            ),
+            # Additive: older saves omit it and load with no font.
+            "aether_font": (
+                aether_font_to_dict(self.aether_font)
+                if self.aether_font is not None
                 else None
             ),
             "shrines": [shrine_to_dict(shrine) for shrine in self.shrines],
@@ -8541,6 +8595,20 @@ class Game:
             or game.turn_count < 0
         ):
             raise SaveError("Save field 'turn_count' must be a non-negative integer.")
+        # Additive: a mid-channel save restores its progress, but
+        # only while the channel is still possible — an unspent
+        # font under the hero. Anything else (older save, spent or
+        # missing font, hero elsewhere) loads with no channel, so
+        # a hand-edited save cannot bank progress it never held.
+        game.font_channel = data.get("font_channel", 0)
+        if (
+            not isinstance(game.font_channel, int)
+            or isinstance(game.font_channel, bool)
+            or game.font_channel < 0
+        ):
+            raise SaveError(
+                "Save field 'font_channel' must be a non-negative integer."
+            )
         game.enemies_defeated = data.get("enemies_defeated", 0)
         if (
             not isinstance(game.enemies_defeated, int)
@@ -8827,6 +8895,52 @@ class Game:
                 or game.forge.position in shrine_positions
             ):
                 raise SaveError("Save has a forge on an impossible tile.")
+
+        # Aether Font is additive: older saves load with none.
+        # Placement guarantees the tile is a plain room floor tile
+        # nothing else claimed, so overlap with the stairs, a trap,
+        # a door/alcove, a shrine, a secret room, or the sealed
+        # vault means a corrupt save. (Sharing with the hero, an
+        # enemy, or an item is reachable in play.)
+        game.aether_font = aether_font_from_dict(
+            data.get("aether_font"), "aether_font"
+        )
+        if game.aether_font is not None:
+            font = game.aether_font
+            require_floor(game.grid, font.position, "aether_font.position")
+            vault_tiles = (
+                set(game.sealed_vault.tiles)
+                if game.sealed_vault is not None
+                else set()
+            )
+            if (
+                font.position == game.stairs
+                or font.position in trap_positions
+                or font.position in door_tiles
+                or font.position in shrine_positions
+                or font.position in secret_tiles
+                or font.position in vault_tiles
+                or (
+                    game.sealed_vault is not None
+                    and font.position == game.sealed_vault.door
+                )
+            ):
+                raise SaveError("Save has an Aether Font on an impossible tile.")
+        # A saved channel only survives while it is still
+        # possible: an unspent font under the hero, progress below
+        # the completing count (completion resolves the moment it
+        # is reached, so a live save never holds a full count).
+        if (
+            game.aether_font is None
+            or game.aether_font.spent
+            or game.player.position != game.aether_font.position
+            or game.font_channel >= game.aether_font.channel_turns
+        ):
+            game.font_channel = 0
+            game._font_channel_hp = None
+        else:
+            game._font_channel_hp = game.player.hp
+            game._font_channel_hero = game.active_player
 
 
         # Merchant is an additive field: older saves load with none.
@@ -9596,6 +9710,8 @@ class Game:
         self.doors = []
         self.secrets = []
         self.sealed_vault = None
+        self.aether_font = None
+        self.font_channel = 0
         self.enemies = [
             self._tutorial_dummy(MELEE_DUMMY, MELEE_DUMMY_HP, "cave_bat"),
             self._tutorial_dummy(
@@ -9631,6 +9747,10 @@ class Game:
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
         self.boss_chest = None
+        # A channel never carries across floors.
+        self.font_channel = 0
+        self._font_channel_hp = None
+        self._font_channel_turn = False
         self._counted_kills = set()
         self.inspected = None
         self.visual_effects.reset()
@@ -9825,6 +9945,8 @@ class Game:
         self.stairs = ARENA_GATE_TILE
         self.doors = []
         self.sealed_vault = None
+        self.aether_font = None
+        self.font_channel = 0
         self.enemies = self._spawn_arena_wave()
         self.traps = []
         self.shrines = []
@@ -10117,6 +10239,33 @@ class Game:
             self.npc_offer = None
         self._npc_announced = False
         self.dialogue_npc = None
+
+        # Aether Font truly last of all (own stream, level seed
+        # + 30), on a tile nothing else claimed — layout, spawns,
+        # shrines, vault, forge, fires, altars, merchant, and the
+        # wanderer all placed first — so it never moves a seed's
+        # layout or spawns, never blocks a door or the stairs, and
+        # is pure opt-in: channel it for a run-long boon or walk
+        # past and lose nothing. See core/aether_font.py.
+        font_occupied = claimed | set(self.decor)
+        font_occupied.update(f.position for f in self.biome_features)
+        if self.forge is not None:
+            font_occupied.add(self.forge.position)
+        font_occupied.update(fire.position for fire in self.campfires)
+        if self.god_shrine is not None:
+            font_occupied.add(self.god_shrine.position)
+        if self.merchant is not None:
+            font_occupied.add(self.merchant.position)
+        font_occupied.update(npc.position for npc in self.npcs)
+        self.aether_font = place_aether_font(
+            self.grid,
+            self.rooms,
+            load_aether_font_settings(),
+            seed=self._level_seed() + FONT_STREAM_OFFSET,
+            level=self.level,
+            occupied=font_occupied,
+            boss_floor=self.level % 5 == 0,
+        )
 
         if self.coop:
             self._place_partner()
@@ -11194,6 +11343,50 @@ class Game:
             self.log.append(
                 f"{boss.name}'s {kind} crashes into empty floor!"
             )
+    def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
+        """Stormcaller signature: a hero kill arcs to a nearby foe.
+
+        Called from the hero's own damage sites (melee bump,
+        whirlwind, bow) when the hit killed, with the damage the
+        hit dealt. Only the Stormcaller arcs (the class's
+        ``chain_arc_divisor`` gates it); the arc itself lives in
+        core/chain_lightning.py — nearest living foe within 2
+        tiles of the slain enemy, half the hit's damage (round
+        down, minimum 1), once per kill, never chaining further.
+        Kill counting, XP, and boss phases are *not* handled
+        here: every call site already funnels into
+        ``_check_boss_defeat`` right after, which counts the arc
+        kill and shatters the gravefrost shell if the arc left
+        the Revenant at half HP, exactly like a direct hit.
+        """
+        divisor = self.class_settings.chain_arc_divisor
+        amount = arc_damage(hit_damage, divisor)
+        if amount <= 0:
+            return
+        target = find_arc_target(self.enemies, victim)
+        if target is None:
+            return
+        hp_damage, absorbed = apply_arc_damage(target, amount)
+        message = (
+            f"Lightning arcs from the {victim.name} to "
+            f"{target.name} for {amount} damage."
+        )
+        if absorbed:
+            if target.shield_hp > 0:
+                message += (
+                    f" The shield absorbs {absorbed} "
+                    f"({target.shield_hp} left)."
+                )
+            else:
+                message += f" The shield absorbs {absorbed} and shatters!"
+            if hp_damage:
+                message += f" {hp_damage} gets through."
+        if not target.is_alive:
+            message += f" {target.name} is defeated!"
+        self.log.append(message)
+        self.visual_effects.queue_burst("hit", target.position)
+        self._play("enemy_death" if not target.is_alive else "hit")
+
     def _check_boss_phase(self) -> None:
         """Trigger the Rime Revenant's gravefrost shell, once.
 
@@ -11637,6 +11830,11 @@ class Game:
                 + ([self.forge.position] if self.forge else [])
                 + [fire.position for fire in self.campfires]
                 + ([self.god_shrine.position] if self.god_shrine is not None else [])
+                + (
+                    [self.aether_font.position]
+                    if self.aether_font is not None
+                    else []
+                )
                 + self._seasonal_offering_exclusion(),
                 npc_positions=[npc.position for npc in self.npcs],
                 rng=random.Random(
@@ -12341,6 +12539,11 @@ class Game:
             + ([self.merchant.position] if self.merchant is not None else [])
             + [fire.position for fire in self.campfires]
             + ([self.god_shrine.position] if self.god_shrine is not None else [])
+            + (
+                [self.aether_font.position]
+                if self.aether_font is not None
+                else []
+            )
             + self._seasonal_offering_exclusion(),
             npc_positions=[npc.position for npc in self.npcs],
             rng=rng
@@ -12821,7 +13024,12 @@ class Game:
                 ],
                 shrine_positions=[
                     shrine.position for shrine in self.shrines
-                ],
+                ]
+                + (
+                    [self.aether_font.position]
+                    if self.aether_font is not None
+                    else []
+                ),
                 rng=random.Random(
                     self.seed * 3_000_017
                     + self.level * 154_858_63
@@ -13118,6 +13326,9 @@ class Game:
         shrine = shrine_at(self.shrines, destination)
         if shrine is not None and self.player.is_alive:
             self._step_on_shrine(shrine)
+        font = aether_font_at(self.aether_font, destination)
+        if font is not None and self.player.is_alive:
+            self._step_on_aether_font(font)
         god_shrine = god_shrine_at(self.god_shrine, destination)
         if god_shrine is not None and self.player.is_alive:
             self._step_on_god_shrine(god_shrine)
@@ -13177,11 +13388,22 @@ class Game:
             "whirlwind", self.turn_count
         ) - self._talent_bonus("swift_cooldowns")
         self.log.append(f"You unleash {name}!")
+        kills: list[tuple[Fighter, int]] = []
         for target in targets:
+            hp_before = target.hp
+            shield_before = target.shield_hp
             self.log.append(
                 resolve_attack(self.player, target, verb="strikes")
             )
             self._note_attack(self.player, target, attacker_is_hero=True)
+            if not target.is_alive:
+                kills.append(
+                    (
+                        target,
+                        (shield_before - target.shield_hp)
+                        + (hp_before - target.hp),
+                    )
+                )
         self._play(
             "enemy_death"
             if any(not target.is_alive for target in targets)
@@ -13194,6 +13416,12 @@ class Game:
             self.note_achievement_event(
                 "best_whirlwind_kills", whirlwind_kills, mode="max"
             )
+        # Stormcaller chain lightning: each whirlwind kill is a
+        # melee kill, so each arcs once (see _chain_lightning).
+        # Arcs resolve after every strike has landed, so an arc
+        # can never fell a foe before its own strike resolves.
+        for victim, dealt in kills:
+            self._chain_lightning(victim, dealt)
         self._check_boss_defeat()
         self._finish_player_turn()
         return True
@@ -13615,6 +13843,8 @@ class Game:
             )
         else:
             self.inventory["arrows"] -= 1
+        hp_before = target.hp
+        shield_before = target.shield_hp
         self.log.append(
             resolve_attack(
                 self.player,
@@ -13641,6 +13871,14 @@ class Game:
         )
         self._note_attack(self.player, target, attacker_is_hero=True)
         self._play("enemy_death" if not target.is_alive else "shoot")
+        if not target.is_alive:
+            # Stormcaller chain lightning: a bow kill arcs too
+            # (see _chain_lightning).
+            self._chain_lightning(
+                target,
+                (shield_before - target.shield_hp)
+                + (hp_before - target.hp),
+            )
         self._check_boss_defeat()
         self._tutorial_advance("bow")
         self._finish_player_turn()
@@ -13726,6 +13964,8 @@ class Game:
         instead (free), so declining with Esc is never final.
         Waiting on a ready god shrine reopens its patron choice
         instead (free), so declining never strands the offer.
+        Waiting on an unspent Aether Font channels it (see
+        _channel_aether_font); that wait is a real turn.
         """
         if not self.player.is_alive or self._resolve_stunned_turn():
             return
@@ -13737,12 +13977,116 @@ class Game:
         if shrine is not None and not shrine.spent:
             self._step_on_god_shrine(shrine)
             return
+        font = aether_font_at(self.aether_font, self.player.position)
+        if font is not None and not font.spent:
+            self._channel_aether_font(font)
+            return
         self.cancel_targeting(log=False)
         self.log.append(
             f"{self.active_label} waits." if self.coop else "You wait."
         )
         self._finish_player_turn()
         self._maybe_open_forge()
+
+    def _channel_aether_font(self, font: AetherFont) -> None:
+        """Spend this turn channeling the Aether Font under the hero.
+
+        One wait on the font is one channel turn: progress rises,
+        the turn resolves as normal (foes act — the risk), and
+        _resolve_font_channel then judges the turn: damage taken
+        breaks the channel, a full count grants the boon. The
+        ``_font_channel_turn`` flag tells _finish_player_turn this
+        spend is a channel turn, so its any-other-action reset
+        leaves the progress alone. Damage taken *between* channel
+        turns (in co-op the foes act after both heroes, past the
+        resolve below) is caught here against the HP recorded
+        when the last channel turn resolved.
+        """
+        self.cancel_targeting(log=False)
+        if (
+            self.font_channel > 0
+            and self._font_channel_hp is not None
+            and self.player.hp < self._font_channel_hp
+        ):
+            self.font_channel = 0
+            self.log.append(
+                "Pain shatters the channel — the Font's gift "
+                "slips away. It stays ready; channel again when "
+                "the way is safe."
+            )
+            self._play("hurt")
+        self._font_channel_hero = self.active_player
+        hp_before = self.player.hp
+        self.font_channel = min(
+            font.channel_turns, self.font_channel + 1
+        )
+        self.log.append(
+            f"You channel the {font.name} "
+            f"({self.font_channel}/{font.channel_turns})."
+        )
+        self._font_channel_turn = True
+        self._finish_player_turn()
+        self._resolve_font_channel(font, hp_before)
+        self._maybe_open_forge()
+
+    def _resolve_font_channel(
+        self, font: AetherFont, hp_before: int
+    ) -> None:
+        """Judge a resolved channel turn: broken, held, or granted.
+
+        Net HP loss across the turn — a blow, a trap, a poison
+        tick — breaks the channel and the progress is lost (a
+        regeneration tick that fully covers a blow leaves the
+        channel intact; the font reads the hero's state, not the
+        blow). Reaching the full count grants the boon exactly
+        once and spends the font. Either way the hero's HP is
+        recorded for the between-turns check in
+        _channel_aether_font.
+        """
+        if not self.player.is_alive:
+            self.font_channel = 0
+            self._font_channel_hp = None
+            return
+        if self.player.hp < hp_before:
+            self.font_channel = 0
+            self._font_channel_hp = None
+            self.log.append(
+                "Pain shatters the channel — the Font's gift "
+                "slips away. It stays ready; channel again when "
+                "the way is safe."
+            )
+            self._play("hurt")
+            return
+        if self.font_channel >= font.channel_turns:
+            summary = apply_font_boon(font, self.player)
+            self.font_channel = 0
+            self._font_channel_hp = None
+            if summary is not None:
+                self.log.append(
+                    f"The {font.name} answers: {summary}. "
+                    "The Font goes still."
+                )
+                self._play("shrine")
+            return
+        self._font_channel_hp = self.player.hp
+
+    def _step_on_aether_font(self, font: AetherFont) -> None:
+        """Log what the font under the hero is, on stepping onto it.
+
+        Stepping on never starts or spends anything — channeling
+        is waiting, deliberately — so this is only the hint that
+        teaches the verb, mirroring the shrine step-on logs.
+        """
+        if not self.player.is_alive:
+            return
+        if font.spent:
+            self.log.append(f"The {font.name} is spent and still.")
+            return
+        self.log.append(
+            f"You step onto the {font.name}. Wait here to channel "
+            f"it ({font.channel_turns} turns) for {boon_summary(font)} "
+            "— but a blow taken breaks the channel."
+        )
 
     # -- touch / mouse controls ------------------------------------------
     #
@@ -14254,6 +14598,8 @@ class Game:
                 if self.first_strike_ready
                 else 0
             )
+            hp_before = enemy.hp
+            shield_before = enemy.shield_hp
             message = resolve_attack(
                 self.player, enemy, bonus_damage=bonus
             )
@@ -14265,6 +14611,15 @@ class Game:
             self.log.append(message)
             self._note_attack(self.player, enemy, attacker_is_hero=True)
             self._play("enemy_death" if not enemy.is_alive else "hit")
+            if not enemy.is_alive:
+                # Stormcaller chain lightning: a melee kill arcs
+                # (see _chain_lightning). The hit's damage is what
+                # got through defense, shield absorb included.
+                self._chain_lightning(
+                    enemy,
+                    (shield_before - enemy.shield_hp)
+                    + (hp_before - enemy.hp),
+                )
             if not enemy.is_alive and self.player.weapon_lifesteal > 0:
                 # Lifesteal (enchanted melee weapon): heal on a
                 # melee kill only — bow kills, poison ticks, and
@@ -14308,6 +14663,11 @@ class Game:
                 # Stepping onto a shrine uses it if hurt (see
                 # _step_on_shrine); the move is the turn either way.
                 self._step_on_shrine(shrine)
+            font = aether_font_at(self.aether_font, target)
+            if font is not None:
+                # Stepping onto a font only hints (see
+                # _step_on_aether_font); channeling is waiting.
+                self._step_on_aether_font(font)
             god_shrine = god_shrine_at(self.god_shrine, target)
             if god_shrine is not None and self.player.is_alive:
                 self._step_on_god_shrine(god_shrine)
@@ -15770,6 +16130,24 @@ class Game:
         Solo that means foes act; co-op the partner acts first and
         foes act once after both heroes (see _complete_hero_action).
         """
+        # An Aether Font channel survives only the channeling
+        # hero's channel turns: any other turn that hero spends
+        # breaks it (see _channel_aether_font). The flag is
+        # consumed here so a channel turn itself never trips the
+        # reset; in co-op the partner's turns are not the
+        # channeling hero's and leave the channel alone.
+        if (
+            self.font_channel > 0
+            and not self._font_channel_turn
+            and self.active_player == self._font_channel_hero
+        ):
+            self.log.append(
+                "You break off the channel; the Font forgets "
+                "your progress."
+            )
+            self.font_channel = 0
+            self._font_channel_hp = None
+        self._font_channel_turn = False
         self.dash_mode = False
         aim_lesson_shown = self._hint_displayed == HINT_AIM_WARNING
         if self._resolve_primed_blasts():
@@ -18306,6 +18684,7 @@ def draw(
                     reduced_motion=game.reduced_motion,
                 ),
             )
+            # drawn in both renderers while the fire is ready.
             # Safe-zone outline: the truce boundary is information,
             # drawn in both renderers while the fire is ready.
             zone = safe_tiles(fire)
@@ -18322,6 +18701,22 @@ def draw(
                 ),
                 1,
             )
+    if (
+        game.aether_font is not None
+        and not game.aether_font.spent
+        and game.aether_font.position in game.visible
+    ):
+        draw_glow(
+            board, game.aether_font.position,
+            game.aether_font.color,
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms,
+                game.aether_font.position[0] * 31
+                + game.aether_font.position[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     for item in game.items:
         if item.position in game.visible:
             draw_glow(
@@ -18500,6 +18895,25 @@ def draw(
                     palette=palette,
                 ),
             ))
+    if (
+        game.aether_font is not None
+        and game.aether_font.position in game.explored
+    ):
+        aether_font = game.aether_font
+        entities.append((
+            aether_font.position[1], aether_font.position[0], 0,
+            functools.partial(
+                draw_aether_font,
+                board, aether_font, font, tile=TILE_SIZE, mode=mode,
+                dimmed=aether_font.position not in game.visible,
+                palette=palette,
+                channel=(
+                    game.font_channel
+                    if game.player.position == aether_font.position
+                    else 0
+                ),
+            ),
+        ))
     if game.forge is not None and game.forge.position in game.explored:
         forge = game.forge
         entities.append((
@@ -19414,7 +19828,7 @@ def draw(
         hp_bar_fraction(game.player.hp, game.player.max_hp),
         mode=mode, palette=palette,
     )
-    column_font = pygame.font.SysFont(None, 16, bold=True)
+    column_font = cached_sys_font(16, bold=True)
     hp_text = (
         f"P1 {game.heroes[0].hp}/{game.heroes[0].max_hp}  "
         f"P2 {game.heroes[1].hp}/{game.heroes[1].max_hp}"
@@ -19481,7 +19895,7 @@ def draw(
         # dimmed with a thinner border (never color alone).
         # Hidden on the menu/death screen/under overlays, where a
         # tap means menu choice / nothing / close instead.
-        button_font = pygame.font.SysFont(None, 20, bold=True)
+        button_font = cached_sys_font(20, bold=True)
         states = {
             action: (label, enabled)
             for action, label, enabled in game.touch_button_states()
@@ -19810,7 +20224,7 @@ def _draw_difficulty_menu(
     is a three-step flow (hero, difficulty, Enter) navigable with
     the arrow keys: the marked row is the one the cursor rests on
     (also named ``[selected]`` in its text), or the seed-entry
-    row while typing a seed. 4/5/6/7 and 1/2/3 remain as shortcuts.
+    row while typing a seed. 4/5/6/7/8 and 1/2/3 remain as shortcuts.
     The panel is laid out over the full window height, since the
     menu is modal and the HUD underneath it is not in play.
     """
@@ -19923,7 +20337,7 @@ def handle_key(
     a turn or waste a stunned/frozen recovery. While the
     difficulty menu is open, Up/Down move the highlight between
     the hero classes and difficulties (landing on a row selects
-    it), Left/Right cycle within the current section, 4/5/6/7 pick
+    it), Left/Right cycle within the current section, 4/5/6/7/8 pick
     the hero class, 1/2/3 start on a difficulty at once, and
     Enter/Esc start on the highlighted difficulty (Normal until
     the highlight moves), S opens seed entry (digits, Backspace, Enter to
@@ -19940,7 +20354,7 @@ def handle_key(
     brightness, animation speed, log export, fullscreen) also work
     on the menu and in seed entry unless their key
     collides with a fixed menu key. The remaining fixed keys are
-    deliberate anti-soft-lock fallbacks: 1/2/3 difficulty, 4/5/6/7
+    deliberate anti-soft-lock fallbacks: 1/2/3 difficulty, 4/5/6/7/8
     class, S seed, D daily, digits/Backspace in seed entry, Esc,
     and **F11** fullscreen (also the remappable ``fullscreen``
     action's default). Fullscreen toggles in every state as a free
@@ -20398,6 +20812,7 @@ def handle_key(
             pygame.K_5: "warden",
             pygame.K_6: "pyromancer",
             pygame.K_7: "shadow",
+            pygame.K_8: "stormcaller",
         }
         fixed_menu_keys = {
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
@@ -21480,7 +21895,8 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "hero class selected on the run-start menu (wanderer, "
-            "warden, pyromancer, or shadow). Pressing 4/5/6/7 on "
+            "warden, pyromancer, shadow, or stormcaller). Pressing "
+            "4/5/6/7/8 on "
             "the menu "
             "changes it before the run starts."
         ),

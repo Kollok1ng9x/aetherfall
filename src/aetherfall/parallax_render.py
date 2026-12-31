@@ -61,6 +61,23 @@ def _expanded(polygon, factor: float):
     )
 
 
+# Single-entry memo of the baked overlay. The overlay is a pure
+# function of (silhouettes, biome colors, tile size, board size,
+# explored set): placement depends on the hero's tile, not on the
+# clock, so while the hero stands still every frame rebuilds the
+# identical full-board surface — silhouette polygons plus one
+# clear-fill per explored tile. Keeping the last overlay and
+# re-blitting it is pixel-identical; any input change rebuilds.
+# One entry only: a new floor/position replaces it, so memory
+# stays at a single board-sized surface.
+_OVERLAY_MEMO: dict = {}
+
+
+def _clear_parallax_cache() -> None:
+    """Drop the memoized overlay (tests)."""
+    _OVERLAY_MEMO.clear()
+
+
 def draw_parallax(
     screen: pygame.Surface,
     silhouettes,
@@ -86,6 +103,37 @@ def draw_parallax(
     silhouettes = tuple(silhouettes)
     if not silhouettes:
         return
+    key = (
+        silhouettes, biome_key, palette, tile,
+        board_width, board_height, frozenset(explored),
+    )
+    overlay = _OVERLAY_MEMO.get("overlay")
+    if overlay is None or _OVERLAY_MEMO.get("key") != key:
+        overlay = _build_overlay(
+            silhouettes,
+            tile=tile,
+            palette=palette,
+            biome_key=biome_key,
+            explored=explored,
+            board_width=board_width,
+            board_height=board_height,
+        )
+        _OVERLAY_MEMO["key"] = key
+        _OVERLAY_MEMO["overlay"] = overlay
+    screen.blit(overlay, (0, 0))
+
+
+def _build_overlay(
+    silhouettes,
+    *,
+    tile: int,
+    palette: str,
+    biome_key: str,
+    explored,
+    board_width: int,
+    board_height: int,
+) -> pygame.Surface:
+    """Bake the silhouettes into one overlay, clipped to the dark."""
     far_color, near_color = silhouette_colors(biome_key, palette)
     overlay = pygame.Surface(
         (board_width * tile, board_height * tile), pygame.SRCALPHA
@@ -130,4 +178,4 @@ def draw_parallax(
             overlay.fill(
                 (0, 0, 0, 0), pygame.Rect(x * tile, y * tile, tile, tile)
             )
-    screen.blit(overlay, (0, 0))
+    return overlay

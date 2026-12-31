@@ -42,6 +42,27 @@ _COLORBLIND_KIND_COLORS: dict[str, Color] = {
 _COLORBLIND_AURORA: tuple[Color, Color] = ((86, 180, 233), (240, 228, 66))
 
 
+# Scratch overlay, reused across frames: a fresh screen-sized
+# SRCALPHA surface is allocated on every call otherwise. Cleared
+# to transparent on each use, it holds exactly the pixels a fresh
+# surface would, so output is identical.
+_OVERLAYS: dict[tuple[int, int], pygame.Surface] = {}
+
+
+def _scratch_overlay(size: tuple[int, int]) -> pygame.Surface:
+    surface = _OVERLAYS.get(size)
+    if surface is None:
+        surface = pygame.Surface(size, pygame.SRCALPHA)
+        _OVERLAYS[size] = surface
+    surface.fill((0, 0, 0, 0))
+    return surface
+
+
+def _clear_weather_cache() -> None:
+    """Drop the scratch overlay (tests)."""
+    _OVERLAYS.clear()
+
+
 def weather_color(palette: str, mark) -> Color:
     """Draw color for one mark under ``palette``.
 
@@ -103,7 +124,7 @@ def draw_weather(
     if not marks:
         return
     visible = set(visible)
-    overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+    overlay = _scratch_overlay(screen.get_size())
     for mark in marks:
         if mark.alpha <= 0:
             continue

@@ -46,6 +46,38 @@ def _scaled(color: tuple[int, int, int], alpha: int) -> tuple[int, int, int]:
     return tuple(round(channel * alpha / 255) for channel in color)  # type: ignore[return-value]
 
 
+# Scratch surfaces, reused across frames: a fresh screen-sized
+# surface is allocated (and, for the glow, black-filled) on every
+# call otherwise. A reused surface cleared the same way holds
+# exactly the pixels a fresh one would, so output is identical.
+_OVERLAYS: dict[tuple[int, int], pygame.Surface] = {}
+_GLOWS: dict[tuple[int, int], pygame.Surface] = {}
+
+
+def _scratch(
+    cache: dict[tuple[int, int], pygame.Surface],
+    size: tuple[int, int],
+    *,
+    alpha: bool,
+) -> pygame.Surface:
+    surface = cache.get(size)
+    if surface is None:
+        surface = (
+            pygame.Surface(size, pygame.SRCALPHA)
+            if alpha
+            else pygame.Surface(size)
+        )
+        cache[size] = surface
+    surface.fill((0, 0, 0, 0) if alpha else (0, 0, 0))
+    return surface
+
+
+def _clear_wet_floor_cache() -> None:
+    """Drop the scratch surfaces (tests)."""
+    _OVERLAYS.clear()
+    _GLOWS.clear()
+
+
 def draw_wet_floor(
     screen: pygame.Surface,
     wet,
@@ -70,7 +102,7 @@ def draw_wet_floor(
         return
     body_color, highlight_color = wet_colors(palette)
     # Puddle bodies darken: normal alpha blit on an overlay.
-    overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+    overlay = _scratch(_OVERLAYS, screen.get_size(), alpha=True)
     for damp in wet:
         cx = round((damp.position[0] + 0.5) * tile)
         cy = round((damp.position[1] + 0.58) * tile)
@@ -109,8 +141,7 @@ def draw_wet_floor(
     if not streaks:
         return
     # Reflections lift the wet stone additively, like light.
-    glow = pygame.Surface(screen.get_size())
-    glow.fill((0, 0, 0))
+    glow = _scratch(_GLOWS, screen.get_size(), alpha=False)
     for streak in streaks:
         cx = streak.center[0] * tile
         cy = streak.center[1] * tile

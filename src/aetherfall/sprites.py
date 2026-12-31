@@ -58,7 +58,8 @@ pauldrons, scale diamonds) and items carry glints and material
 shading; every shade derives from the palette color, so silhouettes
 and the colorblind remap are unchanged and shapes mode is untouched.
 Per-class hero sprites (math/table in ``core/class_sprites.py``):
-Wanderer/Warden/Pyromancer/Shadow each get their own cloak tint and
+Wanderer/Warden/Pyromancer/Shadow/Stormcaller each get their own
+cloak tint and
 pattern, body silhouette, headwear, emblem, off-hand prop, signature
 weapon, and class-styled dagger/sword/axe tiers; shapes mode keeps
 the ``H`` glyph and adds a shape-coded class badge.
@@ -104,6 +105,7 @@ from typing import Protocol
 
 import pygame
 
+from aetherfall.core.aether_font import AetherFont
 from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
 from aetherfall.core.bloom import VIGNETTE_FEATHER_START, vignette_alpha
@@ -3515,6 +3517,113 @@ def draw_campfire(
         )
 
 
+def draw_aether_font(
+    screen: pygame.Surface,
+    aether_font: AetherFont,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+    channel: int = 0,
+) -> None:
+    """An Aether Font: stone basin, glowing water, a hovering mote.
+
+    The wide basin with a bright mote above it is a silhouette no
+    shrine, fire, or item shares, and the font's ``Ω`` glyph rides
+    in the corner in both modes like the shrine glyphs. A spent
+    font is dimmed and cracked with the mote gone, so ready vs
+    spent never depends on color alone. While the hero channels,
+    ``channel`` pips above the basin fill one per turn held, so
+    progress reads at a glance. Only explored fonts are ever
+    passed here.
+    """
+    draw_shadow(screen, aether_font.position, tile=tile, mode=mode, scale=1.1)
+    left = aether_font.position[0] * tile + offset[0]
+    top = aether_font.position[1] * tile + offset[1]
+    center = (
+        _center(aether_font.position, tile)[0] + offset[0],
+        _center(aether_font.position, tile)[1] + offset[1],
+    )
+    base = aether_font.color
+    color = dim(base, 2) if dimmed or aether_font.spent else base
+    stone = dim(color, 2)
+    if mode == RENDERER_SPRITES:
+        try:
+            # Basin: a squat stone bowl on a short stem.
+            pygame.draw.rect(
+                screen, stone, (center[0] - 2, top + tile - 8, 4, 5)
+            )
+            pygame.draw.ellipse(
+                screen, stone, (left + 3, top + tile - 13, tile - 6, 7)
+            )
+            pygame.draw.ellipse(
+                screen, COLOR_OUTLINE,
+                (left + 3, top + tile - 13, tile - 6, 7), 1,
+            )
+            if aether_font.spent:
+                # Cracked and dry: a split line, no water, no mote.
+                pygame.draw.line(
+                    screen, COLOR_OUTLINE,
+                    (center[0] - 4, top + tile - 12),
+                    (center[0] + 3, top + tile - 7), 1,
+                )
+            else:
+                # Glowing water in the bowl and the mote above it.
+                pygame.draw.ellipse(
+                    screen, color, (left + 5, top + tile - 12, tile - 10, 4)
+                )
+                pygame.draw.circle(
+                    screen, _lit(color, 1.45), (center[0], top + 6), 3
+                )
+                pygame.draw.circle(
+                    screen, (240, 252, 255), (center[0], top + 6), 1
+                )
+                for dx in (-7, 7):  # drifting sparks
+                    pygame.draw.circle(
+                        screen, color, (center[0] + dx, top + 10), 1
+                    )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Circle backing in shapes mode: the font's round basin.
+        pygame.draw.circle(screen, stone, center, tile // 3)
+        pygame.draw.circle(screen, color, center, tile // 3, 2)
+        if aether_font.spent:
+            pygame.draw.line(
+                screen, COLOR_OUTLINE,
+                (center[0] - tile // 4, center[1] - tile // 4),
+                (center[0] + tile // 4, center[1] + tile // 4), 1,
+            )
+    if channel > 0 and not aether_font.spent:
+        # Channel pips: one per required turn, filled as held.
+        total = max(1, aether_font.channel_turns)
+        for index in range(total):
+            pip_x = center[0] + (index - (total - 1) / 2) * 7
+            pip_y = top + 1
+            if index < channel:
+                pygame.draw.circle(screen, color, (round(pip_x), pip_y), 2)
+            else:
+                pygame.draw.circle(
+                    screen, color, (round(pip_x), pip_y), 2, 1
+                )
+    glyph = font.render(aether_font.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
 # -- items ---------------------------------------------------------------
 def draw_merchant(
     screen: pygame.Surface,
@@ -4107,6 +4216,14 @@ def _hero_body_points(profile, x: int, y: int):
             (x - 2, y - 4), (x + 6, y - 1), (x + 8, y + 10),
             (x + 2, y + 8), (x - 1, y + 11), (x - 7, y + 9),
         ]
+    if profile.key == "stormcaller":
+        # Swept-back duelist's cloak: both shoulders low, the fall
+        # kicked back to one side like a banner in a gale.
+        return [
+            (x - 5, y - 3), (x + 5, y - 4), (x + 7, y + 4),
+            (x + 10, y + 10), (x + 3, y + 9), (x - 1, y + 11),
+            (x - 8, y + 8),
+        ]
     return [(x, y - 4), (x + 8, y + 10), (x - 8, y + 10)]
 
 
@@ -4131,6 +4248,18 @@ def _draw_cloak_pattern(screen, profile, colors, x: int, y: int) -> None:
         )
         pygame.draw.line(
             screen, colors.accent, (x - 4, y + 10), (x + 7, y + 4), 1
+        )
+    elif profile.cloak_pattern == "zigzag":
+        # A lightning zigzag stitched across the hem.
+        pygame.draw.lines(
+            screen, colors.accent, False,
+            [(x - 7, y + 6), (x - 3, y + 9), (x - 1, y + 6),
+             (x + 3, y + 9), (x + 7, y + 6)], 1,
+        )
+        pygame.draw.lines(
+            screen, colors.trim, False,
+            [(x - 5, y + 9), (x - 2, y + 11), (x + 1, y + 9),
+             (x + 4, y + 11)], 1,
         )
     else:  # Wanderer chevrons.
         pygame.draw.lines(
@@ -4166,6 +4295,14 @@ def _draw_class_emblem(screen, emblem: str, center, colors, cutout) -> None:
         pygame.draw.circle(screen, colors.accent, (x, y), 4)
         pygame.draw.circle(screen, cutout, (x + 2, y - 1), 4)
         pygame.draw.circle(screen, colors.trim, (x + 3, y + 3), 1)
+    elif emblem == "bolt":
+        bolt = [
+            (x + 1, y - 5), (x + 4, y - 1), (x + 1, y - 1),
+            (x + 2, y + 5), (x - 3, y), (x, y),
+        ]
+        pygame.draw.polygon(screen, colors.accent, bolt)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, bolt, 1)
+        pygame.draw.line(screen, colors.trim, (x + 1, y - 4), (x, y), 1)
     else:  # Compass rose.
         pygame.draw.circle(screen, colors.trim, (x, y), 3, 1)
         pygame.draw.line(screen, colors.accent, (x, y - 3), (x, y + 3), 1)
@@ -4211,6 +4348,23 @@ def _draw_hero_offhand(screen, profile, colors, x: int, y: int) -> None:
         )
         pygame.draw.line(
             screen, colors.trim, (x - 8, y + 2), (x - 5, y + 6), 1
+        )
+    elif profile.offhand == "storm_orb":
+        # A caged charge: bright core, dark shell arcs, and two
+        # crackle sparks that read as lightning, not ember.
+        pygame.draw.line(
+            screen, COLOR_SKIN, (x - 4, y + 5), (x - 8, y + 3), 2
+        )
+        pygame.draw.circle(screen, _dark(colors.cloak, 0.6), (x - 9, y + 1), 4)
+        pygame.draw.circle(screen, colors.accent, (x - 9, y + 1), 3)
+        pygame.draw.circle(screen, colors.trim, (x - 9, y + 1), 1)
+        pygame.draw.lines(
+            screen, colors.trim, False,
+            [(x - 13, y - 3), (x - 11, y - 1), (x - 13, y + 1)], 1,
+        )
+        pygame.draw.lines(
+            screen, colors.accent, False,
+            [(x - 5, y - 3), (x - 7, y - 1), (x - 5, y + 1)], 1,
         )
 
 
@@ -4280,6 +4434,18 @@ def _draw_hero_head(screen, profile, colors, hero_color, x: int, y: int) -> None
         pygame.draw.line(
             screen, COLOR_OUTLINE, (x - 6, y - 8), (x + 6, y - 8), 1
         )
+    elif profile.headwear == "circlet":
+        # A plain band across the brow with a bolt gem: the
+        # duelist wears the storm openly, no hood to hide under.
+        pygame.draw.arc(
+            screen, colors.trim, (x - 5, y - 12, 10, 8), 0.3, 2.8, 2
+        )
+        gem = [
+            (x + 1, y - 12), (x + 3, y - 9), (x + 1, y - 9),
+            (x + 2, y - 6), (x - 1, y - 10), (x, y - 10),
+        ]
+        pygame.draw.polygon(screen, colors.accent, gem)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, gem, 1)
     elif profile.headwear == "pointed_hood":
         pygame.draw.arc(
             screen, colors.trim, (x - 5, y - 12, 10, 9), 0.2, 2.9, 2
@@ -4338,6 +4504,25 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
         _glint(screen, (x + 13, y - 6))
         return
 
+    if variant.kind == "spear":
+        # The storm spear: a long haft past the shoulder and a
+        # leaf head that carries the charge.
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 8), (x + 11, y - 9), 2)
+        head = [
+            (x + 11, y - 14), (x + 14, y - 10),
+            (x + 12, y - 6), (x + 10, y - 9),
+        ]
+        pygame.draw.polygon(screen, edge, head)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, head, 1)
+        pygame.draw.line(
+            screen, colors.accent, (x + 11, y - 12), (x + 12, y - 8), 1
+        )
+        for spark in ((15, -13), (16, -8)):
+            pygame.draw.circle(
+                screen, colors.accent, (x + spark[0], y + spark[1]), 1
+            )
+        _glint(screen, (x + 12, y - 11))
+        return
     if variant.kind == "axe":
         pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)
         if variant.style == "heavy":
@@ -4368,6 +4553,11 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
                 pygame.draw.circle(
                     screen, colors.accent, (x + spark[0], y + spark[1]), 1
                 )
+        if variant.style == "charged":
+            for spark in ((16, -10), (15, -3)):
+                pygame.draw.circle(
+                    screen, colors.accent, (x + spark[0], y + spark[1]), 1
+                )
         _glint(screen, (x + 13, y - 6))
         return
 
@@ -4395,6 +4585,11 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
                 pygame.draw.line(
                     screen, colors.accent, (x + 7, y + 3), (x + 10, y - 3), 1
                 )
+            if variant.style == "charged":
+                pygame.draw.lines(
+                    screen, colors.accent, False,
+                    [(x + 8, y + 2), (x + 10, y), (x + 9, y - 3)], 1,
+                )
         pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
         _glint(screen, (x + 9, y - 2))
         return
@@ -4421,6 +4616,8 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
         blade_color = (170, 200, 240) if variant.tier == 2 else COLOR_STEEL
         if variant.style == "ember":
             blade_color = edge
+        if variant.style == "charged":
+            blade_color = edge
         # Signature sword is shorter than the equipped tier-2 blade.
         tip = (x + 11, y - 5) if variant.tier == 0 else (x + 13, y - 8)
         pygame.draw.line(screen, blade_color, (x + 6, y + 4), tip, 2)
@@ -4431,6 +4628,11 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
             for rune in ((9, 0), (11, -4), (13, -8)):
                 pygame.draw.circle(
                     screen, colors.accent, (x + rune[0], y + rune[1]), 1
+                )
+        if variant.style == "charged":
+            for spark in ((10, -1), (12, -5)):
+                pygame.draw.circle(
+                    screen, colors.accent, (x + spark[0], y + spark[1]), 1
                 )
     pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
     _glint(screen, (x + 11, y - 5) if variant.tier == 0 else (x + 13, y - 8))
@@ -4448,6 +4650,15 @@ def _draw_class_badge(screen, profile, colors, center, hero_color) -> None:
         pygame.draw.circle(screen, COLOR_OUTLINE, (x, y), 5, 1)
         pygame.draw.circle(screen, hero_color, (x + 2, y - 1), 4)
         pygame.draw.circle(screen, colors.trim, (x + 3, y + 3), 1)
+        return
+    elif profile.badge == "bolt":
+        points = [
+            (x + 1, y - 5), (x + 4, y), (x + 1, y),
+            (x + 2, y + 5), (x - 3, y + 1), (x, y + 1),
+        ]
+        pygame.draw.polygon(screen, colors.cloak, points)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+        pygame.draw.circle(screen, colors.trim, (x + 3, y + 4), 1)
         return
     else:  # Diamond.
         points = [(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)]
