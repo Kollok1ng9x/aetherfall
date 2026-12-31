@@ -6,6 +6,55 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-31
+
+### Added
+
+- A sixth biome band, **The Verdant Deep**: an overgrown,
+  green-drowned wing that joins the descent in the deep cycle.
+  From depth 31 the endgame lap lengthens from ten depths to
+  twelve, with the Verdant Deep woven in last (first reached at
+  depths 41-42, returning every twelve depths). The deep cycle
+  opens on a lap boundary whose first five bands coincide with
+  the old cycle's, so every depth from 1 to 40 keeps exactly the
+  biome it had before — no existing floor was re-themed. The
+  band is presentation only (no biome mechanic) with full
+  citizenship: deep green-teal tile tints verified against all
+  three palettes, drowned-ruin parallax silhouettes, drizzle
+  ambient particles under a green grade, moss-and-rubble tile
+  decals, leaf-pattern room decor in its own cloth colors, a
+  "drowned harp" music voicing with a committed procedurally
+  generated arpeggio loop (`arp_verdant_deep.wav`, reproducible
+  via `tools/generate_music.py`), and lore lines in English,
+  Portuguese, and Spanish. The floor banner and help overlay
+  name it like every other biome.
+### Changed
+
+- The alarm trap's bell lines in the message log are now
+  localized through the UI string table (`trap.alarm.*`) in
+  English, Portuguese, and Spanish, like the depth-event
+  announcements; the English wording is unchanged. The alarm
+  trap itself (level 3+, a ringing bell that alerts living
+  non-boss enemies within 10 tiles — Chebyshev distance, sound
+  carries through walls — for 6 turns while dealing no damage)
+  is covered by new boundary tests: exact radius edge, sound
+  through walls, dead enemies ignored, one-shot re-stepping,
+  spotting/minimap reveal, and its spent state surviving a
+  save/load round-trip.
+- The merchant now buys back your consumables. The shop opens in
+  buy mode as always; pressing Tab inside it switches to selling,
+  where the number keys sell the carried consumables it lists —
+  potions, scrolls, bombs, smoke bombs, and draughts — at half
+  their merchant value (rounded down; consumables the merchant
+  does not stock sell at half a catalog value in line with their
+  stocked peers). Gear, relics, arrows, and keys are never
+  sellable and never appear in the sell list. Selling is a free
+  action like buying, gold is credited at once, sold items do not
+  join the merchant's stock, and sale gold does not count as
+  "gold earned" in the end-of-run summary — that counter still
+  tracks only kills and quests. All sell-mode wording ships in
+  English, Portuguese, and Spanish through the UI string table.
+
 ## [0.43.0] - 2026-12-31
 
 ### Added
