@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.49.0). Descend floor by floor, fight what
+> Status: early development (v0.50.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -62,6 +62,25 @@ actively looked after:
   best depth, or victory) beside the per-date daily bests. The date
   is the player's local date, so time zones can put players on
   different dailies
+- **Weekly challenge:** press **W** on the difficulty menu (or
+  launch with `aetherfall --weekly`, which overrides `--seed`;
+  `--daily` wins if both are given) to play this week's shared
+  seed — the ISO year and week as `YYYYWW` (2026-12-31 →
+  `202653`), so everyone gets the same dungeon all week. Each
+  week also carries one rotating challenge modifier, the same
+  for everyone that week: a blood moon on every floor, every
+  floor cursed, darkness on every floor, double gold drops,
+  half-strength potions, or an extra enemy per room — each one
+  reuses an existing system. The menu, opening log, and HUD name
+  it `Weekly seed: YYYYWW`; entering a seed manually or
+  restarting randomly clears the weekly flag, and a saved weekly
+  run still names itself weekly when loaded. The end-of-run
+  summary names a weekly run with its week, and the records
+  screen shows this week's weekly status (not attempted yet,
+  best depth, or victory) beside the per-week weekly bests. A
+  run is never both daily and weekly; like the daily, a weekly
+  run may still be an ascension or ironman run, and never an
+  arena attempt
 - **Ironman mode:** any run can be flagged ironman on the menu
   (**B**) or with `--ironman` for real stakes: a successful load
   consumes the save (the file is deleted as the run loads, so it
@@ -581,6 +600,7 @@ pip install -e ".[dev]"
 aetherfall            # random seed, shown at run start
 aetherfall --seed 1234  # reproduce a shared run (pick its difficulty too)
 aetherfall --daily      # today's daily seed (YYYYMMDD, same for everyone)
+aetherfall --weekly     # this week's weekly seed (YYYYWW, same all week)
 aetherfall --palette colorblind  # colorblind-friendly palette (saved)
 aetherfall --large-text          # large-text high-contrast HUD (saved)
 aetherfall --mute                # silence sound effects (saved)

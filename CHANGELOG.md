@@ -6,6 +6,66 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-31
+
+### Added
+
+- **Hall of Fame** — the records screen now remembers the heroes
+  who won: when a run ends in victory, an entry joins the Hall of
+  Fame in the records file — hero class and level, difficulty,
+  depth, score, the relic carried at the end, the date, and the
+  mode marks (Endless, ascension tier, Ironman, daily modifier).
+  The hall keeps the twenty most recent victories, newest first,
+  and the records screen shows the newest three (each shown entry
+  trades a row of recent-runs history, so the panel still fits);
+  before the first win it reads "No victories yet — the hall
+  awaits." Deaths never enter the hall — a banked victory that
+  continues endless and later falls is remembered as a fall, not
+  a win. The section is additive: older records files load with
+  an empty hall, and best-run updates preserve it. The title and
+  empty line are translated in Portuguese and Spanish.
+- **Victory loop** — claiming the Expedition win is no longer
+  the only way to answer the depth-15 offer. Descending into the
+  loop banks the victory and re-arms the same choice 15 depths
+  deeper (30, 45, ...), with the run's loop counter rising each
+  time; claim at any offer to end the run as a victory there.
+  Falling in a loop still records the run as a victory, with the
+  loop reached and the final depth in the history and on the
+  end-of-run summary. Scaling past 15 is the ordinary unbounded
+  descent — no new curve — and depth keeps paying score through
+  the existing formula.
+- **Weekly challenge mode** — the daily run's sibling at week
+  scale. Press **W** on the difficulty menu (or launch with
+  `--weekly`, which overrides `--seed`; `--daily` wins if both
+  are given) to play this week's shared seed: the ISO year and
+  week as `YYYYWW` (2026-12-31 → `202653`), the same dungeon
+  for everyone all week. Each week also carries one rotating
+  challenge modifier, a pure function of the week so any past
+  week's can be recomputed: **Blood Moon Rising** (a blood moon
+  rises on every floor it may legally rise on), **Cursed
+  Depths** (every eligible floor is cursed, with its richer
+  hoards), **Eternal Night** (darkness on every floor — sight
+  reaches less far), **Golden Fever** (foes drop gold twice as
+  often), **Bitter Cup** (potions heal half), and **Swarm**
+  (one extra enemy per room). Every modifier reuses an existing
+  system — depth events, floor curses, the gold drop-chance
+  funnel, the drink-time potion fractions, the spawn-count
+  hook — and none adds a mechanic; consecutive weeks always
+  differ and the rotation covers all six every six weeks.
+  Records keep a per-week weekly best ranked like the daily
+  bests (a victory outranks any depth, then depth, then kills),
+  and the records screen shows this week's status (not
+  attempted yet, or its best) beside the latest week's best.
+  The menu previews the week and its modifier, the end-of-run
+  summary names a weekly run with its week, the share line and
+  leaderboard name the run weekly, and modifier names and
+  descriptions are localized in English, Portuguese, and
+  Spanish. A run is never both daily and weekly; like the
+  daily, a weekly run may still carry an ascension tier or
+  ironman stakes, and never enters the arena. Saves and
+  replays carry the weekly flag additively — older saves load
+  as the non-weekly runs they were played as.
+
 ## [0.49.0] - 2026-12-31
 
 ### Added
