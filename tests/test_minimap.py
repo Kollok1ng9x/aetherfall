@@ -84,6 +84,8 @@ def test_markers_only_reveal_explored_stairs():
 
         "merchant",
 
+        "tinker",
+
         "campfires",
 
         "god_shrines",

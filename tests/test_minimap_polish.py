@@ -79,6 +79,7 @@ def test_legend_names_every_marker_shape():
         "seasonal": "octagon",
         "aether_font": "basin",
         "bounty": "crosshair",
+        "tinker": "hammer",
     }
     # Every current shape kind is accounted for above.
     assert set(shape_words) == set(MARKER_SHAPES)

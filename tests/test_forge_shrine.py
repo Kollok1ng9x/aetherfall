@@ -217,7 +217,7 @@ def test_place_forge_shrine_rules():
             occupied={placed.position}, enchantments=enchantments,
         )
         assert shrine is None or shrine.position != placed.position
-    # At higher depths the lifesteal offer joins the pool.
+    # At higher depths the lifesteal and frostbrand offers join.
     offers = {
         place_forge_shrine(
             grid, _rooms(), settings, seed=seed, level=6,
@@ -225,7 +225,7 @@ def test_place_forge_shrine_rules():
         ).offered_enchant
         for seed in range(40)
     }
-    assert offers == {"plus_one", "lifesteal"}
+    assert offers == {"plus_one", "lifesteal", "frostbrand"}
     # No legal enchantment at all: no shrine, rather than a dead one.
     assert (
         place_forge_shrine(
@@ -252,7 +252,7 @@ def test_resolve_forge_offer_rerolls_once_and_sticks():
     assert (
         resolve_forge_offer(
             shrine, "plus_one", enchantments,
-            level=6, rng=random.Random(1),
+            level=6, rng=random.Random(0),
         )
         == "lifesteal"
     )
@@ -302,6 +302,7 @@ def test_generation_forge_shrines_from_level_three():
             assert forges[0].offered_enchant in (
                 "plus_one",
                 "lifesteal",
+                "frostbrand",
             )
     # 30% chance: some floors, not every floor.
     assert 30 <= present <= 90
@@ -656,7 +657,7 @@ def test_save_load_preserves_forge_shrine_offer_and_state():
     loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
     assert loaded.shrines == game.shrines
     altar = next(s for s in loaded.shrines if s.effect == "forge")
-    assert altar.offered_enchant in ("plus_one", "lifesteal")
+    assert altar.offered_enchant in ("plus_one", "lifesteal", "frostbrand")
     assert not altar.spent and not altar.offer_rerolled
 
 
