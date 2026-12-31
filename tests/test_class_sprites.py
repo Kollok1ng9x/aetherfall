@@ -1,6 +1,7 @@
 """Per-class hero sprites/tints (presentation only).
 
-Wanderer/Warden/Pyromancer/Shadow each render with their own
+Wanderer/Warden/Pyromancer/Shadow/Stormcaller each render with
+their own
 silhouette, headwear, emblem, off-hand prop, cloak tint/pattern,
 signature weapon, class-styled equipped tiers, cloak-ribbon
 colors, and shapes-fallback badge. Shadow is renderable ahead of
@@ -34,7 +35,7 @@ from aetherfall.core.palette import (
 from aetherfall.main import GRID_HEIGHT, GRID_WIDTH, HUD_HEIGHT, TILE_SIZE, Game, draw
 
 BACKGROUND = (12, 12, 20)
-CLASSES = ("wanderer", "warden", "pyromancer", "shadow")
+CLASSES = ("wanderer", "warden", "pyromancer", "shadow", "stormcaller")
 
 
 @pytest.fixture(scope="module")
@@ -129,6 +130,7 @@ def test_weapon_variants_signature_and_equipped_tiers():
     assert signatures["warden"].kind == "mace"
     assert signatures["pyromancer"].kind == "staff"
     assert signatures["shadow"].kind == "paired_daggers"
+    assert signatures["stormcaller"].kind == "spear"
     assert all(variant.tier == 0 for variant in signatures.values())
 
     expected_labels = {
@@ -136,6 +138,7 @@ def test_weapon_variants_signature_and_equipped_tiers():
         "warden": ("reinforced dagger", "broad sword", "squared war axe"),
         "pyromancer": ("ember dagger", "ember sword", "ember axe"),
         "shadow": ("curved dagger", "curved sword", "hooked axe"),
+        "stormcaller": ("charged dagger", "charged sword", "charged axe"),
     }
     for key in CLASSES:
         variants = [hero_weapon_variant(key, tier) for tier in (1, 2, 3)]
@@ -234,17 +237,12 @@ def test_cloak_ribbon_uses_class_colors(screen, font):
 
 def test_game_draw_uses_selected_class_and_shadow_is_ready(screen, font):
     frames = {}
-    for key in ("wanderer", "warden", "pyromancer"):
+    for key in CLASSES:
         game = Game(seed=1234, hero_class=key)
         draw(screen, game, font, now_ms=1000)
         frames[key] = pygame.image.tobytes(screen, "RGB")
-    # Shadow gameplay may not be merged yet; forcing the key proves
-    # the renderer/cloak path is ready when it lands.
-    game = Game(seed=1234)
-    game.hero_class = "shadow"
-    draw(screen, game, font, now_ms=1000)
-    frames["shadow"] = pygame.image.tobytes(screen, "RGB")
     assert len(set(frames.values())) == len(CLASSES)
+    game = Game(seed=1234, hero_class="shadow")
     # Shapes + colorblind + high contrast full frames also draw.
     for palette in PALETTES:
         draw(screen, game, font, renderer="shapes", palette=palette, now_ms=1100)
