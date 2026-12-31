@@ -11,6 +11,17 @@ Values are key names as pygame spells them (``"tab"``, ``"space"``,
 ``"f5"``, ``"up"``, single letters/digits/punctuation), plus a few
 friendly aliases (``"esc"``, ``"enter"``, ``"greater"``, ``"period"``).
 
+The same file's ``"gamepad"`` section remaps gamepad buttons (the
+default layout lives in ``aetherfall.gamepad``)::
+
+    {"gamepad": {"potion": "r3", "pause": 9}}
+
+Values there are button names (``"a"``, ``"lb"``, ``"start"``, ...)
+or numbers; pad movement (dpad/stick) is not remappable. The pad
+section is validated by ``load_gamepad_bindings`` with the same
+report-and-keep-the-default rules, and is skipped here rather than
+reported as an unknown action.
+
 Invalid entries never crash the game and never leave an action
 unbound: unknown actions/keys and duplicate assignments are reported
 as readable error strings and the affected override is ignored, so
@@ -27,6 +38,7 @@ from pathlib import Path
 import pygame
 
 from aetherfall.core.i18n import translate
+from aetherfall.gamepad import DEFAULT_PAD_BINDINGS, apply_gamepad_overrides
 
 # Canonical action order: config overrides are applied in this order,
 # so duplicate detection is deterministic.
@@ -439,6 +451,10 @@ def apply_keybinding_overrides(
             )
         ]
     for action in overrides:
+        if action == "gamepad":
+            # The pad section of the same file; validated by
+            # load_gamepad_bindings, not an unknown action here.
+            continue
         if action not in DEFAULT_KEYBINDINGS:
             close = difflib.get_close_matches(
                 str(action), ACTIONS, n=1, cutoff=0.6
@@ -532,43 +548,76 @@ def fixed_menu_key_warnings(
     return warnings
 
 
-def load_keybindings(
-    path: Path | None = None,
-) -> tuple[dict[str, tuple[int, ...]], list[str]]:
-    """Load bindings from the config file; missing file means defaults."""
-    target = path if path is not None else default_keybindings_path()
+def _read_config_file(target: Path) -> tuple[object, list[str]]:
+    """Parse the keybindings file; (None, [error]) on any failure.
+
+    A missing file is (None, []): no config at all, which both
+    loaders read as "all defaults, nothing to report".
+    """
     try:
         text = target.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return dict(DEFAULT_KEYBINDINGS), []
+        return None, []
     except UnicodeDecodeError:
-        return dict(DEFAULT_KEYBINDINGS), [
+        return None, [
             (
                 f"Keybindings file {target} is not valid UTF-8 text; "
                 "using default controls."
             )
         ]
     except OSError as error:
-        return dict(DEFAULT_KEYBINDINGS), [
+        return None, [
             (
                 f"Could not read keybindings file {target}: "
                 f"{error.strerror or error}; using default controls."
             )
         ]
     try:
-        overrides = json.loads(text)
+        return json.loads(text), []
     except json.JSONDecodeError as error:
-        return dict(DEFAULT_KEYBINDINGS), [
+        return None, [
             (
                 f"Keybindings file {target} is not valid JSON "
                 f"({error.msg}); using default controls."
             )
         ]
     except RecursionError:
-        return dict(DEFAULT_KEYBINDINGS), [
+        return None, [
             (
                 f"Keybindings file {target} is nested too deeply; "
                 "using default controls."
             )
         ]
+
+
+def load_keybindings(
+    path: Path | None = None,
+) -> tuple[dict[str, tuple[int, ...]], list[str]]:
+    """Load bindings from the config file; missing file means defaults."""
+    target = path if path is not None else default_keybindings_path()
+    overrides, errors = _read_config_file(target)
+    if errors:
+        return dict(DEFAULT_KEYBINDINGS), errors
+    if overrides is None:
+        return dict(DEFAULT_KEYBINDINGS), []
     return apply_keybinding_overrides(overrides)
+
+
+def load_gamepad_bindings(
+    path: Path | None = None,
+) -> tuple[dict[str, int], list[str]]:
+    """Load pad bindings from the config file's ``"gamepad"`` section.
+
+    Same file and failure behavior as load_keybindings: a missing
+    file, or a file with no pad section, means the default layout
+    with nothing to report; a broken file or section reports
+    errors and keeps the defaults (per intent, via
+    apply_gamepad_overrides).
+    """
+    target = path if path is not None else default_keybindings_path()
+    config, errors = _read_config_file(target)
+    if errors:
+        return dict(DEFAULT_PAD_BINDINGS), errors
+    if not isinstance(config, dict) or "gamepad" not in config:
+        return dict(DEFAULT_PAD_BINDINGS), []
+    return apply_gamepad_overrides(config["gamepad"])

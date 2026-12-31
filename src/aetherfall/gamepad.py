@@ -27,21 +27,27 @@ free, and the world waits while it is open).
  8   L3        potion (heal; left-stick click)
 ===  ========  ==============================================
 
-The layout is fixed: ``keybindings.json`` remaps keyboard keys
-only, so a pad behaves the same on every machine. The dpad (hat
-0) and the left stick (axes 0/1) both move. A fresh direction
-moves immediately; holding it repeats after ``REPEAT_DELAY_MS``
-and then every ``REPEAT_INTERVAL_MS`` — each repeat is a full
-turn, so the cadence stays deliberate. Diagonal input resolves
-to one cardinal direction (the stick's dominant axis; for the
-dpad, the component pressed most recently), because movement is
-four-way. Hotplug is the caller's job: drop the pad's
-``GamepadState`` on ``JOYDEVICEREMOVED`` so a held direction can
-never stick, and create a fresh one on ``JOYDEVICEADDED``.
+The layout above is the *default*: the ``"gamepad"`` section of
+``keybindings.json`` remaps any of these buttons by name or
+number (see ``apply_gamepad_overrides``), with the same
+reject-on-conflict rule as the keyboard table, so confirm and
+cancel always stay on distinct buttons and targeting can never
+become a one-press shot. Movement is not remappable: the dpad
+(hat 0) and the left stick (axes 0/1) both move, always. A fresh
+direction moves immediately; holding it repeats after
+``REPEAT_DELAY_MS`` and then every ``REPEAT_INTERVAL_MS`` — each
+repeat is a full turn, so the cadence stays deliberate. Diagonal
+input resolves to one cardinal direction (the stick's dominant
+axis; for the dpad, the component pressed most recently),
+because movement is four-way. Hotplug is the caller's job: drop
+the pad's ``GamepadState`` on ``JOYDEVICEREMOVED`` so a held
+direction can never stick, and create a fresh one on
+``JOYDEVICEADDED``.
 """
 
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass
 
 # Left-stick deflection needed before a direction registers.
@@ -61,6 +67,192 @@ BUTTON_INTENTS = {
     7: "pause",  # Start / Menu
     8: "potion",  # left-stick click (L3)
 }
+
+# Remappable pad intents, in canonical order: config overrides
+# are applied in this order, so duplicate detection is
+# deterministic (the keyboard table's rule, ACTIONS there).
+PAD_ACTIONS = (
+    "confirm",
+    "cancel",
+    "target",
+    "bow",
+    "wait",
+    "inventory",
+    "potion",
+    "help",
+    "pause",
+)
+
+# The default layout as intent -> button: exactly BUTTON_INTENTS
+# inverted, i.e. the 0.39.0 fixed layout. Config files without a
+# "gamepad" section load this unchanged.
+DEFAULT_PAD_BINDINGS: dict[str, int] = {
+    intent: button for button, intent in BUTTON_INTENTS.items()
+}
+
+# Display/config names for the standard buttons. Buttons past
+# this table are still bindable by number (see MAX_PAD_BUTTON)
+# and display as "Button N".
+BUTTON_NAMES = {
+    0: "A",
+    1: "B",
+    2: "X",
+    3: "Y",
+    4: "LB",
+    5: "RB",
+    6: "Back",
+    7: "Start",
+    8: "L3",
+    9: "R3",
+}
+
+# Friendly spellings accepted in the config alongside the
+# canonical names above and plain numbers.
+_BUTTON_ALIASES = {
+    "left_bumper": 4,
+    "left_shoulder": 4,
+    "right_bumper": 5,
+    "right_shoulder": 5,
+    "view": 6,
+    "select": 6,
+    "menu": 7,
+    "left_stick_click": 8,
+    "stick_click": 8,
+    "right_stick_click": 9,
+}
+
+# Highest button number a config may name. Standard pads report
+# well under this; the cap keeps a typo'd number from binding an
+# intent to a button no pad has.
+MAX_PAD_BUTTON = 15
+
+
+def parse_pad_button(value: object) -> int | None:
+    """Resolve one config button value to a button number, or None.
+
+    Accepts a button number (``5`` or ``"5"``) or a name as the
+    pad layout spells it (``"RB"``, ``"left_bumper"``, ``"menu"``;
+    case, spaces and hyphens are normalized). Booleans are not
+    numbers here, and anything outside 0..MAX_PAD_BUTTON is
+    rejected, mirroring how the keyboard loader rejects unknown
+    key names instead of crashing.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= MAX_PAD_BUTTON else None
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower().replace(" ", "_").replace("-", "_")
+    if not normalized:
+        return None
+    if normalized.isdigit():
+        number = int(normalized)
+        return number if number <= MAX_PAD_BUTTON else None
+    for button, name in BUTTON_NAMES.items():
+        if normalized == name.lower():
+            return button
+    return _BUTTON_ALIASES.get(normalized)
+
+
+def pad_button_name(button: int) -> str:
+    """Short human label for a button number, for help/log text."""
+    return BUTTON_NAMES.get(button, f"Button {button}")
+
+
+def free_pad_button_names(
+    bindings: dict[str, int], *, limit: int = 6
+) -> list[str]:
+    """Display names of unbound buttons, for error suggestions."""
+    bound = set(bindings.values())
+    free: list[str] = []
+    for button in range(MAX_PAD_BUTTON + 1):
+        if button in bound:
+            continue
+        free.append(pad_button_name(button))
+        if len(free) >= limit:
+            break
+    return free
+
+
+def apply_gamepad_overrides(
+    section: object,
+) -> tuple[dict[str, int], list[str]]:
+    """Merge a config ``"gamepad"`` section over the defaults.
+
+    The keyboard table's rules, verbatim: overrides apply in
+    PAD_ACTIONS order against the current table; an unknown
+    intent/button is reported and its override ignored; a button
+    already owned by another intent (by default or by an earlier
+    override) rejects the override, keeping the current binding —
+    moving an intent off its button frees that button for later
+    intents in the order. The result is therefore always a
+    complete bijection: every intent on exactly one button, no
+    button shared, so confirm and cancel can never land on the
+    same button and no intent can be left unbound.
+    """
+    bindings = dict(DEFAULT_PAD_BINDINGS)
+    errors: list[str] = []
+    if not isinstance(section, dict):
+        return bindings, [
+            (
+                "Gamepad config must be a JSON object mapping pad "
+                "actions to buttons; using the default gamepad layout."
+            )
+        ]
+    for intent in section:
+        if intent not in DEFAULT_PAD_BINDINGS:
+            close = difflib.get_close_matches(
+                str(intent), PAD_ACTIONS, n=1, cutoff=0.6
+            )
+            hint = f" Did you mean {close[0]!r}?" if close else ""
+            errors.append(
+                f"Unknown gamepad action {intent!r}; ignored.{hint} "
+                f"Valid actions: {', '.join(PAD_ACTIONS)}."
+            )
+    for intent in PAD_ACTIONS:
+        if intent not in section:
+            continue
+        raw = section[intent]
+        button = parse_pad_button(raw)
+        if button is None:
+            errors.append(
+                f"Unknown gamepad button {raw!r} for {intent!r}; "
+                f"keeping the default "
+                f"({pad_button_name(bindings[intent])})."
+            )
+            continue
+        owner = next(
+            (
+                other
+                for other in PAD_ACTIONS
+                if other != intent and bindings[other] == button
+            ),
+            None,
+        )
+        if owner is not None:
+            free = free_pad_button_names(bindings)
+            suggestion = (
+                f" Free buttons you could use instead: "
+                f"{', '.join(free)}."
+                if free
+                else ""
+            )
+            errors.append(
+                f"Gamepad binding {intent!r} duplicates "
+                f"{pad_button_name(button)} already used by "
+                f"{owner!r}; keeping the default "
+                f"({pad_button_name(DEFAULT_PAD_BINDINGS[intent])})."
+                f"{suggestion}"
+            )
+            continue
+        bindings[intent] = button
+    return bindings, errors
+
+
+def invert_pad_bindings(bindings: dict[str, int]) -> dict[int, str]:
+    """Button -> intent map for GamepadState, from intent -> button."""
+    return {button: intent for intent, button in bindings.items()}
 
 
 @dataclass(frozen=True)
@@ -85,7 +277,16 @@ class GamepadState:
     None. ``poll`` is called once per frame for hold repeats.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, button_intents: dict[int, str] | None = None
+    ) -> None:
+        # Button -> intent map: the player's remapped layout, or
+        # the default BUTTON_INTENTS when no config overrides it.
+        self.button_intents = (
+            dict(button_intents)
+            if button_intents is not None
+            else dict(BUTTON_INTENTS)
+        )
         self._hat = (0, 0)
         self._stick = (0.0, 0.0)
         self._held: tuple[int, int] | None = None
@@ -95,7 +296,7 @@ class GamepadState:
 
     def button_down(self, button: int) -> GamepadIntent | None:
         """Intent for a button press; unmapped buttons are ignored."""
-        kind = BUTTON_INTENTS.get(button)
+        kind = self.button_intents.get(button)
         return GamepadIntent(kind) if kind is not None else None
 
     # -- direction sources ---------------------------------------------

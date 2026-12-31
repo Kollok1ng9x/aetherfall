@@ -247,7 +247,9 @@ from aetherfall.core.depth_events import (
     FloorEvent,
     elite_settings_for_event,
     event_for_key,
+    event_yields_to_curse,
     quiet_removal_count,
+    roll_bonus_drop,
     roll_floor_event,
 )
 from aetherfall.core.dev_tools import (
@@ -661,6 +663,8 @@ from aetherfall.core.run_stats import (
     stats_from_data,
     stats_lines,
 )
+from aetherfall.core.run_stats import format_duration as format_run_duration
+from aetherfall.core.run_summary import RunSummary, run_summary_lines
 from aetherfall.core.save_migration import (
     MigrationResult,
     build_save_recovery_prompt,
@@ -866,7 +870,13 @@ from aetherfall.entity_shadows_render import draw_entity_shadow
 from aetherfall.floor_transition_render import draw_floor_transition
 from aetherfall.floor_variety_render import draw_floor_variety
 from aetherfall.footprints_render import draw_footprints
-from aetherfall.gamepad import GamepadIntent, GamepadState
+from aetherfall.gamepad import (
+    DEFAULT_PAD_BINDINGS,
+    GamepadIntent,
+    GamepadState,
+    invert_pad_bindings,
+    pad_button_name,
+)
 from aetherfall.hud_polish_render import (
     draw_enemy_hp_bar,
     draw_forecast_plate,
@@ -880,6 +890,7 @@ from aetherfall.keybindings import (
     action_keys_text,
     default_keybindings_path,
     fixed_menu_key_warnings,
+    load_gamepad_bindings,
     load_keybindings,
     move_keys_text,
 )
@@ -1692,6 +1703,7 @@ class Game:
         animation_speed: int = DEFAULT_ANIMATION_SPEED,
         text_spacing: bool = False,
         keybinding_warnings: tuple[str, ...] | list[str] = (),
+        gamepad_bindings: dict[str, int] | None = None,
         log_export_path: Path | None = None,
         tutorial: bool = False,
         music_enabled: bool = True,
@@ -1814,6 +1826,15 @@ class Game:
         self.class_quest_progress = 0
         self.keybindings = (
             dict(keybindings) if keybindings is not None else dict(DEFAULT_KEYBINDINGS)
+        )
+        # Pad layout (intent -> button) from the keybindings
+        # file's "gamepad" section; front-end state like the
+        # keyboard table — the help overlay names these buttons,
+        # and the run loop builds its pad states from them.
+        self.gamepad_bindings = (
+            dict(gamepad_bindings)
+            if gamepad_bindings is not None
+            else dict(DEFAULT_PAD_BINDINGS)
         )
         # Best-run records: the front end passes the records file so
         # death can update it and the menu can show it. Direct
@@ -2385,6 +2406,17 @@ class Game:
         # it alternates the enemy phase the status suppresses and
         # is saved additively beside the haste parity.
         self._adrenaline_parity = False
+        # Blood Moon (core/depth_events.py): on a blood-moon
+        # floor foes gain a bonus phase every other hero turn;
+        # this parity alternates the bonus phase and is saved
+        # additively beside the haste/adrenaline parities. Floor
+        # generation resets it, so a moon floor always opens with
+        # a normal phase. _blood_moon_bonus_phase is transient
+        # (True only while a bonus phase runs): foes holding a
+        # telegraph hold it through the bonus phase instead of
+        # resolving it — see _enemy_turns.
+        self._blood_moon_parity = False
+        self._blood_moon_bonus_phase = False
         self.wild_magic_surges = 0
         self.wild_magic_last: str | None = None
         # Hero abilities (core/abilities.py): ready-turn per ability
@@ -2445,6 +2477,12 @@ class Game:
         # persisted additively in save + history. Never read by rules.
         self.run_stats = RunStats()
         self._stats_started_at: float | None = time.monotonic()
+        # End-of-run summary screen: raised when a run finishes
+        # (death or victory-finish) and drawn over the end screen
+        # until the first input dismisses it (see
+        # dismiss_run_summary). Additive save field
+        # ("summary_showing").
+        self._summary_showing = False
 
         # Optional floor objective (core/quests.py); chosen per
         # floor in _generate_level, saved additively.
@@ -2527,6 +2565,7 @@ class Game:
         self.feast_turns = 0
         self._haste_parity = False
         self._adrenaline_parity = False
+        self._blood_moon_parity = False
         self._refresh_buff_modifiers()
 
     def _refresh_buff_modifiers(self) -> None:
@@ -2600,6 +2639,7 @@ class Game:
         self.class_quest_progress = 0
         self.log = self._tutorial_opening_log()
         self._death_announced = False
+        self._summary_showing = False
         self._low_hp_warned = False
         self._generate_level()
         self._mark_tutorial_seen()
@@ -2656,6 +2696,7 @@ class Game:
         self.class_quest_progress = 0
         self.log = self._opening_log()
         self._death_announced = False
+        self._summary_showing = False
         self._low_hp_warned = False
         self._generate_level()
         if completed:
@@ -2750,6 +2791,7 @@ class Game:
         self.items = []
         self.log = self._arena_opening_log()
         self._death_announced = False
+        self._summary_showing = False
         self._low_hp_warned = False
         self._generate_level()
         self._play("boss")
@@ -3359,6 +3401,7 @@ class Game:
         self.enemies_defeated = 0
         self.smoke_turns = 0
         self._death_announced = False
+        self._summary_showing = False
         self.log = self._opening_log()
         self._generate_level()
         return self.coop
@@ -4831,6 +4874,10 @@ class Game:
     def _key_text(self, action: str, *, limit: int | None = None) -> str:
         return action_keys_text(self.keybindings, action, limit=limit)
 
+    def _pad_text(self, intent: str) -> str:
+        """Display name of the button bound to a pad intent."""
+        return pad_button_name(self.gamepad_bindings[intent])
+
     # -- inventory / help / inspect / records / achievements (free) --
 
     def toggle_overlay(self, name: str) -> str | None:
@@ -5473,6 +5520,7 @@ class Game:
         self.items.append(relic_item(current, pending.position))
         apply_relic_stats(self.player, found, +1)
         self.relic_key = found.key
+        self.run_stats.relics_taken += 1
         self._relic_declined = None
         self.log.append(
             f"You drop the {current.name} and take the {found.name} "
@@ -6230,11 +6278,17 @@ class Game:
             ),
             (
                 "Gamepad: dpad/stick move (hold to repeat); "
-                "A confirm/descend, B cancel, X target, Y wait,"
+                f"{self._pad_text('confirm')} confirm/descend, "
+                f"{self._pad_text('cancel')} cancel, "
+                f"{self._pad_text('target')} target, "
+                f"{self._pad_text('wait')} wait,"
             ),
             (
-                "LB inventory, RB bow, Back help, Start menu, "
-                "stick-click potion."
+                f"{self._pad_text('inventory')} inventory, "
+                f"{self._pad_text('bow')} bow, "
+                f"{self._pad_text('help')} help, "
+                f"{self._pad_text('pause')} menu, "
+                f"{self._pad_text('potion')} potion."
             ),
             (
                 self.t("help_goal", biome=self.biome.name)
@@ -6247,9 +6301,9 @@ class Game:
                 )
             ),
             (
-                "Boss ward seals the stairs (5th lvl); "
-                "final boss 20; darkness/rich/haunted/quiet; "
-                "hatched slam/charge!"
+                "Boss ward seals the stairs; "
+                "final boss 20; darkness/rich/haunted/quiet/blood moon; "
+                "slam/charge!"
             ),
             (
                 "Wild magic: depth 6+ scrolls surge "
@@ -7008,6 +7062,123 @@ class Game:
         )
         lines.append(self._overlay_footer("stats"))
         return lines
+
+    def summary_lines(self) -> list[str]:
+        """End-of-run summary screen text (core/run_summary.py).
+
+        Built only from stats the run genuinely tracked: RunStats
+        totals and event counters, the records fields (class,
+        difficulty, depth, turns, seed, score), and the hero's
+        level/rank. Shown when a run ends — death or finishing at
+        the win screen; the first input dismisses it and is then
+        handled by the usual end screen exactly as before.
+        """
+        self._sync_run_stats()
+        stats = self.run_stats
+        scored = (
+            self.run_mode != DEFAULT_RUN_MODE or self.victory_achieved
+        )
+        if self.arena_active:
+            outcome = self.t(
+                "summary_outcome_arena", wave=self.arena_wave
+            )
+            depth_label = self.t("summary_wave")
+            depth = self.arena_wave
+            score: int | None = self.arena_score
+        elif self.run_finished:
+            outcome = self.t(
+                "summary_outcome_victory", depth=self.level
+            )
+            depth_label = self.t("summary_depth")
+            depth = self.level
+            score = self.score
+        else:
+            outcome = self.t("summary_outcome_fallen", depth=self.level)
+            depth_label = self.t("summary_depth")
+            depth = self.level
+            score = self.score if scored else None
+        if self.coop:
+            hero_line = (
+                " + ".join(
+                    hero_class_settings(key).label
+                    for key in self.hero_classes
+                )
+                + " co-op"
+            )
+        else:
+            hero_line = self.hero_class_label
+        hero_line = f"{hero_line} · {self.difficulty_label}"
+        if self.ascension:
+            hero_line += f" A{self.ascension}"
+        labels = {
+            "turns": self.t("summary_turns"),
+            "time": self.t("summary_time"),
+            "kills": self.t("summary_kills"),
+            "damage_dealt": self.t("summary_damage_dealt"),
+            "damage_taken": self.t("summary_damage_taken"),
+            "gold": self.t("summary_gold"),
+            "items": self.t("summary_items"),
+            "bosses": self.t("summary_bosses"),
+            "relics": self.t("summary_relics"),
+            "fonts": self.t("summary_fonts"),
+            "vaults": self.t("summary_vaults"),
+            "cursed": self.t("summary_cursed"),
+            "score": self.t("summary_score"),
+            "seed": self.t("summary_seed"),
+        }
+        return run_summary_lines(
+            RunSummary(
+                title=self.t("summary_title"),
+                outcome=outcome,
+                hero_line=hero_line,
+                depth_label=depth_label,
+                depth=depth,
+                turns=self.turn_count,
+                duration=format_run_duration(self.stats_elapsed()),
+                kills=self.enemies_defeated,
+                damage_dealt=stats.damage_dealt,
+                damage_taken=stats.damage_taken,
+                items_used=stats.items_used,
+                gold_earned=stats.gold_earned,
+                bosses_defeated=stats.bosses_defeated,
+                relics_taken=stats.relics_taken,
+                fonts_channeled=stats.fonts_channeled,
+                vaults_opened=stats.vaults_opened,
+                cursed_floors_survived=stats.cursed_floors_survived,
+                hero_level_line=self.t(
+                    "summary_hero_level",
+                    level=self.hero_level,
+                    rank=self.hero_rank(),
+                ),
+                score=score,
+                seed=self.seed,
+                footer=self.t(
+                    "summary_footer",
+                    restart=self._key_text("restart"),
+                    records=self._key_text("records"),
+                ),
+            ),
+            labels,
+        )
+
+    def dismiss_run_summary(self) -> bool:
+        """Dismiss the end-of-run summary; True if it was showing.
+
+        The summary is a layer over the end screen, not a mode of
+        its own: the first input there (key, pad, tap) dismisses
+        it and is then handled exactly as the banner underneath
+        would handle it, so every end-screen key keeps its usual
+        meaning. The leaderboard name prompt outranks the summary:
+        typing there leaves it up (the banner shows the prompt).
+        """
+        if not self._summary_showing:
+            return False
+        if self.entering_name:
+            return False
+        if not (self.party_defeated or self.run_finished):
+            return False
+        self._summary_showing = False
+        return True
     def cycle_leaderboard_filter(self) -> str:
         """Next leaderboard filter (all/mode/class); free action."""
         index = LEADERBOARD_FILTERS.index(self.leaderboard_filter)
@@ -7580,6 +7751,7 @@ class Game:
         self.companion = CompanionState()
         self.log = self._opening_log()
         self._death_announced = False
+        self._summary_showing = False
         self._low_hp_warned = False
         self._reset_replay_recorder()
         self._generate_level()
@@ -7875,6 +8047,7 @@ class Game:
             "feast_turns": self.feast_turns,
             "haste_parity": self._haste_parity,
             "adrenaline_parity": self._adrenaline_parity,
+            "blood_moon_parity": self._blood_moon_parity,
 
             "crafts_made": self.crafts_made,
 
@@ -8046,6 +8219,7 @@ class Game:
             "log": list(self.log[-50:]),
             "floor_cleared_announced": self._floor_cleared_announced,
             "death_announced": self._death_announced,
+            "summary_showing": self._summary_showing,
             "boss_reward_claimed": self._boss_reward_claimed,
             "potions_used_this_floor": self._potions_used_this_floor,
             "talents": list(self.talents),
@@ -8271,6 +8445,14 @@ class Game:
                 "Save field 'adrenaline_parity' must be true or false."
             )
         game._adrenaline_parity = adrenaline_parity
+        blood_moon_parity = data.get("blood_moon_parity", False)
+        if not isinstance(blood_moon_parity, bool):
+            raise SaveError(
+                "Save field 'blood_moon_parity' must be true or false."
+            )
+        game._blood_moon_parity = blood_moon_parity
+        # Transient: a loaded game is never mid-bonus-phase.
+        game._blood_moon_bonus_phase = False
 
         # Crafting count is additive: older saves load with none.
         # (Crafted items themselves ride the inventory/item fields.)
@@ -8527,6 +8709,7 @@ class Game:
         game.seasonal_offering = None
         game.seasonal_offering_claimed = False
         game.keybindings = dict(DEFAULT_KEYBINDINGS)
+        game.gamepad_bindings = dict(DEFAULT_PAD_BINDINGS)
         game.choosing_difficulty = False
         game.entering_seed = False
         game.seed_entry = ""
@@ -9399,6 +9582,7 @@ class Game:
         for flag in (
             "floor_cleared_announced",
             "death_announced",
+            "summary_showing",
             "boss_reward_claimed",
         ):
             if not isinstance(data.get(flag, False), bool):
@@ -9421,6 +9605,7 @@ class Game:
             )
         game.speedrun_eligible = eligible
         game._death_announced = data.get("death_announced", False)
+        game._summary_showing = data.get("summary_showing", False)
         game._boss_reward_claimed = data.get("boss_reward_claimed", False)
         # Hero progression is additive: legacy saves load as a
         # level-1 hero with 0 XP and no boss chest.
@@ -10095,6 +10280,20 @@ class Game:
             load_cursed_floor_settings(),
         )
         self.cursed_chest = None
+        if event_yields_to_curse(
+            self.floor_event, cursed=self.floor_curse is not None
+        ):
+            # Blood Moon vs curse precedence: the curse wins.
+            # The moon's faster cadence must never compound with
+            # a second floor-wide modifier, so a floor that rolled
+            # both keeps only the curse — no announcement, no HUD
+            # tag, no cadence, no richer drops. The moon's knobs
+            # are generation-inert (no elite/removal/bonus-item
+            # hooks), so standing it down here shifts no spawns.
+            self.floor_event = None
+        # The moon's cadence alternation starts fresh on every
+        # floor: a normal phase first, the bonus phase second.
+        self._blood_moon_parity = False
         self._refresh_buff_modifiers()
         self._boss_music_latched = False
         # Layout roll on its own stream (level seed + 21): level 1
@@ -10598,6 +10797,11 @@ class Game:
         dry_floor = not self._potions_used_this_floor
         self._sync_run_stats()
         self.run_stats.elapsed_seconds = self.stats_elapsed()
+        if self.floor_curse is not None:
+            # Leaving a cursed floor alive: it counts as survived
+            # for the run summary (the new floor re-rolls its own
+            # curse in _generate_level below).
+            self.run_stats.cursed_floors_survived += 1
         self._stats_started_at = time.monotonic()
 
         # Floor quest judged at the stairs (after the poison
@@ -13003,7 +13207,44 @@ class Game:
                 self._tick_consumable_buffs()
                 return
         self._enemy_turns()
+        if self._blood_moon_risen():
+            # Blood Moon: the inverse of haste's halving — foes
+            # gain a bonus phase every other hero turn. The parity
+            # flips each phase and the bonus lands on the flipped-
+            # to-False phases, so a moon floor always opens with a
+            # normal phase. Telegraphs raised during this hero
+            # turn are held through the bonus phase, never
+            # resolved in it (see _enemy_turns), so the hero
+            # always gets a full turn to answer one. Buff counters
+            # tick once, below, exactly as on any other floor.
+            self._blood_moon_parity = not self._blood_moon_parity
+            if not self._blood_moon_parity:
+                if self.player.is_alive:
+                    self.log.append(
+                        "The blood moon quickens your foes — "
+                        "they surge again!"
+                    )
+                self._blood_moon_bonus_phase = True
+                try:
+                    self._enemy_turns()
+                finally:
+                    self._blood_moon_bonus_phase = False
         self._tick_consumable_buffs()
+
+    def _blood_moon_risen(self) -> bool:
+        """True while a Blood Moon quickens this floor's foes.
+
+        The curse-wins precedence is enforced at generation (a
+        cursed floor never keeps a Blood Moon); it is re-checked
+        here so no state — loaded or hand-built — can ever stack
+        the moon's cadence or richer drops on top of a curse.
+        """
+        return (
+            self.floor_event is not None
+            and self.floor_event.extra_foe_phase
+            and self.floor_curse is None
+        )
+
     def _maybe_wild_surge(
         self, rng: random.Random | None = None
     ) -> str | None:
@@ -14207,6 +14448,7 @@ class Game:
             self.font_channel = 0
             self._font_channel_hp = None
             if summary is not None:
+                self.run_stats.fonts_channeled += 1
                 self.log.append(
                     f"The {font.name} answers: {summary}. "
                     "The Font goes still."
@@ -14529,6 +14771,10 @@ class Game:
             if button != 1:
                 return False
             return self._touch_menu(x, y)
+        if self.dismiss_run_summary():
+            # A tap dismisses the run summary and is consumed by
+            # it, like a tap on an open overlay.
+            return True
         if not self.player.is_alive:
             return False
         board_width = GRID_WIDTH * TILE_SIZE
@@ -14699,6 +14945,7 @@ class Game:
             # door. The seal is no lock — the elite guardian
             # inside is the price of the chest beyond it.
             open_sealed_vault(self.grid, vault)
+            self.run_stats.vaults_opened += 1
             self.cancel_targeting(log=False)
             self.player.position = target
             self.log.append(
@@ -15100,6 +15347,7 @@ class Game:
                 elif not self.relic_key:
                     apply_relic_stats(self.player, relic, +1)
                     self.relic_key = relic.key
+                    self.run_stats.relics_taken += 1
                     self.log.append(
                         f"You take the {relic.name} relic "
                         f"({relic.summary})."
@@ -15502,6 +15750,7 @@ class Game:
                     stats.elite_kills += 1
                 if enemy.is_boss:
                     stats.boss_kills += 1
+                    self.run_stats.bosses_defeated += 1
                 relic = self.relic
                 if (
                     relic is not None
@@ -15534,21 +15783,66 @@ class Game:
                     ),
                     # A cursed floor's hoards are richer: its
                     # boosted normal-enemy drop chance (derived
-                    # from the curse, never saved per kill).
+                    # from the curse, never saved per kill). A
+                    # Blood Moon floor boosts the same lever by
+                    # the same amount; the curse is checked first
+                    # because the curse wins any floor the two
+                    # would ever share.
                     drop_chance=(
                         self.floor_curse.gold_drop_chance
                         if self.floor_curse is not None
                         and self.floor_curse.gold_drop_chance is not None
+                        else self.floor_event.gold_drop_chance
+                        if self.floor_event is not None
+                        and self.floor_event.gold_drop_chance is not None
                         else DROP_CHANCE
                     ),
                 )
                 if dropped:
                     self.gold += dropped
+                    self.run_stats.gold_earned += dropped
                     self.log.append(
                         f"{enemy.name} drops {dropped} gold. "
                         f"(You have {self.gold}.)"
                     )
                     self._play("pickup")
+                # Blood Moon: a slain normal enemy may also drop
+                # a supply (a health potion or arrows). Exactly
+                # once, inside this same counted-kill funnel, on
+                # a seed salted apart from the gold roll so the
+                # two never correlate; elites and bosses keep
+                # their own guaranteed drops and never roll here.
+                # _blood_moon_risen re-checks the curse-wins
+                # precedence, so a cursed floor pays no moon loot.
+                moon_event = self.floor_event
+                if (
+                    moon_event is not None
+                    and moon_event.bonus_drop_chance > 0
+                    and self._blood_moon_risen()
+                    and not enemy.is_elite
+                    and not enemy.is_boss
+                ):
+                    drop_key = roll_bonus_drop(
+                        seed=(
+                            self._level_seed() * 1_000_003
+                            + enemy.position[0] * 131
+                            + enemy.position[1] * 17
+                            + self.enemies_defeated
+                            + 999_983
+                        ),
+                        chance=moon_event.bonus_drop_chance,
+                    )
+                    if drop_key is not None:
+                        template = load_item_templates().get(drop_key)
+                        if template is not None:
+                            drop = item_from_template(
+                                drop_key, template, enemy.position
+                            )
+                            self.items.append(drop)
+                            self.log.append(
+                                f"{enemy.name} drops a {drop.name}!"
+                            )
+                            self._play("pickup")
                 quest = self.npc_quest
                 if (
                     quest is not None
@@ -15884,6 +16178,10 @@ class Game:
         )
         self.log.append(self.run_summary())
         self.log.append(self.share_summary_line())
+        # Raise the summary screen over the win banner, as at
+        # death; the first input dismisses it (see
+        # dismiss_run_summary).
+        self._summary_showing = True
         return True
 
     def _record_finished_run(self, outcome: str) -> None:
@@ -16167,6 +16465,10 @@ class Game:
             # last, ready to copy.
             self.log.append(self.run_summary())
             self.log.append(self.share_summary_line())
+            # The run is over: raise the summary screen over the
+            # death banner. It is drawn while this holds and the
+            # first input dismisses it (see dismiss_run_summary).
+            self._summary_showing = True
 
     def _resolve_armed_darts(self) -> bool:
         """Fire armed dart traps whose telegraph turn has passed.
@@ -16623,6 +16925,19 @@ class Game:
         for enemy in list(self.enemies):
 
             if not enemy.is_alive or self.party_defeated:
+                continue
+            if self._blood_moon_bonus_phase and (
+                enemy.aiming
+                or enemy.boss_telegraph_kind
+                or enemy.herald_marks
+            ):
+                # Blood Moon bonus phase: a telegraph raised
+                # earlier this same hero turn — an archer's aim, a
+                # boss's wound-up slam/charge, the Herald's marks
+                # — is held, never resolved here. The hero always
+                # gets a full turn between a telegraph and its
+                # landing; the foe keeps its aim and acts again in
+                # the next normal phase.
                 continue
             # Regeneration/poison tick at the start of the enemy's turn,
             # even if it is too far away to notice the hero; it may die
@@ -17168,6 +17483,7 @@ class Game:
         if hasattr(self, "gold"):
             amount = REWARD_GOLD[quest.kind]
             self.gold += amount
+            self.run_stats.gold_earned += amount
             reward = f"{amount} gold"
         else:
             key, amount = REWARD_ITEM[quest.kind]
@@ -20160,10 +20476,26 @@ def draw(
     if game.player.is_alive:
         # Re-arm the end-screen entrance for the next death.
         game._end_screen_started_ms = None
+    # The end-of-run summary covers the end screen until the first
+    # input dismisses it (see Game.dismiss_run_summary); the
+    # leaderboard name prompt outranks it, as input does.
+    show_summary = (
+        game._summary_showing
+        and not game.entering_name
+        and not game.choosing_difficulty
+        and game.overlay is None
+        and (game.party_defeated or game.run_finished)
+    )
+    if show_summary:
+        _draw_overlay(
+            screen, game, font, palette, mode=mode,
+            lines=game.summary_lines(),
+        )
     if (
         game.party_defeated
         and not game.choosing_difficulty
         and game.overlay is None
+        and not show_summary
     ):
         _draw_death_banner(
             screen, game, font, palette, mode=mode, now_ms=now_ms
@@ -20172,6 +20504,7 @@ def draw(
         (game.victory_pending or game.run_finished)
         and not game.choosing_difficulty
         and game.overlay is None
+        and not show_summary
     ):
         draw_death_screen(
             screen,
@@ -20310,14 +20643,18 @@ def _fit_overlay_line(
 def _draw_overlay(
     screen: pygame.Surface, game: Game, font: pygame.font.Font,
     palette: str = PALETTE_DEFAULT, mode: str = RENDERER_SPRITES,
+    lines: list[str] | None = None,
 ) -> None:
     """Overlay panel (inventory/help/inspect/records), title first.
 
     High contrast in large-text mode (bold white on black, like the
     HUD); the title uses the target color in both modes so the
-    panel reads as UI, not dungeon.
+    panel reads as UI, not dungeon. ``lines`` overrides the open
+    overlay's text (the end-of-run summary panel, which is a layer
+    over the end screen rather than an overlay of its own).
     """
-    lines = game.overlay_lines()
+    if lines is None:
+        lines = game.overlay_lines()
     if not lines:
         return
     if game.ui_scale > 100:
@@ -20594,6 +20931,11 @@ def handle_key(
         # is NOT consumed — the banner never blocks or eats input.
         game.level_banner = None
         game.level_banner_started_ms = None
+    # The end-of-run summary is a layer over the end screen: the
+    # first key there dismisses it, and the key itself is then
+    # handled exactly as the banner would handle it (the pattern
+    # of the level-up banner above).
+    game.dismiss_run_summary()
     if (game.victory_pending or game.run_finished) and (
         game.overlay is None and not game.entering_name
     ):
@@ -20619,6 +20961,12 @@ def handle_key(
                 # The restart fall-through below must not be eaten
                 # by the descent-transition skip.
                 game.skip_floor_transition()
+            if game._summary_showing:
+                # Finishing raised the run summary: this press
+                # belongs to the finish, not to a restart. The next
+                # press dismisses the summary (above) and restarts
+                # from the win screen as usual.
+                return game
     if game.floor_transition is not None:
         # Descent transition: any keypress skips it and is consumed
         # by the skip, so a key mashed while the screen is dark
@@ -21394,6 +21742,7 @@ def handle_key(
             loaded.save_path = game.save_path
             loaded._save_slot_infos = None
             loaded.keybindings = dict(game.keybindings)
+            loaded.gamepad_bindings = dict(game.gamepad_bindings)
             loaded.palette = game.palette
             loaded.palette_path = game.palette_path
             loaded.large_text = game.large_text
@@ -21514,6 +21863,7 @@ def handle_key(
             hero_class=game.hero_class,
             run_mode=game.run_mode,
             keybindings=game.keybindings,
+            gamepad_bindings=game.gamepad_bindings,
             choosing_difficulty=True,
             records_path=game.records_path,
             palette=game.palette,
@@ -21689,6 +22039,9 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
     There is deliberately no pad restart/save/load. Always
     returns the same game object.
     """
+    # The end-of-run summary dismisses on the first pad input,
+    # like on the first key (see handle_key).
+    game.dismiss_run_summary()
     kind = intent.kind
     if game.overlay is not None:
         if kind in ("confirm", "cancel"):
@@ -21742,12 +22095,17 @@ def handle_gamepad(intent: GamepadIntent, game: Game) -> Game:
     return game
 
 
-def open_gamepads() -> dict[int, GamepadState]:
+def open_gamepads(
+    button_intents: dict[int, str] | None = None,
+) -> dict[int, GamepadState]:
     """State for every pad connected at startup, keyed by instance id.
 
-    A missing or broken pad must never stop the game starting, so
-    any joystick error simply yields no pads; hotplug events add
-    pads later through ``dispatch_gamepad_event``.
+    ``button_intents`` is the player's remapped button -> intent
+    map (the keybindings file's "gamepad" section, inverted);
+    None means the default layout. A missing or broken pad must
+    never stop the game starting, so any joystick error simply
+    yields no pads; hotplug events add pads later through
+    ``dispatch_gamepad_event``.
     """
     pads: dict[int, GamepadState] = {}
     try:
@@ -21755,7 +22113,7 @@ def open_gamepads() -> dict[int, GamepadState]:
         for index in range(pygame.joystick.get_count()):
             stick = pygame.joystick.Joystick(index)
             stick.init()
-            pads[stick.get_instance_id()] = GamepadState()
+            pads[stick.get_instance_id()] = GamepadState(button_intents)
     except pygame.error:
         return {}
     return pads
@@ -21766,6 +22124,7 @@ def dispatch_gamepad_event(
     game: Game,
     pads: dict[int, GamepadState],
     now_ms: int,
+    button_intents: dict[int, str] | None = None,
 ) -> Game:
     """Route one pygame joystick event; hotplug-safe.
 
@@ -21779,7 +22138,9 @@ def dispatch_gamepad_event(
         try:
             stick = pygame.joystick.Joystick(event.device_index)
             stick.init()
-            pads.setdefault(stick.get_instance_id(), GamepadState())
+            pads.setdefault(
+                stick.get_instance_id(), GamepadState(button_intents)
+            )
         except pygame.error:
             pass
         return game
@@ -21792,7 +22153,7 @@ def dispatch_gamepad_event(
         pygame.JOYAXISMOTION,
     ):
         return game
-    state = pads.setdefault(event.instance_id, GamepadState())
+    state = pads.setdefault(event.instance_id, GamepadState(button_intents))
     intent = None
     if event.type == pygame.JOYBUTTONDOWN:
         intent = state.button_down(event.button)
@@ -22792,6 +23153,13 @@ async def run_game(argv: list[str] | None = None) -> int:
         print("\n".join(lines))
         return 0 if ok else 1
     keybindings, binding_errors = load_keybindings()
+    pad_bindings, pad_errors = load_gamepad_bindings()
+    # File-level failures are reported identically by both
+    # loaders; list each problem once.
+    binding_errors += [
+        error for error in pad_errors if error not in binding_errors
+    ]
+    pad_intents = invert_pad_bindings(pad_bindings)
     settings_path = default_settings_path()
     # --palette wins over the saved preference and becomes the new
     # saved preference; without it, the saved preference (or the
@@ -22957,6 +23325,7 @@ async def run_game(argv: list[str] | None = None) -> int:
         hero_class=args.hero_class or DEFAULT_HERO_CLASS,
         run_mode=getattr(args, "run_mode", None) or DEFAULT_RUN_MODE,
         keybindings=keybindings,
+        gamepad_bindings=pad_bindings,
         choosing_difficulty=not tutorial and not args.arena,
         tutorial=tutorial,
         arena=args.arena,
@@ -23034,7 +23403,7 @@ async def run_game(argv: list[str] | None = None) -> int:
 
     running = True
     applied_fullscreen = game.fullscreen
-    pads = open_gamepads()
+    pads = open_gamepads(pad_intents)
     applied_ui_scale = game.ui_scale
     music_frame_ms = pygame.time.get_ticks()
     while running:
@@ -23049,7 +23418,9 @@ async def run_game(argv: list[str] | None = None) -> int:
                 pygame.JOYDEVICEADDED,
                 pygame.JOYDEVICEREMOVED,
             ):
-                game = dispatch_gamepad_event(event, game, pads, now_ms)
+                game = dispatch_gamepad_event(
+                    event, game, pads, now_ms, pad_intents
+                )
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 game.handle_pointer(
                     event.pos[0], event.pos[1], button=event.button
