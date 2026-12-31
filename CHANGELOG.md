@@ -6,6 +6,81 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-31
+
+### Added
+
+- **Riftbrand** — a sixth proc weapon enchantment, peer to
+  Frostbrand, Stormbrand, Venombrand, Voidbrand, and Dawnbrand:
+  from level 4, elite/boss/vault drops, the Forge Shrine, and
+  the Tinker's reroll pool can all carry it (it joins both pools
+  through the shared `choose_enchantment` pick, like every
+  enchantment). Where the other brands hurt or mark the struck
+  foe, Riftbrand moves it: each melee hit through the bump/reach
+  funnel has a 20% chance to tear a rift under a surviving
+  target and deposit it on a random legal tile within 5 tiles
+  (Manhattan) of where it stood, under the teleport destination
+  rules the blink scroll and teleport traps already use —
+  walkable floor, never an occupied tile, never the
+  stairs/trap/item/shrine/NPC tiles, picked from the sorted
+  legal set. The teleport deals no damage and the target keeps
+  its HP and statuses; when no legal tile exists in range,
+  nothing happens. Bosses are too heavy for the rift: the roll
+  is still drawn on a boss hit (the seeded stream stays
+  uniform), but the chance against a boss is zero, so a boss is
+  never moved. The roll and the destination pick ride one
+  seeded stream (level seed + 47, mixed with turn count and
+  target tile like the other brand rolls, the destination drawn
+  from the same `Random` right after the roll), so save/reload
+  can never re-roll either. Item, fighter, and save fields are
+  additive; older saves load unenchanted. The Tinker's weapon
+  write-back and the Forge Shrine imbue snapshot the rift
+  chance and range too, so a strip or reroll never leaves a
+  stale proc behind.
+- **The Jeweler** — a sixth service NPC in the
+  merchant/Tinker/Cartographer/Alchemist/Beastmaster family
+  (`◊`, some floors from level 2, on his own RNG stream, level
+  seed + 47): the Tinker's counterpart for the amulet slot.
+  Bump into him to open his bench. **Re-cut** (40 + 10 per
+  depth, the Tinker reroll's curve) replaces your worn amulet
+  with a different one of the other three, drawn from the
+  floor's own stream (level seed + 48, seeded fresh at the
+  moment of the service like the Tinker reroll), so declining,
+  reopening the overlay, or reloading a save can never fish
+  for a better stone. The swap goes through the amulet equip
+  machinery (`force_equip_amulet` in `core/amulets.py`), so
+  every passive hook updates exactly as a normal amulet
+  change does — including the Vitality rule: losing Vitality
+  removes its 5 max HP and clamps current HP down to the
+  reduced maximum, and gaining it raises max HP by 5 and
+  heals 5 with it. The old amulet is consumed by the
+  re-cutting. **Appraise/sell** (20 + 5 per depth, the
+  Cartographer's curve) buys the worn amulet outright
+  through the normal unequip path, leaving the slot empty;
+  the gold is trade, not earnings, like a merchant buy-back.
+  One service per Jeweler, then his bench goes still; a hero
+  wearing no amulet is refused both services plainly and
+  free, and declining is free. Placement, saves, minimap,
+  HUD, palettes, and the balance bot's stationary-NPC
+  blocking all follow the family pattern, so no seed's
+  layout or spawns move.
+- **Ascension tier 8 — Gilded Chains** — a new top rung on the
+  ascension ladder, unlocked at best depth 40 (the ladder's
+  +5-depths-per-tier pattern). The merchant's stock prices are
+  50% higher, rounded up, scaled at the one place stock prices
+  are baked — when the floor's merchant is placed — so the
+  shop's displayed prices, what buying charges, and what a save
+  stores all agree. The multiplier touches merchant stock
+  prices only: buy-back sell prices still come from the
+  unscaled catalog (what the merchant pays you is unchanged),
+  and the service NPCs (forge shrine, Tinker, Cartographer,
+  Alchemist, Beastmaster) price their own fees from their own
+  data, never through the merchant, so their fees are
+  unchanged. Tier name, stack and short text, menu cycling,
+  per-tier records, save validation, and the `--ascension`
+  flag all extend through the same `MAX_ASCENSION` plumbing
+  as tier 7; tiers 1–7 and every base price are untouched.
+
 ## [0.56.0] - 2026-12-31
 
 ### Added
