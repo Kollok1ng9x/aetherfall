@@ -224,6 +224,17 @@ from aetherfall.core.crafting import (
     missing_ingredients,
     recipe_for_key,
 )
+from aetherfall.core.cursed_floors import (
+    CURSE_CHEST_STREAM_OFFSET,
+    CursedFloorSettings,
+    FloorCurse,
+    curse_for_key,
+    cursed_floor_settings_from_template,
+    cursed_potion_heal,
+    place_curse_chest,
+    roll_curse_chest_loot,
+    roll_floor_curse,
+)
 from aetherfall.core.daily_challenges import (
     DailyModifier,
     date_from_daily_seed,
@@ -466,6 +477,7 @@ from aetherfall.core.map_gen import (
 )
 from aetherfall.core.menu import menu_layout, row_rect, text_max_width, wrap_line
 from aetherfall.core.merchant import (
+    DROP_CHANCE,
     Merchant,
     MerchantSettings,
     buy,
@@ -1595,6 +1607,16 @@ def load_aether_font_settings() -> AetherFontSettings:
     )
 
 
+def load_cursed_floor_settings() -> CursedFloorSettings:
+    """Cursed-floor tuning from data/cursed_floors.json (defaults)."""
+    templates = _load_data("cursed_floors.json")
+    if templates is None:
+        return cursed_floor_settings_from_template(None)
+    return cursed_floor_settings_from_template(
+        templates.get("cursed_floor")
+    )
+
+
 def load_affix_settings() -> tuple[AffixSettings, ...]:
     """Elite affixes from data/elites.json (built-ins if absent)."""
     templates = _load_data("elites.json")
@@ -2317,6 +2339,13 @@ class Game:
         # Depth event (core/depth_events.py): this floor's modifier
         # or None; rolled in _generate_level, saved additively.
         self.floor_event: FloorEvent | None = None
+        # Cursed floor (core/cursed_floors.py): this floor's curse
+        # or None, plus its extra chest (the boss chest's dict
+        # shape) when one was placed; rolled in _generate_level,
+        # saved additively. The curse's effects are derived from
+        # these two fields, never stored anywhere else.
+        self.floor_curse: FloorCurse | None = None
+        self.cursed_chest: dict | None = None
         # Floor layout (core/map_gen.py): classic rooms, cavern,
         # ring arena, or corridor maze; rolled in _generate_level
         # on its own stream (level seed + 21), saved additively.
@@ -2509,6 +2538,13 @@ class Game:
             stone_skin_turns=self.stone_skin_turns,
             feast_turns=self.feast_turns,
         )
+        # Frailty (core/cursed_floors.py): this floor's curse
+        # delta folds into the derived modifier the same way —
+        # derived from the saved curse key at generation/load,
+        # never saved itself. (getattr: this can run before the
+        # curse fields exist during construction.)
+        curse = getattr(self, "floor_curse", None)
+        curse_delta = curse.defense_delta if curse is not None else 0
         player.defense_modifier = defense_modifier(
             haste_turns=self.haste_turns,
             stone_skin_turns=self.stone_skin_turns,
@@ -2518,7 +2554,7 @@ class Game:
             # in here so the modifier stays derived, never saved.
             status.defense_delta
             for status in player.statuses
-        )
+        ) + curse_delta
         player.warded = self.ward_turns > 0
 
     def start_tutorial(self) -> bool:
@@ -6202,7 +6238,7 @@ class Game:
             ),
             (
                 self.t("help_goal", biome=self.biome.name)
-                if self.lang == "pt"
+                if self.lang in ("pt", "es")
                 else (
                     "Goal: find the stairs (>) and descend deep. "
                     f"Biome: {self.biome.name}: "
@@ -7262,7 +7298,7 @@ class Game:
                     difficulty=self.difficulty_label,
                     seed=self.seed_label,
                 )
-                if self.lang == "pt"
+                if self.lang in ("pt", "es")
                 else (
                     f"You descend into Aetherfall — the {self.biome.name}. "
                     f"{self.biome.tagline} "
@@ -7870,6 +7906,22 @@ class Game:
             "floor_event": (
                 self.floor_event.key if self.floor_event else None
             ),
+            # Cursed floor is additive: older saves omit both
+            # fields and load curse-free with no chest.
+            "floor_curse": (
+                self.floor_curse.key if self.floor_curse else None
+            ),
+            "cursed_chest": (
+                {
+                    "position": list(self.cursed_chest["position"]),
+                    "gear_key": self.cursed_chest["gear_key"],
+                    "consumables": list(self.cursed_chest["consumables"]),
+                    "arrows": self.cursed_chest["arrows"],
+                    "opened": bool(self.cursed_chest["opened"]),
+                }
+                if self.cursed_chest is not None
+                else None
+            ),
             "floor_layout": self.floor_layout,
             # Seasonal event/offering are additive: the resolved
             # festival is run state (a loaded run keeps it across
@@ -8432,6 +8484,20 @@ class Game:
             raise SaveError(
                 f"Save field 'floor_event' is unknown: "
                 f"{floor_event_key!r}."
+            )
+        # Floor curse is additive the same way: older saves load
+        # curse-free; an unknown key is a corrupt save. The
+        # curse's magnitudes re-derive from the current tuning,
+        # and _refresh_buff_modifiers (below) re-derives frailty
+        # from the restored key, so the penalty matches the floor.
+        floor_curse_key = data.get("floor_curse")
+        game.floor_curse = curse_for_key(
+            floor_curse_key, load_cursed_floor_settings()
+        )
+        if floor_curse_key is not None and game.floor_curse is None:
+            raise SaveError(
+                f"Save field 'floor_curse' is unknown: "
+                f"{floor_curse_key!r}."
             )
         # Floor layout is additive: older saves are classic floors;
         # an unknown layout is a corrupt save, not a silent classic.
@@ -9375,6 +9441,16 @@ class Game:
         game.hero_level = hero_level
         game.hero_xp = hero_xp
         game.boss_chest = cls._chest_from_save(data.get("boss_chest"), game)
+        # Cursed chest is additive, same shape and validation.
+        # It only ever exists on a cursed floor, so a chest with
+        # no curse key is a corrupt save, not a free chest.
+        game.cursed_chest = cls._chest_from_save(
+            data.get("cursed_chest"), game, field="cursed_chest"
+        )
+        if game.cursed_chest is not None and game.floor_curse is None:
+            raise SaveError(
+                "Save has a cursed chest on a floor with no curse."
+            )
         # Additive: older saves load as "no potion drunk yet" on
         # their floor, matching how smoke/daily were added.
         potions_used = data.get("potions_used_this_floor", False)
@@ -9460,18 +9536,23 @@ class Game:
         return game
 
     @staticmethod
-    def _chest_from_save(raw: object, game: Game) -> dict | None:
-        """Validate the additive boss-chest save field.
+    def _chest_from_save(
+        raw: object, game: Game, field: str = "boss_chest"
+    ) -> dict | None:
+        """Validate an additive chest save field (boss/cursed).
 
         ``None`` (or a missing field, handled by the caller) means
         no chest on this floor. Anything malformed — bad position,
         unknown gear/consumable keys, negative arrows — is a
         SaveError, matching the rest of the loader's strictness.
+        ``field`` names the save field in error messages; the
+        boss chest and a cursed floor's extra chest share the
+        dict shape and this validation.
         """
         if raw is None:
             return None
         if not isinstance(raw, dict):
-            raise SaveError("Save field 'boss_chest' must be an object or null.")
+            raise SaveError(f"Save field '{field}' must be an object or null.")
         position = raw.get("position")
         if not (
             isinstance(position, list)
@@ -9480,26 +9561,26 @@ class Game:
                 isinstance(v, int) and not isinstance(v, bool) for v in position
             )
         ):
-            raise SaveError("Save field 'boss_chest.position' must be an [x, y] pair.")
+            raise SaveError(f"Save field '{field}.position' must be an [x, y] pair.")
         tile = (position[0], position[1])
-        require_in_bounds(game.grid, tile, "boss_chest.position")
+        require_in_bounds(game.grid, tile, f"{field}.position")
         if game.grid[tile[1]][tile[0]] != FLOOR:
-            raise SaveError("Save field 'boss_chest.position' is not on a floor tile.")
+            raise SaveError(f"Save field '{field}.position' is not on a floor tile.")
         templates = load_item_templates()
         gear_key = raw.get("gear_key")
         if gear_key not in templates:
-            raise SaveError(f"Save field 'boss_chest.gear_key' is unknown: {gear_key!r}.")
+            raise SaveError(f"Save field '{field}.gear_key' is unknown: {gear_key!r}.")
         consumables = raw.get("consumables")
         if not isinstance(consumables, list) or not all(
             key in templates for key in consumables
         ):
-            raise SaveError("Save field 'boss_chest.consumables' must be known item keys.")
+            raise SaveError(f"Save field '{field}.consumables' must be known item keys.")
         arrows = raw.get("arrows", 0)
         if not isinstance(arrows, int) or isinstance(arrows, bool) or arrows < 0:
-            raise SaveError("Save field 'boss_chest.arrows' must be a non-negative integer.")
+            raise SaveError(f"Save field '{field}.arrows' must be a non-negative integer.")
         opened = raw.get("opened", False)
         if not isinstance(opened, bool):
-            raise SaveError("Save field 'boss_chest.opened' must be true or false.")
+            raise SaveError(f"Save field '{field}.opened' must be true or false.")
         return {
             "position": tile,
             "gear_key": gear_key,
@@ -9693,6 +9774,8 @@ class Game:
         act (see _enemy_turns), so the room is always safe.
         """
         self.floor_event = None
+        self.floor_curse = None
+        self.cursed_chest = None
         self.floor_layout = LAYOUT_CLASSIC
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
@@ -9921,6 +10004,8 @@ class Game:
         and unclaimed elite drops stay where they fell.
         """
         self.floor_event = None
+        self.floor_curse = None
+        self.cursed_chest = None
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
             x=ARENA_ROOM_X,
@@ -9996,6 +10081,21 @@ class Game:
         # so spawn hooks below can read it; no event on level 1 or
         # boss floors, and event-free floors generate as before.
         self.floor_event = roll_floor_event(self._level_seed(), self.level)
+        # Curse roll alongside it (own RNG stream, level seed
+        # + 31): from level 4, some non-boss floors carry one
+        # curse — a named penalty for richer hoards. The roll
+        # consumes no generation stream, so layouts and spawns
+        # are unchanged; its chest is placed truly last, below.
+        # Frailty folds into the hero's derived defense modifier
+        # here, so it holds from the floor's first frame and
+        # clears the moment a descend re-rolls a curse-free floor.
+        self.floor_curse = roll_floor_curse(
+            self._level_seed(),
+            self.level,
+            load_cursed_floor_settings(),
+        )
+        self.cursed_chest = None
+        self._refresh_buff_modifiers()
         self._boss_music_latched = False
         # Layout roll on its own stream (level seed + 21): level 1
         # is always classic, boss floors favor the ring arena, and
@@ -10266,6 +10366,34 @@ class Game:
             occupied=font_occupied,
             boss_floor=self.level % 5 == 0,
         )
+
+        # Cursed floor's extra chest (own stream, level seed
+        # + 32), placed after even the font on a tile nothing
+        # else claimed, so it never moves a seed's layout or
+        # spawns either. Contents follow the boss chest's rules
+        # and are rolled once, here, and saved with the chest.
+        if self.floor_curse is not None:
+            chest_occupied = set(font_occupied)
+            if self.aether_font is not None:
+                chest_occupied.add(self.aether_font.position)
+            chest_position = place_curse_chest(
+                self.grid,
+                self.rooms,
+                seed=self._level_seed() + CURSE_CHEST_STREAM_OFFSET,
+                occupied=chest_occupied,
+            )
+            if chest_position is not None:
+                loot = roll_curse_chest_loot(
+                    seed=self._level_seed() + CURSE_CHEST_STREAM_OFFSET,
+                    level=self.level,
+                )
+                self.cursed_chest = {
+                    "position": chest_position,
+                    "gear_key": loot["gear_key"],
+                    "consumables": list(loot["consumables"]),
+                    "arrows": loot["arrows"],
+                    "opened": False,
+                }
 
         if self.coop:
             self._place_partner()
@@ -10550,7 +10678,14 @@ class Game:
             self.floor_transition = FloorTransition(
                 depth=self.level,
                 biome_name=self.biome.name,
-                tagline=self.biome.tagline,
+                # A cursed floor's banner names the curse instead
+                # of the biome tagline: the penalty is the news of
+                # this floor, and the log carries both.
+                tagline=(
+                    self.floor_curse.banner
+                    if self.floor_curse is not None
+                    else self.biome.tagline
+                ),
                 mode=mode,
             )
         if self.coop:
@@ -10593,6 +10728,11 @@ class Game:
                     self.lang,
                 )
             )
+        if self.floor_curse is not None:
+            # The curse is announced the moment the floor is
+            # entered, in plain words (core/cursed_floors.py):
+            # the penalty and the richer hoards, by name.
+            self.log.append(self.floor_curse.announcement)
         stats = self.achievements.stats
         stats.descents += 1
         if dry_floor:
@@ -13590,6 +13730,11 @@ class Game:
             item.heal = max(
                 1, item.heal + self.patron.potion_heal_delta
             )
+        if self.floor_curse is not None:
+            # Thirst (core/cursed_floors.py): a fraction of the
+            # final heal, derived at drink time like the deltas
+            # above, so the curse never touches the saved item.
+            item.heal = cursed_potion_heal(item.heal, self.floor_curse)
         # One application: heal/cure plus any granted status
         # (a crafted sunblood tonic also grants regeneration).
         self.log.append(
@@ -15039,6 +15184,9 @@ class Game:
         # Stepping onto the boss chest opens it (same pass as
         # pickups, so move/dash/door entries all reach it).
         self._open_boss_chest()
+        # Same for a cursed floor's extra chest: the curse's
+        # compensation, claimed by stepping onto it.
+        self._open_cursed_chest()
         # Same for the sealed vault's chest: the guardian is a
         # threat, not a lock, so stepping on the chest claims it
         # even with the guardian still standing.
@@ -15136,6 +15284,34 @@ class Game:
             or self.player.position != chest["position"]
         ):
             return
+        self._claim_chest(chest, "boss chest")
+
+    def _open_cursed_chest(self) -> None:
+        """Open a cursed floor's extra chest when the hero stands on it.
+
+        The boss chest's terms exactly (same dict shape, same
+        grant logic): the curse's compensation, claimed by
+        stepping onto the chest, once.
+        """
+        chest = self.cursed_chest
+        if (
+            chest is None
+            or chest.get("opened")
+            or self.player.position != chest["position"]
+        ):
+            return
+        self._claim_chest(chest, "cursed chest")
+
+    def _claim_chest(self, chest: dict, label: str) -> None:
+        """Grant an unopened chest dict's contents to the hero.
+
+        Shared by the boss chest and a cursed floor's extra
+        chest, which use the same dict shape: the gear piece is
+        equipped when it beats the current piece (a replaced
+        piece drops back on the chest tile; a non-upgrade stays
+        on the floor there), then consumables and arrows land in
+        the inventory. Marks the chest opened, exactly once.
+        """
         chest["opened"] = True
         templates = load_item_templates()
         claimed = []
@@ -15174,7 +15350,7 @@ class Game:
             self.inventory["arrows"] = self.inventory.get("arrows", 0) + arrows
             claimed.append(f"{arrows} arrows")
         self.log.append(
-            "You open the boss chest: " + ", ".join(claimed) + "."
+            f"You open the {label}: " + ", ".join(claimed) + "."
         )
         self.visual_effects.queue_burst("pickup", self.player.position)
         self._play("pickup")
@@ -15355,6 +15531,15 @@ class Game:
                         + enemy.position[0] * 131
                         + enemy.position[1] * 17
                         + self.enemies_defeated
+                    ),
+                    # A cursed floor's hoards are richer: its
+                    # boosted normal-enemy drop chance (derived
+                    # from the curse, never saved per kill).
+                    drop_chance=(
+                        self.floor_curse.gold_drop_chance
+                        if self.floor_curse is not None
+                        and self.floor_curse.gold_drop_chance is not None
+                        else DROP_CHANCE
                     ),
                 )
                 if dropped:
@@ -16196,6 +16381,11 @@ class Game:
         radius = VIEW_RADIUS + self._talent_bonus("aether_sight")
         if self.floor_event is not None and self.floor_event.fov_radius:
             radius = min(radius, self.floor_event.fov_radius)
+        if self.floor_curse is not None and self.floor_curse.fov_radius:
+            # Gloom (core/cursed_floors.py): the same radius lever
+            # as the Darkness event; the smaller cap wins if a
+            # floor somehow carries both.
+            radius = min(radius, self.floor_curse.fov_radius)
         relic = self.relic
         if relic is not None:
             # Aether Lens: sight beyond the darkness cap, by design.
@@ -16743,8 +16933,10 @@ class Game:
         Revealed traps are marked once their tile is explored (live
         and spent traps are distinguished), as are explored doors
         (locked vs opened) and explored shrines (healing and ward
-        under separate keys, ready vs spent); hidden traps,
-        unexplored shrines, enemies, and items
+        under separate keys, ready vs spent); the Aether Font marks
+        once explored and only while unspent — a spent font is
+        inert scenery and drops off the map, like an opened chest.
+        Hidden traps, unexplored shrines, enemies, and items
         are never marked.
         """
         boss = self.living_boss()
@@ -16814,7 +17006,9 @@ class Game:
             # An unopened boss chest marks once its tile is
             # explored; an opened chest is claimed and unmarked.
             # The sealed vault's chest marks the same way (the two
-            # never share a floor: vaults skip boss floors).
+            # never share a floor: vaults skip boss floors), and a
+            # cursed floor's extra chest takes the same slot when
+            # neither of those is present.
             "chest": (
                 self.boss_chest["position"]
                 if self.boss_chest is not None
@@ -16824,6 +17018,10 @@ class Game:
                 if self.sealed_vault is not None
                 and not self.sealed_vault.chest_opened
                 and self.sealed_vault.chest in self.explored
+                else self.cursed_chest["position"]
+                if self.cursed_chest is not None
+                and not self.cursed_chest["opened"]
+                and self.cursed_chest["position"] in self.explored
                 else None
 
             ),
@@ -16858,6 +17056,16 @@ class Game:
                 else []
 
 
+            ),
+            # Aether Font: explored only, and only while unspent;
+            # once spent it is inert scenery and, like an opened
+            # chest, is claimed and unmarked.
+            "aether_font": (
+                self.aether_font.position
+                if self.aether_font is not None
+                and not self.aether_font.spent
+                and self.aether_font.position in self.explored
+                else None
             ),
             # Wanderers drift, so only a currently visible one is
             # marked; explored memory would point at empty floor.
@@ -17079,6 +17287,8 @@ class Game:
             effects.append(self.daily_modifier.hud_tag)
         if self.floor_event is not None:
             effects.append(self.floor_event.tag)
+        if self.floor_curse is not None:
+            effects.append(self.floor_curse.tag)
         if self.speedrun_enabled and self.player.is_alive:
             effects.append(
                 f"TIME {format_duration(self.speedrun_elapsed())}"
@@ -18966,6 +19176,25 @@ def draw(
                 ),
                 font, tile=TILE_SIZE, mode=mode,
                 dimmed=chest_position not in game.visible,
+                palette=palette,
+            ),
+        ))
+    if (
+        game.cursed_chest is not None
+        and not game.cursed_chest["opened"]
+        and game.cursed_chest["position"] in game.explored
+    ):
+        cursed_position = game.cursed_chest["position"]
+        entities.append((
+            cursed_position[1], cursed_position[0], 1,
+            functools.partial(
+                draw_chest,
+                board,
+                SimpleNamespace(
+                    chest=cursed_position, chest_opened=False
+                ),
+                font, tile=TILE_SIZE, mode=mode,
+                dimmed=cursed_position not in game.visible,
                 palette=palette,
             ),
         ))

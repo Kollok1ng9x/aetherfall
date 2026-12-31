@@ -6081,7 +6081,9 @@ def draw_minimap(
     down triangle (bright while ready, gray/thin once spent),
     boss hollow eight-point star, live revealed trap X, spent
     trap gray dot, seasonal offering pentagon outline (bright
-    while ready, gray/thin once claimed). Marker colors come
+    while ready, gray/thin once claimed), aether font basin
+    outline (marked only while unspent — the caller drops a
+    spent font, like an opened chest). Marker colors come
     from the palette, so the
     colorblind set keeps hue+brightness distinctness on top of
     the silhouettes. The frame border takes the biome tint (the
@@ -6368,6 +6370,19 @@ def draw_minimap(
                 marker_points("god_shrine", center, 5),
                 2,
             )
+
+    aether_font = markers.get("aether_font")
+    if aether_font is not None:
+        center = marker_center(aether_font)
+        # Basin outline: an unspent Aether Font. Bright like the
+        # other ready one-use features; a spent font never
+        # reaches here (the caller unmarks it, like a chest).
+        pygame.draw.polygon(
+            screen,
+            semantic_color(palette, "minimap_aether_font"),
+            marker_points("aether_font", center, 5),
+            2,
+        )
 
     for position in markers.get("npcs", []):
         # Hollow circle: a friendly wanderer, only ever marked
