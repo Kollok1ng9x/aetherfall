@@ -272,8 +272,8 @@ def codex_lines(
             lines.append(_enemy_line(key, enemy_templates[key], kills))
     else:
         lines.append(
-            "Seen on the floor or carried counts as discovered; "
-            "the inventory (I) lists what you hold now."
+            "Seen or carried counts as discovered; "
+            "the inventory (I) lists your pack."
         )
         for key, template in item_templates.items():
             if key in codex.items:
@@ -284,7 +284,11 @@ def codex_lines(
     lines.append(footer)
     # Long rules text (wave-2 item descriptions especially) wraps
     # at a width both panel sizes fit; short lines pass through.
+    # The width grew 76 -> 88 when the item roster reached 37: at
+    # 76 the fully-discovered page outgrew the screen height, and
+    # 88 is the widest wrap whose longest lines still fit the
+    # panel at large text.
     wrapped: list[str] = []
     for line in lines:
-        wrapped.extend(textwrap.wrap(line, 76) or [""])
+        wrapped.extend(textwrap.wrap(line, 88) or [""])
     return wrapped

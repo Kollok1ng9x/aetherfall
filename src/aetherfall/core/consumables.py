@@ -50,6 +50,20 @@ the item is described so the trade is never a silent number change:
   There is no counter for it — the status itself is the timer, so
   it shows in the status pips and saves like any other status; the
   game layer owns the phase parity and the expiry crash.
+* **Throwing Knives** — the wave-4 entry, and the one weapon in
+  the catalog: a stack of balanced blades spent one throw at a
+  time. Using the stack from the overlay opens targeting (free,
+  like the bow's); confirming a target within ``KNIFE_RANGE``
+  tiles with a clear line of sight throws one knife for a flat
+  ``KNIFE_DAMAGE`` damage — reduced by the target's defense like
+  any hit, minimum 1 — and costs the turn. No bow and no arrows
+  are needed, which is the niche: a ranged answer for melee
+  builds, at shorter range than a bow and with no on-hit status.
+  Like the bow, there is no accuracy roll: a confirmed throw at
+  a legal target always connects, and a cancelled or invalid
+  throw spends neither knife nor turn. The template kind is
+  ``ammo`` (a multi-unit ranged stack, like arrows), so the
+  merchant stocks bundles but never buys single knives back.
 
 Buff counters tick once per finished hero turn (after the enemy
 phase they covered) and persist across floors; re-using an item
@@ -62,7 +76,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Catalog order is the use-item overlay's numbering (1-8); it is
+# Catalog order is the use-item overlay's numbering (1-9); it is
 # stable so muscle memory survives balance tweaks. New entries
 # append at the end so existing numbers never move.
 CONSUMABLE_ORDER = (
@@ -74,6 +88,7 @@ CONSUMABLE_ORDER = (
     "hearty_feast",
     "adrenaline_draught",
     "mapping_scroll",
+    "throwing_knives",
 )
 
 # Items used from the overlay. Poison arrows are ammunition: they
@@ -102,6 +117,13 @@ FEAST_PENALTY = 1
 ADRENALINE_TURNS = 5
 FATIGUE_TURNS = 4
 FATIGUE_DEFENSE_PENALTY = 2
+# Throwing knives: a flat damage value (no weapon/talent/relic
+# bonuses — the stack is the whole weapon), a shorter reach than
+# the bow's 6, and a bundle size matching the item template's
+# ``amount`` so a pickup or purchase grants a usable stack.
+KNIFE_DAMAGE = 6
+KNIFE_RANGE = 5
+KNIFE_BUNDLE = 3
 
 # Counter attribute names on the game object, by item key. Reveal
 # and poison arrows have no counter (instant / ammunition), and
@@ -219,6 +241,16 @@ CONSUMABLES: dict[str, ConsumableSpec] = {
         summary=(
             "chart the floor's layout — geometry only, "
             "no markers, no alarm"
+        ),
+    ),
+    "throwing_knives": ConsumableSpec(
+        key="throwing_knives",
+        name="Throwing Knives",
+        kind="ammo",
+        effect="throwing_knives",
+        summary=(
+            f"throw one for {KNIFE_DAMAGE} damage, range "
+            f"{KNIFE_RANGE}; no bow needed"
         ),
     ),
 }

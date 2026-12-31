@@ -374,6 +374,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "trap.disarm.fail": (
             "Your hand slips disarming the {name} — it springs!"
         ),
+        # Throwing knives (aim, refusal, lost target, empty stack)
+        "knife.aim": (
+            "Throwing a knife at {name} ({distance} tiles, "
+            "HP {hp}/{max_hp}).{forecast} {target_key} cycles, "
+            "{shoot_key} throws, {cancel_key} cancels."
+        ),
+        "knife.no_target": (
+            "No enemy in knife range with a clear throw. "
+            "(Knife kept.)"
+        ),
+        "knife.target_lost": (
+            "Your target is no longer a legal throw. "
+            "Press {target_key} to target again."
+        ),
+        "knife.none_left": (
+            "You have no {name} left."
+        ),
         # Secret rooms (draft hint, reveal, door, chest)
         "secret.hint": (
             "A cold draft slips from a crack in a nearby wall..."
@@ -602,6 +619,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "affix.thorns": "Thorned",
         "affix.vampiric": "Vampiric",
         "boss.fallen": "{name} has fallen. The seal breaks.",
+        "boss.enrage": (
+            "{name} flies into a rage! Its blows grow heavier "
+            "(+2 attack) and its hide hardens (+1 defense)."
+        ),
         "boss.sealed": "The stairs are sealed.",
         "boss.warning": (
             "Warning: {name} guards the stairs on this level. The stairs "
@@ -1027,6 +1048,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "trap.disarm.fail": (
             "Sua mão escorrega desarmando uma {name} — ela dispara!"
         ),
+        # Facas de arremesso (mira, recusa, alvo perdido, pilha vazia)
+        "knife.aim": (
+            "Mirando uma faca em {name} ({distance} casas, "
+            "HP {hp}/{max_hp}).{forecast} {target_key} alterna o "
+            "alvo, {shoot_key} lança, {cancel_key} cancela."
+        ),
+        "knife.no_target": (
+            "Nenhum inimigo ao alcance da faca com um lançamento "
+            "livre. (A faca fica guardada.)"
+        ),
+        "knife.target_lost": (
+            "Seu alvo não é mais um lançamento válido. "
+            "Pressione {target_key} para mirar de novo."
+        ),
+        "knife.none_left": (
+            "Você não tem mais {name}."
+        ),
         # Salas secretas (pista da corrente de ar, revelação, porta, baú)
         "secret.hint": (
             "Uma corrente de ar frio escapa de uma fenda "
@@ -1256,6 +1294,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "affix.thorns": "Espinhoso",
         "affix.vampiric": "Vampírico",
         "boss.fallen": "{name} caiu. O selo se rompe.",
+        "boss.enrage": (
+            "{name} entra em fúria! Seus golpes ficam mais pesados "
+            "(+2 de ataque) e seu couro endurece (+1 de defesa)."
+        ),
         "boss.sealed": "A escada está selada.",
         "boss.warning": (
             "Aviso: {name} guarda a escada neste nível. A escada fica "
@@ -1714,6 +1756,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "trap.disarm.fail": (
             "Tu mano resbala al desarmar una {name} — ¡se activa!"
         ),
+        # Cuchillos arrojadizos (puntería, rechazo, objetivo perdido)
+        "knife.aim": (
+            "Apuntando un cuchillo a {name} ({distance} casillas, "
+            "HP {hp}/{max_hp}).{forecast} {target_key} cambia el "
+            "objetivo, {shoot_key} lanza, {cancel_key} cancela."
+        ),
+        "knife.no_target": (
+            "Ningún enemigo al alcance del cuchillo con un "
+            "lanzamiento despejado. (El cuchillo se guarda.)"
+        ),
+        "knife.target_lost": (
+            "Tu objetivo ya no es un lanzamiento válido. "
+            "Pulsa {target_key} para apuntar de nuevo."
+        ),
+        "knife.none_left": (
+            "No tienes más {name}."
+        ),
         # Salas secretas (pista de la corriente, revelación, puerta, cofre)
         "secret.hint": (
             "Una corriente de aire frío se escapa de una grieta "
@@ -1945,6 +2004,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "affix.thorns": "Espinoso",
         "affix.vampiric": "Vampírico",
         "boss.fallen": "{name} ha caído. El sello se rompe.",
+        "boss.enrage": (
+            "{name} entra en furia! Sus golpes se vuelven más pesados "
+            "(+2 de ataque) y su piel se endurece (+1 de defensa)."
+        ),
         "boss.sealed": "Las escaleras están bloqueadas.",
         "boss.warning": (
             "Aviso: {name} guarda las escaleras en este piso. Las escaleras "

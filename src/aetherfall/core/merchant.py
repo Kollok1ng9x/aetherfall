@@ -59,6 +59,7 @@ DEFAULT_MERCHANT_COLOR: Color = (245, 205, 80)
 DEFAULT_STOCK: tuple[tuple[str, int, int, int], ...] = (
     ("health_potion", 30, 2, 2),
     ("arrows", 12, 2, 2),
+    ("throwing_knives", 15, 2, 2),
     ("antidote", 20, 1, 2),
     ("stun_bomb", 25, 1, 2),
     ("smoke_bomb", 20, 1, 3),

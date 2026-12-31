@@ -146,6 +146,13 @@ def _fighter_defaults(fighter: object) -> None:
             "weapon_key": "",
             "weapon_name": "",
             "weapon_reach": 1,
+            "amulet_key": "",
+            "amulet_name": "",
+            "amulet_passive": "",
+            "amulet_score": 0,
+            "amulet_defense": 0,
+            "amulet_thorns": 0,
+            "amulet_gold_percent": 0,
         },
     )
     if isinstance(fighter, dict):

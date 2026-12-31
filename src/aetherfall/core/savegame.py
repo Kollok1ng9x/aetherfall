@@ -105,7 +105,7 @@ MAX_STATUSES = 64
 
 _ITEM_KINDS = (
     "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon", "scroll",
-    "key", "smoke", "relic", "consumable",
+    "key", "smoke", "relic", "consumable", "amulet",
 )
 
 
@@ -169,6 +169,10 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "boss_fight_turns": fighter.boss_fight_turns,
         "boss_enrage": fighter.boss_enrage,
         "boss_phase_triggered": fighter.boss_phase_triggered,
+        # Additive (half-HP enrage); older saves omit both and load
+        # with the rage untriggered and nothing deferred.
+        "boss_enrage_triggered": fighter.boss_enrage_triggered,
+        "boss_enrage_pending": fighter.boss_enrage_pending,
         "herald_marks": [list(tile) for tile in fighter.herald_marks],
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
@@ -204,6 +208,15 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_name": fighter.weapon_name,
         # Additive (spears); older saves omit it and load reach 1.
         "weapon_reach": fighter.weapon_reach,
+        # Additive (amulet slot); older saves omit these and load
+        # with no amulet worn.
+        "amulet_key": fighter.amulet_key,
+        "amulet_name": fighter.amulet_name,
+        "amulet_passive": fighter.amulet_passive,
+        "amulet_score": fighter.amulet_score,
+        "amulet_defense": fighter.amulet_defense,
+        "amulet_thorns": fighter.amulet_thorns,
+        "amulet_gold_percent": fighter.amulet_gold_percent,
         "behavior": fighter.behavior,
         "ai_state": fighter.ai_state,
         # Enemy wave 2 behavior state (additive; older saves omit
@@ -260,6 +273,8 @@ def item_to_dict(item: Item) -> JsonObject:
         "grants_status": item.grants_status,
         "defense_bonus": item.defense_bonus,
         "attack_bonus": item.attack_bonus,
+        # Additive (amulets); older saves omit it and load "".
+        "passive": item.passive,
         # Additive (spears); older saves omit it and load reach 1.
         "reach": item.reach,
         "effect": item.effect,
@@ -555,6 +570,18 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
     _require(
         isinstance(armor_name, str), f"Save field '{field}.armor_name' must be text."
     )
+    # Additive (amulet slot); older saves omit these and load bare.
+    amulet_key = data.get("amulet_key", "")  # type: ignore[union-attr]
+    amulet_name = data.get("amulet_name", "")  # type: ignore[union-attr]
+    amulet_passive = data.get("amulet_passive", "")  # type: ignore[union-attr]
+    _require(isinstance(amulet_key, str), f"Save field '{field}.amulet_key' must be text.")
+    _require(
+        isinstance(amulet_name, str), f"Save field '{field}.amulet_name' must be text."
+    )
+    _require(
+        isinstance(amulet_passive, str),
+        f"Save field '{field}.amulet_passive' must be text.",
+    )
     elite_drop = data.get("elite_drop", "")  # type: ignore[union-attr]
     _require(isinstance(elite_drop, str), f"Save field '{field}.elite_drop' must be text.")
     is_boss = _as_bool(data.get("is_boss", False), f"{field}.is_boss")  # type: ignore[union-attr]
@@ -578,6 +605,25 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
     _require(
         is_boss or not boss_phase_triggered,
         f"Save field '{field}' has a boss phase but is not a boss.",
+    )
+    # Additive: older saves load with the half-HP enrage
+    # untriggered. Only a boss may carry either flag, and a
+    # deferred (pending) buff implies the rage already triggered.
+    boss_enrage_triggered = _as_bool(
+        data.get("boss_enrage_triggered", False),  # type: ignore[union-attr]
+        f"{field}.boss_enrage_triggered",
+    )
+    boss_enrage_pending = _as_bool(
+        data.get("boss_enrage_pending", False),  # type: ignore[union-attr]
+        f"{field}.boss_enrage_pending",
+    )
+    _require(
+        is_boss or not (boss_enrage_triggered or boss_enrage_pending),
+        f"Save field '{field}' has a boss enrage but is not a boss.",
+    )
+    _require(
+        boss_enrage_triggered or not boss_enrage_pending,
+        f"Save field '{field}' defers a boss enrage that never triggered.",
     )
     # Gloom Herald marks are additive: older saves load with no
     # marks pending. Only a boss may carry them.
@@ -834,6 +880,8 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         boss_fight_turns=boss_fight_turns,
         boss_enrage=boss_enrage,
         boss_phase_triggered=boss_phase_triggered,
+        boss_enrage_triggered=boss_enrage_triggered,
+        boss_enrage_pending=boss_enrage_pending,
         herald_marks=tuple(herald_marks),
         is_elite=is_elite,
         elite_drop=elite_drop,
@@ -905,6 +953,22 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         weapon_name=weapon_name,
         weapon_reach=_as_int(
             data.get("weapon_reach", 1), f"{field}.weapon_reach", minimum=1  # type: ignore[union-attr]
+        ),
+        amulet_key=amulet_key,
+        amulet_name=amulet_name,
+        amulet_passive=amulet_passive,
+        amulet_score=_as_int(
+            data.get("amulet_score", 0), f"{field}.amulet_score", minimum=0  # type: ignore[union-attr]
+        ),
+        amulet_defense=_as_int(
+            data.get("amulet_defense", 0), f"{field}.amulet_defense", minimum=0  # type: ignore[union-attr]
+        ),
+        amulet_thorns=_as_int(
+            data.get("amulet_thorns", 0), f"{field}.amulet_thorns", minimum=0  # type: ignore[union-attr]
+        ),
+        amulet_gold_percent=_as_int(
+            data.get("amulet_gold_percent", 0),  # type: ignore[union-attr]
+            f"{field}.amulet_gold_percent", minimum=0,
         ),
         behavior=behavior,
         ai_state=ai_state,
@@ -997,6 +1061,9 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         )
     effect = data.get("effect", "")  # type: ignore[union-attr]
     _require(isinstance(effect, str), f"Save field '{field}.effect' must be text.")
+    # Additive amulet field; older saves omit it and load "".
+    passive = data.get("passive", "")  # type: ignore[union-attr]
+    _require(isinstance(passive, str), f"Save field '{field}.passive' must be text.")
     # Additive enchanted-gear field; older saves omit it.
     enchant = data.get("enchant", "")  # type: ignore[union-attr]
     _require(isinstance(enchant, str), f"Save field '{field}.enchant' must be text.")
@@ -1021,6 +1088,7 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         attack_bonus=_as_int(
             data.get("attack_bonus", 0), f"{field}.attack_bonus", minimum=0  # type: ignore[union-attr]
         ),
+        passive=passive,
         reach=_as_int(
             data.get("reach", 1), f"{field}.reach", minimum=1  # type: ignore[union-attr]
         ),

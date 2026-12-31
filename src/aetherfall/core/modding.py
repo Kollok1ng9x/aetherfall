@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeGuard
 
+from aetherfall.core.amulets import PASSIVES as AMULET_PASSIVES
 from aetherfall.resources import resource_root
 
 #: Data files the game loads, in load order.
@@ -45,7 +46,7 @@ DATA_DIR_ENV = "AETHERFALL_DATA_DIR"
 
 _ITEM_KINDS = (
     "potion", "weapon", "ammo", "armor", "bomb", "melee_weapon",
-    "scroll", "key", "smoke", "consumable",
+    "scroll", "key", "smoke", "consumable", "amulet",
 )
 _TRAP_EFFECTS = ("dart", "alarm", "teleport")
 
@@ -274,6 +275,15 @@ def _validate_items(report, items: dict, statuses: dict) -> None:
             _check_positive(report, where, entry, "defense_bonus")
         if kind == "melee_weapon":
             _check_positive(report, where, entry, "attack_bonus")
+        if kind == "amulet":
+            passive = entry.get("passive")
+            if not (isinstance(passive, str) and passive):
+                report.errors.append(f"{where}: amulet needs a 'passive'")
+            elif passive not in AMULET_PASSIVES:
+                report.errors.append(
+                    f"{where}: 'passive' must be one of "
+                    f"{', '.join(sorted(AMULET_PASSIVES))}"
+                )
         if kind == "scroll" and not entry.get("effect"):
             report.errors.append(f"{where}: scroll needs an 'effect'")
         if kind == "smoke":

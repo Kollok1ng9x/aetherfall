@@ -25,6 +25,9 @@ Item kinds:
   line through the normal melee funnel (see
   :func:`weapon_gear_score` for how reach counts when comparing
   weapons, and the game layer's ``player_move`` for the strike).
+* ``amulet`` — equippable in the single amulet slot; ``passive``
+  names the effect it grants while worn (rules in
+  ``core/amulets.py``; see :func:`aetherfall.core.amulets.equip_amulet`).
 * ``bomb`` — throwable; ``range`` is its throw range and
   ``status_on_hit`` names the status it inflicts (stun/frost bombs).
   A crafted tempest bomb also carries ``secondary_status_on_hit``
@@ -93,6 +96,9 @@ class Item:
     grants_status: str | None = None
     defense_bonus: int = 0
     attack_bonus: int = 0
+    # Amulet passive key (see core/amulets.py); empty for every
+    # other kind.
+    passive: str = ""
     # Melee reach in tiles (spears: 2); 1 for every ordinary item.
     reach: int = 1
     # Scroll effect key ("blink"); empty for every other kind.
@@ -133,6 +139,7 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         grants_status=template.get("grants_status"),
         defense_bonus=template.get("defense_bonus", 0),
         attack_bonus=template.get("attack_bonus", 0),
+        passive=template.get("passive", ""),
         reach=template.get("reach", 1),
         effect=template.get("effect", ""),
         # Smoke bombs always carry a duration; a scroll only when

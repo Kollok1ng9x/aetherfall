@@ -56,6 +56,13 @@ class Fighter:
     # core/bosses.py): set when it triggers so it can never repeat,
     # including across save/load. Always False for non-bosses.
     boss_phase_triggered: bool = False
+    # One-time half-HP enrage (core/boss_enrage.py): triggered once
+    # when a boss is left alive at half HP or less; ``pending``
+    # while a telegraphed special is in flight, so the buff lands
+    # only after the special resolves as promised. Always False
+    # for non-bosses and for the Rime Revenant (gravefrost instead).
+    boss_enrage_triggered: bool = False
+    boss_enrage_pending: bool = False
     # Gloom Herald marks (core/gloom_herald.py): the floor tiles
     # the Herald has telegraphed around the hero, erupting at the
     # start of its next turn. Empty when nothing is pending; only
@@ -126,6 +133,21 @@ class Fighter:
     # ordinary weapon or bare hands. Hero-only in play — enemies
     # never gain reach from it.
     weapon_reach: int = 1
+    # Equipped amulet (one slot, see core/amulets.py): the passive
+    # key and the hook amounts snapshotted from the passive table at
+    # equip time, the same snapshot contract as enchantments — a
+    # later retune never rewrites a worn amulet mid-run. Defense
+    # folds into effective_defense; thorns and the gold percent are
+    # read by the game layer at their funnels; the vitality passive
+    # instead moves max_hp directly at equip/unequip time. All
+    # inert (empty/0) with no amulet worn; saved additively.
+    amulet_key: str = ""
+    amulet_name: str = ""
+    amulet_passive: str = ""
+    amulet_score: int = 0
+    amulet_defense: int = 0
+    amulet_thorns: int = 0
+    amulet_gold_percent: int = 0
     # Enemy behavior from data/enemies.json: one shared field, two
     # vocabularies — movement behaviors ("pack", "coward", "keeper";
     # see core/enemy_ai.py) and wave-2 behaviors ("splitter",
@@ -194,10 +216,11 @@ class Fighter:
 
     @property
     def effective_defense(self) -> int:
-        """Base defense plus armor, forge-armor, font, and modifier."""
+        """Base defense plus armor, amulet, forge-armor, font, modifier."""
         return (
             self.defense
             + self.armor_bonus
+            + self.amulet_defense
             + self.forge_armor_bonus
             + self.font_defense_bonus
             + self.defense_modifier

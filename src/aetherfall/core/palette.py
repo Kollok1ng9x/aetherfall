@@ -146,6 +146,9 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     # yellow and the frost bomb's near-white blue.
     "mapping_scroll": (100, 160, 255),
     "poison_arrows": (150, 220, 0),
+    # Bare steel: a pale blue-grey kept clear of the mapping
+    # scroll's chart blue and the smoke bomb's neutral grey.
+    "throwing_knives": (205, 210, 220),
     "ward_charm": (200, 200, 255),
     "hearty_feast": (230, 160, 90),
     # Hot rose: the stimulant's rush, kept clear of the haste
@@ -179,6 +182,10 @@ _COLORBLIND_ITEM_KINDS: dict[str, Color] = {
     "melee_weapon": (140, 200, 255),
     "weapon": _BLUISH_GREEN,
     "relic": _ORANGE,
+    # Pink: distinct from every other kind color here (the hero
+    # owns yellow); the pendant silhouette and "Q" glyph carry
+    # the rest.
+    "amulet": (240, 140, 190),
 }
 _COLORBLIND_TRAPS: dict[str, Color] = {
     "spike_trap": _WHITE,
@@ -261,6 +268,7 @@ _HIGH_CONTRAST_ITEMS: dict[str, Color] = {
     "stone_skin_elixir": (220, 220, 220),
     "reveal_scroll": (255, 255, 0),
     "mapping_scroll": (160, 200, 255),
+    "throwing_knives": (235, 235, 245),
     "poison_arrows": (173, 255, 47),
     "ward_charm": (200, 200, 255),
     "hearty_feast": (255, 165, 0),
@@ -284,6 +292,7 @@ _HIGH_CONTRAST_ITEM_KINDS: dict[str, Color] = {
     "melee_weapon": (127, 212, 255),
     "weapon": (0, 255, 128),
     "relic": (255, 170, 0),
+    "amulet": (255, 105, 180),
 }
 _HIGH_CONTRAST_TRAPS: dict[str, Color] = {
     "spike_trap": (255, 255, 255),
