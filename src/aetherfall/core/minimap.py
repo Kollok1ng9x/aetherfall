@@ -109,6 +109,7 @@ MARKER_SHAPES: dict[str, str] = {
     "seasonal": "octagon_outline",
     "aether_font": "basin_outline",
     "bounty": "crosshair",
+    "tinker": "hammer_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -122,7 +123,7 @@ MARKER_SHAPES: dict[str, str] = {
 # ``MARKER_SHAPES`` so the legend cannot drift from the renderer.
 MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
-    "square = door, filled = chest, X = trap, dot = spent trap,",
+    "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker,",
     "ring = merchant, circle = wanderer, hollow diamond = secret, octagon = offering.",
     "Triangles: heal up, ward down; pentagon = god shrine, basin = font,",
     "hexagon = forge, anvil = forge shrine, kite = campfire; gray = spent.",
@@ -548,6 +549,23 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx + base, cy + r),
             (cx - base, cy + r),
             (cx - waist, cy),
+            (cx - r, cy - r + bar),
+        )
+    if kind == "tinker":
+        # Hammer outline: a wide head bar across the top stepping
+        # in to a narrow handle — the tinker's tool, distinct from
+        # the anvil (forge shrine), hexagon (forge room), and every
+        # other marker silhouette.
+        bar = max(1, round(r * 0.4))
+        grip = max(1, round(r * 0.3))
+        return (
+            (cx - r, cy - r),
+            (cx + r, cy - r),
+            (cx + r, cy - r + bar),
+            (cx + grip, cy - r + bar),
+            (cx + grip, cy + r),
+            (cx - grip, cy + r),
+            (cx - grip, cy - r + bar),
             (cx - r, cy - r + bar),
         )
     if kind == "trap_spent":

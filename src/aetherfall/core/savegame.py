@@ -25,6 +25,7 @@ Layout (version 2; version 1 saves are upgraded by
       "doors": [ ...door... ],   // additive; older saves load with none
       "shrines": [ ...shrine... ], // additive; older saves load with none
       "gold": 0, "merchant": null,   // additive; older saves: 0 / none
+      "tinker": null,   // additive; older saves load with none
 
       "campfires": [ ...campfire... ], // additive; older saves load with none
 
@@ -66,6 +67,7 @@ from aetherfall.core.doors import LockedDoor
 from aetherfall.core.enemy_ai import AI_STATES, BEHAVIORS
 from aetherfall.core.enemy_wave2 import BEHAVIORS as WAVE2_BEHAVIORS
 from aetherfall.core.forge import FORGE_CHOICES, FORGE_MAX_TIER, Forge
+from aetherfall.core.gambling_chest import OUTCOMES, GamblersChest
 from aetherfall.core.gloom_herald import MAX_MARKS as HERALD_MAX_MARKS
 from aetherfall.core.gods import GodShrine, validate_offered
 from aetherfall.core.items import Item
@@ -86,6 +88,7 @@ from aetherfall.core.sealed_vault import SealedVault
 from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
+from aetherfall.core.tinker import Tinker
 from aetherfall.core.traps import Trap
 
 # A parsed JSON object: what every *_to_dict returns and every
@@ -241,6 +244,7 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_enchant": fighter.weapon_enchant,
         "weapon_enchant_score": fighter.weapon_enchant_score,
         "weapon_lifesteal": fighter.weapon_lifesteal,
+        "weapon_frost_chance": fighter.weapon_frost_chance,
 
 
         # Additive (forge rooms); older saves omit both and load 0.
@@ -287,6 +291,7 @@ def item_to_dict(item: Item) -> JsonObject:
         "enchant_score": item.enchant_score,
         "lifesteal": item.lifesteal,
         "thorns": item.thorns,
+        "frost_chance": item.frost_chance,
 
         "duration": item.duration,
         "damage_delta": item.damage_delta,
@@ -401,6 +406,16 @@ def merchant_to_dict(merchant: Merchant) -> JsonObject:
     }
 
 
+def tinker_to_dict(tinker: Tinker) -> JsonObject:
+    return {
+        "name": tinker.name,
+        "position": list(tinker.position),
+        "glyph": tinker.glyph,
+        "color": list(tinker.color),
+        "spent": tinker.spent,
+    }
+
+
 def campfire_to_dict(campfire: Campfire) -> JsonObject:
     return {
         "position": list(campfire.position),
@@ -474,6 +489,17 @@ def _as_int(value: object, field: str, *, minimum: int | None = None) -> int:
             f"Save field '{field}' must be >= {minimum}.",
         )
     return cast(int, value)
+
+
+def _as_chance(value: object, field: str) -> float:
+    """Validate an additive 0..1 chance field (older saves omit it)."""
+    _require(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0.0 <= value <= 1.0,
+        f"Save field '{field}' must be 0..1.",
+    )
+    return float(value)  # type: ignore[arg-type]
 
 
 def _as_str(value: object, field: str) -> str:
@@ -1028,6 +1054,10 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             minimum=0,
 
         ),
+        weapon_frost_chance=_as_chance(
+            data.get("weapon_frost_chance", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_frost_chance",
+        ),
         forge_weapon_bonus=_as_forge_tier(
             data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
             f"{field}.forge_weapon_bonus",
@@ -1108,6 +1138,9 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         thorns=_as_int(
             data.get("thorns", 0), f"{field}.thorns", minimum=0  # type: ignore[union-attr]
 
+        ),
+        frost_chance=_as_chance(
+            data.get("frost_chance", 0.0), f"{field}.frost_chance"  # type: ignore[union-attr]
         ),
         # Additive (item wave 2): older saves load as 0/0.
         duration=_as_int(
@@ -1432,6 +1465,60 @@ def aether_font_from_dict(
     )
 
 
+def gamblers_chest_to_dict(chest: GamblersChest) -> JsonObject:
+    return {
+        "position": list(chest.position),
+        "stake": chest.stake,
+        "outcome": chest.outcome,
+        "name": chest.name,
+        "glyph": chest.glyph,
+        "color": list(chest.color),
+        "played": chest.played,
+    }
+
+
+def gamblers_chest_from_dict(
+    data: JsonObject | None, field: str = "gamblers_chest"
+) -> GamblersChest | None:
+    """This floor's Gambler's Chest, or None (additive field).
+
+    The outcome must be one of the fixed table and the stake in
+    a sane range, so a hand-edited save cannot mint a chest with
+    an unknown roll or a fortune-sized stake.
+    """
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    outcome = data.get("outcome")  # type: ignore[union-attr]
+    _require(
+        outcome in OUTCOMES,
+        f"Save field '{field}.outcome' is unknown: {outcome!r}.",
+    )
+    glyph = data.get("glyph", "¢")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    stake = data.get("stake", 0)  # type: ignore[union-attr]
+    if stake is not None:
+        _require(
+            isinstance(stake, int)
+            and not isinstance(stake, bool)
+            and stake <= 10000,
+            f"Save field '{field}.stake' must be an integer "
+            "no greater than 10000.",
+        )
+    return GamblersChest(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        stake=_as_int(stake, f"{field}.stake", minimum=1),  # type: ignore[arg-type]
+        outcome=outcome,  # type: ignore[arg-type]
+        name=_as_str(data.get("name", "Gambler's Chest"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [190, 90, 230]), f"{field}.color"),  # type: ignore[union-attr]
+        played=_as_bool(data.get("played", False), f"{field}.played"),  # type: ignore[union-attr]
+    )
+
+
 def forge_from_dict(data: JsonObject | None, field: str = "forge") -> Forge | None:
     """This floor's forge, or None (additive: older saves omit it)."""
     if data is None:
@@ -1509,6 +1596,22 @@ def merchant_from_dict(data: JsonObject, field: str) -> Merchant:
     )
 
 
+
+
+def tinker_from_dict(data: JsonObject, field: str) -> Tinker:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    glyph = data.get("glyph", "¶")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    return Tinker(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name", "Tinker"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [215, 155, 95]), f"{field}.color"),  # type: ignore[union-attr]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+    )
 
 
 def god_shrine_from_dict(data: JsonObject | None, field: str) -> GodShrine | None:

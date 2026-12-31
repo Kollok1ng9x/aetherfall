@@ -184,6 +184,9 @@ class Fighter:
     weapon_enchant: str = ""
     weapon_enchant_score: int = 0
     weapon_lifesteal: int = 0
+    # Frostbrand (enchantment): chance (0..1) that a melee hit
+    # through the bump/reach funnel freezes a surviving target.
+    weapon_frost_chance: float = 0.0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste

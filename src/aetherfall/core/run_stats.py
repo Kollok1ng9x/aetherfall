@@ -13,7 +13,7 @@ in the past-runs history; older saves/history load with zeroes.
 Alongside the observer totals, ``RunStats`` carries plain run-event
 counters (gold earned, bosses defeated, relics taken, fonts
 channeled, vaults opened, cursed floors survived, forge imbues,
-secret rooms found) that ``Game`` increments directly at each
+secret rooms found, gambler's chests played) that ``Game`` increments directly at each
 event. They feed the end-of-run summary
 screen and are persisted with the same additive contract.
 """
@@ -36,6 +36,7 @@ EVENT_COUNTERS = (
     "cursed_floors_survived",
     "forge_imbues",
     "secrets_found",
+    "gambles_played",
 )
 
 
@@ -64,6 +65,7 @@ class RunStats:
     cursed_floors_survived: int = 0
     forge_imbues: int = 0
     secrets_found: int = 0
+    gambles_played: int = 0
     # Observer baselines (transient, never serialized).
     _hero_hp: int | None = field(default=None, repr=False)
     _enemy_hp: dict[int, int] = field(default_factory=dict, repr=False)

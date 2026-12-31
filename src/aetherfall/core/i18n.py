@@ -299,6 +299,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Replacing an enchantment always asks first; "
             "declining costs nothing."
         ),
+        "help_tinker": (
+            "The Tinker ({glyph}) strips your weapon's enchantment "
+            "or rerolls it into a different one, for gold, once."
+        ),
+        "help_tinker_ready": (
+            "A reroll never returns the enchantment it replaces; "
+            "declining costs nothing."
+        ),
         "help_poison": (
             "Poison ticks each turn; regeneration heals first. "
             "Health potions cure poison."
@@ -564,6 +572,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "summary_imbues": "Forge Shrine imbues",
         "summary_secrets": "Secret rooms found",
+        "summary_gambles": "Gambler's chests played",
         # Forge Shrine (imbue choice overlay and log)
         "forge_shrine_title": "Forge Shrine — imbue your weapon",
         "forge_shrine_arrive": (
@@ -608,6 +617,104 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "forge_shrine_left": (
             "You step back from the Forge Shrine. It stays ready."
+        ),
+        # Gambler's Chest (wager choice overlay and log)
+        "gamblers_chest_title": "Gambler's Chest — one roll of the bones",
+        "gamblers_chest_arrive": (
+            "A Gambler's Chest (¢) rattles with coins. "
+            "It offers a wager."
+        ),
+        "gamblers_chest_offer": (
+            "Stake {stake} gold on one roll: the chest may pay "
+            "triple, half again, or your stake back — or keep it, "
+            "and worse. You have {gold}."
+        ),
+        "gamblers_chest_play": (
+            "1. Stake {stake} gold and roll."
+        ),
+        "gamblers_chest_decline": (
+            "Esc walks away — nothing is spent and the chest "
+            "stays ready."
+        ),
+        "gamblers_chest_poor": (
+            "The chest wants a {stake} gold stake; you have "
+            "{gold}. Nothing is spent."
+        ),
+        "gamblers_chest_jackpot": (
+            "Jackpot! The chest bursts open with {payout} gold "
+            "— triple your {stake} stake! The chest locks, spent."
+        ),
+        "gamblers_chest_win": (
+            "The chest clicks and pays out {payout} gold. Your "
+            "{stake} stake was well placed. The chest locks, spent."
+        ),
+        "gamblers_chest_push": (
+            "The chest shrugs and returns your {stake} gold. "
+            "No harm, no gain. The chest locks, spent."
+        ),
+        "gamblers_chest_loss": (
+            "The chest swallows your {stake} gold and locks "
+            "with a smug click, spent."
+        ),
+        "gamblers_chest_cursed": (
+            "The chest swallows your {stake} gold — and curses "
+            "you! Your guard sags while the curse lasts. "
+            "The chest locks, spent."
+        ),
+        "gamblers_chest_left": (
+            "You walk away from the Gambler's Chest. It stays ready."
+        ),
+        # The Tinker (enchantment strip/reroll choice overlay and log)
+        "tinker_title": "The Tinker — rework your weapon's enchantment",
+        "tinker_arrive": (
+            "A Tinker (¶) tends his bench! He can strip or reroll "
+            "your weapon's enchantment — for gold."
+        ),
+        "tinker_current": (
+            "Your {weapon} carries {enchant} ({description})."
+        ),
+        "tinker_remove": (
+            "1. Pay {cost} gold to strip {enchant} from {weapon}."
+        ),
+        "tinker_reroll": (
+            "2. Pay {cost} gold to reroll {enchant} into a "
+            "different enchantment."
+        ),
+        "tinker_reroll_void": (
+            "The Tinker knows no other enchantment for your "
+            "{weapon} at this depth — a reroll could only hand "
+            "back the same fire."
+        ),
+        "tinker_no_weapon": (
+            "You carry no melee weapon for the Tinker to work on."
+        ),
+        "tinker_no_enchant": (
+            "Your {weapon} carries no enchantment — the Tinker "
+            "has nothing to strip or reroll."
+        ),
+        "tinker_decline": (
+            "Esc declines — nothing is spent and the Tinker "
+            "stays ready."
+        ),
+        "tinker_spent": (
+            "The Tinker's bench is packed away; he has done his "
+            "work on this floor."
+        ),
+        "tinker_removed": (
+            "The Tinker strips {enchant} from your {weapon} "
+            "for {cost} gold. His bench goes quiet."
+        ),
+        "tinker_rerolled": (
+            "The Tinker reworks your {weapon}: {old} gives way "
+            "to {new} ({description}) for {cost} gold. His bench "
+            "goes quiet."
+        ),
+        "tinker_poor": (
+            "The Tinker wants {cost} gold; you have {gold}. "
+            "Nothing is spent."
+        ),
+        "tinker_left": (
+            "You step back from the Tinker's bench. He stays ready."
         ),
         # Merchant buy-back (sell mode)
         "shop_switch_to_sell": (
@@ -1033,6 +1140,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Substituir um encantamento sempre pergunta antes; "
             "recusar não custa nada."
         ),
+        "help_tinker": (
+            "O Funileiro ({glyph}) remove o encantamento da sua "
+            "arma ou o troca por um diferente, por ouro, uma vez."
+        ),
+        "help_tinker_ready": (
+            "Uma troca nunca devolve o encantamento substituído; "
+            "recusar não custa nada."
+        ),
         "help_poison": (
             "Veneno machuca a cada turno; regeneração cura antes. "
             "Poções de cura limpam veneno."
@@ -1297,6 +1412,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "summary_imbues": "Imbuições do Santuário da Forja",
         "summary_secrets": "Salas secretas encontradas",
+        "summary_gambles": "Baús do Apostador jogados",
         # Santuário da Forja (escolha de imbuição e registro)
         "forge_shrine_title": "Santuário da Forja — imbua sua arma",
         "forge_shrine_arrive": (
@@ -1341,6 +1457,105 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "forge_shrine_left": (
             "Você se afasta do Santuário da Forja. Ele continua pronto."
+        ),
+        # Baú do Apostador (escolha da aposta e registro)
+        "gamblers_chest_title": "Baú do Apostador — um lance dos ossos",
+        "gamblers_chest_arrive": (
+            "Um Baú do Apostador (¢) chacoalha com moedas. "
+            "Ele oferece uma aposta."
+        ),
+        "gamblers_chest_offer": (
+            "Aposte {stake} de ouro em um lance: o baú pode pagar "
+            "o triplo, metade a mais, ou devolver sua aposta — ou "
+            "ficar com ela, e pior. Você tem {gold}."
+        ),
+        "gamblers_chest_play": (
+            "1. Aposte {stake} de ouro e jogue."
+        ),
+        "gamblers_chest_decline": (
+            "Esc vai embora — nada é gasto e o baú "
+            "continua pronto."
+        ),
+        "gamblers_chest_poor": (
+            "O baú quer uma aposta de {stake} de ouro; você tem "
+            "{gold}. Nada é gasto."
+        ),
+        "gamblers_chest_jackpot": (
+            "Grande prêmio! O baú se abre com {payout} de ouro "
+            "— o triplo da sua aposta de {stake}! O baú se fecha, gasto."
+        ),
+        "gamblers_chest_win": (
+            "O baú estala e paga {payout} de ouro. Sua aposta de "
+            "{stake} foi bem colocada. O baú se fecha, gasto."
+        ),
+        "gamblers_chest_push": (
+            "O baú dá de ombros e devolve seus {stake} de ouro. "
+            "Sem dano, sem ganho. O baú se fecha, gasto."
+        ),
+        "gamblers_chest_loss": (
+            "O baú engole seus {stake} de ouro e se fecha "
+            "com um clique presunçoso, gasto."
+        ),
+        "gamblers_chest_cursed": (
+            "O baú engole seus {stake} de ouro — e o amaldiçoa! "
+            "Sua guarda fraqueja enquanto a maldição durar. "
+            "O baú se fecha, gasto."
+        ),
+        "gamblers_chest_left": (
+            "Você vai embora do Baú do Apostador. Ele continua pronto."
+        ),
+        # O Funileiro (escolha de remover/trocar encantamento e registro)
+        "tinker_title": "O Funileiro — retrabalhe o encantamento da sua arma",
+        "tinker_arrive": (
+            "Um Funileiro (¶) cuida de sua bancada! Ele pode remover "
+            "ou trocar o encantamento da sua arma — por ouro."
+        ),
+        "tinker_current": (
+            "Sua {weapon} carrega {enchant} ({description})."
+        ),
+        "tinker_remove": (
+            "1. Pague {cost} de ouro para remover {enchant} de {weapon}."
+        ),
+        "tinker_reroll": (
+            "2. Pague {cost} de ouro para trocar {enchant} por um "
+            "encantamento diferente."
+        ),
+        "tinker_reroll_void": (
+            "O Funileiro não conhece outro encantamento para sua "
+            "{weapon} nesta profundidade — uma troca só devolveria "
+            "o mesmo fogo."
+        ),
+        "tinker_no_weapon": (
+            "Você não carrega arma corpo a corpo para o Funileiro "
+            "trabalhar."
+        ),
+        "tinker_no_enchant": (
+            "Sua {weapon} não carrega encantamento — o Funileiro "
+            "não tem nada para remover ou trocar."
+        ),
+        "tinker_decline": (
+            "Esc recusa — nada é gasto e o Funileiro "
+            "continua pronto."
+        ),
+        "tinker_spent": (
+            "A bancada do Funileiro está guardada; ele já fez "
+            "seu trabalho neste andar."
+        ),
+        "tinker_removed": (
+            "O Funileiro remove {enchant} da sua {weapon} "
+            "por {cost} de ouro. Sua bancada silencia."
+        ),
+        "tinker_rerolled": (
+            "O Funileiro retrabalha sua {weapon}: {old} dá lugar "
+            "a {new} ({description}) por {cost} de ouro. Sua "
+            "bancada silencia."
+        ),
+        "tinker_poor": (
+            "O Funileiro quer {cost} de ouro; você tem {gold}. "
+            "Nada é gasto."
+        ),
+        "tinker_left": (
+            "Você se afasta da bancada do Funileiro. Ele continua pronto."
         ),
         # Recompra do mercador (modo de venda)
         "shop_switch_to_sell": (
@@ -1798,6 +2013,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Sustituir un encantamiento siempre pregunta antes; "
             "rechazar no cuesta nada."
         ),
+        "help_tinker": (
+            "El Remendón ({glyph}) quita el encantamiento de tu "
+            "arma o lo cambia por uno diferente, por oro, una vez."
+        ),
+        "help_tinker_ready": (
+            "Un cambio nunca devuelve el encantamiento sustituido; "
+            "rechazar no cuesta nada."
+        ),
         "help_poison": (
             "El veneno daña cada turno; la regeneración cura primero. "
             "Las pociones de salud curan el veneno."
@@ -2069,6 +2292,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "summary_imbues": "Imbuidas del Santuario de la Forja",
         "summary_secrets": "Salas secretas encontradas",
+        "summary_gambles": "Cofres del Apostador jugados",
         # Santuario de la Forja (elección de imbuir y registro)
         "forge_shrine_title": "Santuario de la Forja — imbue tu arma",
         "forge_shrine_arrive": (
@@ -2114,6 +2338,105 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "forge_shrine_left": (
             "Te apartas del Santuario de la Forja. Sigue listo."
+        ),
+        # Cofre del Apostador (elección de la apuesta y registro)
+        "gamblers_chest_title": "Cofre del Apostador — una tirada de huesos",
+        "gamblers_chest_arrive": (
+            "Un Cofre del Apostador (¢) tintinea con monedas. "
+            "Ofrece una apuesta."
+        ),
+        "gamblers_chest_offer": (
+            "Apuesta {stake} de oro en una tirada: el cofre puede "
+            "pagar el triple, la mitad más, o devolver tu apuesta "
+            "— o quedársela, y peor. Tienes {gold}."
+        ),
+        "gamblers_chest_play": (
+            "1. Apuesta {stake} de oro y tira."
+        ),
+        "gamblers_chest_decline": (
+            "Esc se marcha — no se gasta nada y el cofre "
+            "sigue listo."
+        ),
+        "gamblers_chest_poor": (
+            "El cofre quiere una apuesta de {stake} de oro; "
+            "tienes {gold}. No se gasta nada."
+        ),
+        "gamblers_chest_jackpot": (
+            "¡Premio mayor! El cofre se abre con {payout} de oro "
+            "—¡el triple de tu apuesta de {stake}! El cofre se cierra, gastado."
+        ),
+        "gamblers_chest_win": (
+            "El cofre hace clic y paga {payout} de oro. Tu "
+            "apuesta de {stake} estuvo bien puesta. El cofre se cierra, gastado."
+        ),
+        "gamblers_chest_push": (
+            "El cofre se encoge de hombros y devuelve tus "
+            "{stake} de oro. Sin daño, sin ganancia. El cofre se cierra, gastado."
+        ),
+        "gamblers_chest_loss": (
+            "El cofre se traga tus {stake} de oro y se cierra "
+            "con un clic engreído, gastado."
+        ),
+        "gamblers_chest_cursed": (
+            "El cofre se traga tus {stake} de oro — ¡y te "
+            "maldice! Tu guardia flaquea mientras dure la "
+            "maldición. El cofre se cierra, gastado."
+        ),
+        "gamblers_chest_left": (
+            "Te alejas del Cofre del Apostador. Sigue listo."
+        ),
+        # El Remendón (elección de quitar/cambiar encantamiento y registro)
+        "tinker_title": "El Remendón — rehace el encantamiento de tu arma",
+        "tinker_arrive": (
+            "¡Un Remendón (¶) atiende su banco! Puede quitar o "
+            "cambiar el encantamiento de tu arma — por oro."
+        ),
+        "tinker_current": (
+            "Tu {weapon} lleva {enchant} ({description})."
+        ),
+        "tinker_remove": (
+            "1. Paga {cost} de oro para quitar {enchant} de {weapon}."
+        ),
+        "tinker_reroll": (
+            "2. Paga {cost} de oro para cambiar {enchant} por un "
+            "encantamiento diferente."
+        ),
+        "tinker_reroll_void": (
+            "El Remendón no conoce otro encantamiento para tu "
+            "{weapon} a esta profundidad: cambiarlo solo "
+            "devolvería el mismo fuego."
+        ),
+        "tinker_no_weapon": (
+            "No llevas ningún arma cuerpo a cuerpo en la que "
+            "pueda trabajar el Remendón."
+        ),
+        "tinker_no_enchant": (
+            "Tu {weapon} no lleva ningún encantamiento: el "
+            "Remendón no tiene nada que quitar ni cambiar."
+        ),
+        "tinker_decline": (
+            "Esc rechaza — no se gasta nada y el Remendón "
+            "sigue listo."
+        ),
+        "tinker_spent": (
+            "El banco del Remendón está recogido; ya hizo su "
+            "trabajo en este piso."
+        ),
+        "tinker_removed": (
+            "El Remendón quita {enchant} de tu {weapon} "
+            "por {cost} de oro. Su banco queda en silencio."
+        ),
+        "tinker_rerolled": (
+            "El Remendón rehace tu {weapon}: {old} deja paso "
+            "a {new} ({description}) por {cost} de oro. Su "
+            "banco queda en silencio."
+        ),
+        "tinker_poor": (
+            "El Remendón quiere {cost} de oro; tienes {gold}. "
+            "No se gasta nada."
+        ),
+        "tinker_left": (
+            "Te apartas del banco del Remendón. Sigue listo."
         ),
         # Recompra del mercader (modo de venta)
         "shop_switch_to_sell": (

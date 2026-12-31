@@ -342,6 +342,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_ward_shrine": (150, 140, 255),
         "minimap_forge_shrine": (255, 150, 70),
         "chest": (255, 190, 70),
+        # Violet for the gambler's chest: no other board feature
+        # wears it, and the coin emblem + ¢ glyph carry the rest.
+        "gamblers_chest": (190, 90, 230),
         "minimap_chest": (255, 200, 80),
         "xp": (170, 120, 255),
         "feature_moss": (90, 220, 120),
@@ -360,6 +363,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
 
         "merchant": (245, 205, 80),
         "minimap_merchant": (245, 205, 80),
+
+        # Copper tan for the tinker, darker and browner than the
+        # merchant's gold; the bench silhouette, ¶ glyph, and
+        # hammer minimap marker carry the meaning.
+        "tinker": (215, 155, 95),
+        "minimap_tinker": (215, 155, 95),
 
 
         "campfire": (255, 150, 60),
@@ -409,6 +418,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_ward_shrine": _SKY_BLUE,
         "minimap_forge_shrine": _ORANGE,
         "chest": _ORANGE,
+        # Reddish purple (the Okabe-Ito violet): distinct from
+        # the orange chest; the coin emblem carries the rest.
+        "gamblers_chest": _REDDISH_PURPLE,
         "minimap_chest": _YELLOW,
         "xp": _REDDISH_PURPLE,
         # Biome-mechanic terrain: Okabe-Ito hues, but the shapes
@@ -431,6 +443,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # silhouette, $ glyph, and minimap coin carry the rest.
         "merchant": _ORANGE,
         "minimap_merchant": _ORANGE,
+
+        # Blue for the tinker: distinct from the ward's sky blue
+        # by depth, and from the merchant/forge oranges; the bench
+        # silhouette, ¶ glyph, and hammer marker carry the rest.
+        "tinker": _BLUE,
+        "minimap_tinker": _BLUE,
 
 
         # Orange: warm like fire, distinct from shrine green/blue;
@@ -481,6 +499,7 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_ward_shrine": (0, 191, 255),
         "minimap_forge_shrine": (255, 128, 0),
         "chest": (255, 165, 0),
+        "gamblers_chest": (255, 0, 255),
         "minimap_chest": (255, 215, 0),
         "xp": (255, 0, 255),
         "feature_moss": (0, 255, 128),
@@ -501,6 +520,11 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # silhouette, $ glyph, and minimap coin carry the rest.
         "merchant": _ORANGE,
         "minimap_merchant": _ORANGE,
+
+        # Bright steel blue for the tinker; the bench silhouette,
+        # ¶ glyph, and hammer marker carry the meaning.
+        "tinker": (100, 200, 255),
+        "minimap_tinker": (100, 200, 255),
 
 
         "campfire": (255, 140, 0),

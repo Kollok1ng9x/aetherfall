@@ -19,6 +19,20 @@ new power curve):
   defeats an enemy; ``thorns`` (armor) reflects 1 flat damage to a
   melee attacker while the wearer survives the hit. Ranged attacks,
   poison ticks, and traps never trigger either trait.
+* ``frostbrand`` (weapons) is a proc trait instead of a flat amount:
+  each melee hit through the bump/reach funnel — the same funnel
+  lifesteal rides — has a ``frost_chance`` (25%) to apply the
+  existing ``frozen`` status (data/status_effects.json: 2 turns,
+  turn-skipping, shatters on damage) to a surviving target. Bosses
+  resist: the chance is halved against them. A freeze can never
+  lock a target out: frozen shatters the moment damage lands, and
+  whenever frozen ends — spent or shattered — the status system
+  grants a turn of stun immunity, so the freed fighter always gets
+  at least one action before any re-freeze can stick. The proc
+  roll rides its own seeded stream (level seed +
+  :data:`FROST_STREAM_OFFSET`, mixed with the turn count and the
+  target tile, like trap disarming), so saving and reloading
+  before a hit can never re-roll it.
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -48,6 +62,11 @@ from aetherfall.core.items import Item
 
 GEAR_KINDS = ("armor", "melee_weapon")
 
+# Own RNG stream offset for the Frostbrand proc roll (see the
+# module docstring); the other level-seed offsets are taken by
+# layout/spawn/drop systems, and 38 is the amulet stream.
+FROST_STREAM_OFFSET = 39
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -60,6 +79,7 @@ class Enchantment:
     bonus: int = 0
     lifesteal: int = 0
     thorns: int = 0
+    frost_chance: float = 0.0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -108,6 +128,19 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
         min_level=4,
         description="reflects 1 damage to melee attackers",
     ),
+    Enchantment(
+        key="frostbrand",
+        prefix="Frostbrand",
+        kinds=("melee_weapon",),
+        frost_chance=0.25,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description=(
+            "25% chance to freeze on a melee hit "
+            "(halved against bosses)"
+        ),
+    ),
 )
 
 DEFAULT_DROP_SETTINGS = EnchantDropSettings()
@@ -123,6 +156,13 @@ def _int(template: dict, key: str, fallback: int, minimum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return fallback
     return max(minimum, value)
+
+
+def _chance(template: dict, key: str, fallback: float) -> float:
+    value = template.get(key, fallback)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    return min(1.0, max(0.0, float(value)))
 
 
 def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
@@ -164,6 +204,9 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                     2, _int(template, "lifesteal", fallback.lifesteal, 0)
                 ),
                 thorns=min(2, _int(template, "thorns", fallback.thorns, 0)),
+                frost_chance=_chance(
+                    template, "frost_chance", fallback.frost_chance
+                ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
                 ),
@@ -256,6 +299,7 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.enchant_score = enchantment.score_bonus
     item.lifesteal = enchantment.lifesteal
     item.thorns = enchantment.thorns
+    item.frost_chance = enchantment.frost_chance
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -289,3 +333,22 @@ def gear_base_key(kind: str, level: int) -> str:
             else "leather_armor"
         )
     return "axe" if level >= 6 else "sword" if level >= 3 else "dagger"
+
+
+def frost_proc_chance(chance: float, *, is_boss: bool) -> float:
+    """Effective Frostbrand freeze chance for one melee hit.
+
+    Bosses resist the brand: the chance is halved against them, so
+    a quarter of ordinary hits freeze a regular foe but only one in
+    eight freezes a boss. The status system's own thaw immunity
+    (core/status.py) does the rest of the anti-lock work.
+    """
+    chance = min(1.0, max(0.0, chance))
+    return chance / 2 if is_boss else chance
+
+
+def roll_frost_proc(
+    rng: random.Random, chance: float, *, is_boss: bool
+) -> bool:
+    """Roll one Frostbrand proc on ``rng`` (the caller's stream)."""
+    return rng.random() < frost_proc_chance(chance, is_boss=is_boss)
