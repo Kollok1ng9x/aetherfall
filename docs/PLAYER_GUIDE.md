@@ -253,6 +253,13 @@ automatically and drop what they replaced.
   HP once, only when you step on it hurt — at full HP it stays
   ready. A ward shrine (`§`) clears poison/stun/frozen and steadies
   you for 3 turns, once.
+- **The Merchant** (`$`, some floors from level 2): bump into the
+  merchant (or press ] beside them) to shop with the gold foes
+  drop; number keys buy, and buying is free. Press Tab in the shop
+  to switch to selling: the merchant buys back carried consumables
+  (potions, scrolls, bombs, smoke bombs, draughts) at half their
+  value, credited at once. Gear, relics, arrows, and keys can
+  never be sold, and sold items do not restock the shop.
 - **Aether Fonts** (level 2+, non-boss floors): stand on the font
   (`Ω`) and wait to channel for 3 turns while enemies keep acting.
   Taking damage or doing anything else breaks the channel; finishing
