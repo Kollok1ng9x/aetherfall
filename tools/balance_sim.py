@@ -401,6 +401,16 @@ class _Bot:
             for npc in game.npcs
             if npc.position in game.visible
         }
+        # The merchant and the tinker block their tiles the same
+        # way (bump = shop/bench, no turn spent, and neither ever
+        # moves); route around the ones the bot can see, or a
+        # bench on a frontier tile wedges the bot forever.
+        for friendly in (game.merchant, game.tinker):
+            if (
+                friendly is not None
+                and friendly.position in game.visible
+            ):
+                blocked.add(friendly.position)
         if avoid_traps:
             blocked |= {
                 trap.position
@@ -749,11 +759,14 @@ class _Bot:
 
         # Whirlwind when surrounded: it hits all 8 surrounding
         # tiles, so two or more foes there beat a single bump.
+        # The campfire truce refuses it free inside the safe zone,
+        # so only take the branch when it actually fires — falling
+        # through lets the safe-zone escape below step out first.
         if (
             len(self._surrounding(visible)) >= 2
             and self._ability_ready("whirlwind")
+            and game.whirlwind()
         ):
-            game.whirlwind()
             return
 
         # Dash answers a telegraph: i-frames make the held shot
