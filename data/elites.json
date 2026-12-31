@@ -73,6 +73,16 @@
       "ranged_attack_bonus": 1,
       "thorns_fraction": 0.5,
       "thorns_cap": 5
+    },
+    "regenerating": {
+      "name": "Regenerating",
+      "marker": "cross",
+      "description": "Mends 2 HP at the start of its turn. Poison or venom in its veins stops the mending.",
+      "weight": 1.0,
+      "hp_multiplier": 1.6,
+      "attack_bonus": 1,
+      "ranged_attack_bonus": 1,
+      "regen_per_turn": 2
     }
   }
 }

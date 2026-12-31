@@ -252,6 +252,16 @@
       170
     ]
   },
+  "mapping_scroll": {
+    "name": "Scroll of Mapping",
+    "kind": "scroll",
+    "effect": "mapping",
+    "color": [
+      140,
+      200,
+      255
+    ]
+  },
   "poison_arrows": {
     "name": "Poison Arrows",
     "kind": "ammo",
