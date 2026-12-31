@@ -102,8 +102,10 @@ def whole_floor(game):
 def test_catalog_appends_without_moving_existing_numbers():
     # Appended last in its wave: every earlier entry keeps its
     # overlay number and rotation index (the adrenaline pin from
-    # its own wave). Throwing knives appended after it in 0.49.0.
-    assert CONSUMABLE_ORDER[-2] == "mapping_scroll"
+    # its own wave). Throwing knives appended after it in 0.49.0,
+    # and the Briar Draught after them; mapping's index is unmoved.
+    assert CONSUMABLE_ORDER[-3] == "mapping_scroll"
+    assert CONSUMABLE_ORDER.index("mapping_scroll") == 7
     assert CONSUMABLE_ORDER.index("reveal_scroll") == 2
     assert spawn_keys(4, 2) == ["adrenaline_draught"]
     assert "mapping_scroll" in USABLE_CONSUMABLES

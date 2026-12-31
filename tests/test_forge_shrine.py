@@ -225,7 +225,9 @@ def test_place_forge_shrine_rules():
         ).offered_enchant
         for seed in range(40)
     }
-    assert offers == {"plus_one", "lifesteal", "frostbrand", "stormbrand"}
+    assert offers == {
+        "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand"
+    }
     # No legal enchantment at all: no shrine, rather than a dead one.
     assert (
         place_forge_shrine(
@@ -249,12 +251,12 @@ def test_resolve_forge_offer_rerolls_once_and_sticks():
     )
     assert not shrine.offer_rerolled
     # Carrying the offered enchantment: one re-roll, excluding it.
-    # (Seed 5: the draw lands on lifesteal with stormbrand in the
-    # pool; seed 0 drew it before stormbrand joined.)
+    # (Seed 7: the draw lands on lifesteal with venombrand in the
+    # pool; seed 5 drew it before venombrand joined.)
     assert (
         resolve_forge_offer(
             shrine, "plus_one", enchantments,
-            level=6, rng=random.Random(5),
+            level=6, rng=random.Random(7),
         )
         == "lifesteal"
     )
@@ -306,6 +308,7 @@ def test_generation_forge_shrines_from_level_three():
                 "lifesteal",
                 "frostbrand",
                 "stormbrand",
+                "venombrand",
             )
     # 30% chance: some floors, not every floor.
     assert 30 <= present <= 90
@@ -453,17 +456,19 @@ def test_duplicate_offer_rerolls_on_step_and_sticks():
     game.shrines = [altar]
     game.gold = 300
     game.player_move(1, 0)
-    # The forge re-rolled its offer once: the only other legal
-    # weapon enchantment at this depth.
+    # The forge re-rolled its offer once, to a different legal
+    # weapon enchantment (stormbrand, with the current pool and
+    # the game's seeded stream; it was lifesteal before
+    # venombrand joined the pool).
     assert altar.offer_rerolled
-    assert altar.offered_enchant == "lifesteal"
+    assert altar.offered_enchant == "stormbrand"
     # Closing and reopening never re-rolls or changes the offer.
     assert game.decline_forge_shrine()
     game.player_move(-1, 0)
     game.player_move(1, 0)
-    assert altar.offered_enchant == "lifesteal"
+    assert altar.offered_enchant == "stormbrand"
     assert game.choose_forge_shrine()
-    assert game.player.weapon_enchant == "lifesteal"
+    assert game.player.weapon_enchant == "stormbrand"
 
 
 def test_void_offer_when_nothing_else_is_legal():
@@ -661,7 +666,7 @@ def test_save_load_preserves_forge_shrine_offer_and_state():
     assert loaded.shrines == game.shrines
     altar = next(s for s in loaded.shrines if s.effect == "forge")
     assert altar.offered_enchant in (
-        "plus_one", "lifesteal", "frostbrand", "stormbrand"
+        "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand"
     )
     assert not altar.spent and not altar.offer_rerolled
 

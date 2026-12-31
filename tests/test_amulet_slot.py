@@ -342,7 +342,7 @@ def test_item_description_names_the_passive():
 def test_codex_counts_and_names_amulets_once_discovered():
     game = Game(seed=42)
     text = "\n".join(game.codex_lines())
-    assert "/38 items" in text
+    assert "/39 items" in text
     game.codex.items.add("gilded_amulet")
     game.codex_page = "items"
     text = "\n".join(game.codex_lines())

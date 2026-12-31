@@ -103,9 +103,12 @@ def aim(game, target):
 
 def test_catalog_appends_without_moving_existing_numbers():
     # Appended last: every earlier entry keeps its overlay number
-    # and rotation index (the pins the earlier waves set).
-    assert CONSUMABLE_ORDER[-1] == "throwing_knives"
-    assert CONSUMABLE_ORDER[-2] == "mapping_scroll"
+    # and rotation index (the pins the earlier waves set). The
+    # wave-5 Briar Draught appended after the knives in its turn;
+    # the knives' own positions are unmoved.
+    assert CONSUMABLE_ORDER[-1] == "briar_draught"
+    assert CONSUMABLE_ORDER[-2] == "throwing_knives"
+    assert CONSUMABLE_ORDER[-3] == "mapping_scroll"
     assert CONSUMABLE_ORDER.index("haste_draught") == 0
     assert CONSUMABLE_ORDER.index("reveal_scroll") == 2
     assert CONSUMABLE_ORDER.index("adrenaline_draught") == 6
@@ -369,7 +372,7 @@ def test_codex_entry_describes_the_throw():
     game.codex.discover_item("throwing_knives")
     game.codex_page = "items"
     text = "\n".join(game.codex_lines())
-    assert "/38 items" in text
+    assert "/39 items" in text
     assert "Throwing Knives" in text
     assert "no bow needed" in text
 
