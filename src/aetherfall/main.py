@@ -489,6 +489,7 @@ from aetherfall.core.hud_polish import (
     damage_forecast,
     enemy_hp_bar,
     hero_chips,
+    status_panel_origin,
 )
 from aetherfall.core.i18n import (
     translate,
@@ -9371,8 +9372,7 @@ class Game:
         add(
             f"Sound: {self.sound_label} (M toggles)  "
             f"Music: {self.music_label} (F8 toggles)  "
-            f"Fullscreen: {self.fullscreen_label} (F11 toggles)"
-
+            f"Fullscreen: {self.fullscreen_label} (F11 toggles)  "
             f"Sprite: {self.companion_label} "
             f"({self._key_text('companion')} toggles)"
         )
@@ -25727,26 +25727,35 @@ def draw(
         _left, _top, panel_width, panel_height = status_panel_rect(
             chips, cooldowns, panel_font, large_text=game.large_text
         )
-        hero_x, hero_y = game.player.position
-        panel_left = (
-            GRID_WIDTH * TILE_SIZE - panel_width - 8
-            if hero_x < GRID_WIDTH // 2
-            else 8
+        top_margin = 8
+        if boss_bar_visible:
+            low_plate = is_low_health(
+                game.player.hp, game.player.max_hp
+            )
+            bar_top = (
+                56 if game.large_text and low_plate
+                else 52 if low_plate
+                else 8
+            )
+            top_margin = bar_top + (44 if game.large_text else 36) + 8
+        # Opposite corner from the hero, lifted clear of the touch
+        # button row (bottom-right) so cooldown rows never sit
+        # underneath the Inspect/Descend buttons.
+        panel_left, panel_top = status_panel_origin(
+            board_width=GRID_WIDTH * TILE_SIZE,
+            board_height=GRID_HEIGHT * TILE_SIZE,
+            panel_width=panel_width,
+            panel_height=panel_height,
+            hero_tile=game.player.position,
+            grid_size=(GRID_WIDTH, GRID_HEIGHT),
+            top_margin=top_margin,
+            obstacles=tuple(
+                button.rect
+                for button in button_layout(
+                    GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+                )
+            ),
         )
-        if hero_y < GRID_HEIGHT // 2:
-            panel_top = GRID_HEIGHT * TILE_SIZE - panel_height - 8
-        else:
-            panel_top = 8
-            if boss_bar_visible:
-                low_plate = is_low_health(
-                    game.player.hp, game.player.max_hp
-                )
-                bar_top = (
-                    56 if game.large_text and low_plate
-                    else 52 if low_plate
-                    else 8
-                )
-                panel_top = bar_top + (44 if game.large_text else 36) + 8
         draw_status_panel(
             screen,
             panel_font,

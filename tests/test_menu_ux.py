@@ -186,3 +186,142 @@ def test_draw_menu_all_palettes_and_renderers():
                 before = (game.turn_count, game.seed, game.hero_class)
                 draw(screen, game, font, renderer=renderer, now_ms=5000)
                 assert (game.turn_count, game.seed, game.hero_class) == before
+
+
+# -- visual hierarchy: the settings block reads quieter, never unreadable ----
+
+
+def test_secondary_start_is_the_last_heading():
+    from aetherfall.core.menu import secondary_start
+
+    game = Game(seed=1234, choosing_difficulty=True)
+    lines, _options, headers, _selected = game._menu_build()
+    start = secondary_start(headers)
+    assert start == max(headers)
+    assert lines[start].startswith("MORE OPTIONS")
+    assert secondary_start(()) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [(230, 230, 235), (255, 255, 255), (200, 200, 210), (170, 170, 180)],
+)
+def test_secondary_text_keeps_aa_contrast_and_never_brightens(body):
+    from aetherfall.core.menu import MIN_SECONDARY_CONTRAST, secondary_text_color
+    from aetherfall.core.minimap import contrast_ratio
+
+    background = (18, 18, 30)  # the menu panel fill
+    dimmed = secondary_text_color(body, background)
+    assert all(d <= b for d, b in zip(dimmed, body, strict=True))
+    assert contrast_ratio(dimmed, background) >= min(
+        MIN_SECONDARY_CONTRAST, contrast_ratio(body, background)
+    )
+
+
+def test_secondary_text_is_a_real_step_dimmer_for_normal_text():
+    from aetherfall.core.menu import secondary_text_color
+
+    body = (230, 230, 235)
+    assert secondary_text_color(body, (18, 18, 30)) != body
+
+
+def test_large_text_menu_is_never_dimmed():
+    from aetherfall.core.menu import secondary_text_color
+
+    # Large text is the high-contrast mode: full white stays full white.
+    assert secondary_text_color(
+        (255, 255, 255), (0, 0, 0), large_text=True
+    ) == (255, 255, 255)
+
+
+def test_unreadable_body_color_is_returned_unchanged():
+    from aetherfall.core.menu import secondary_text_color
+
+    # Already below AA on this background: dimming could only make it worse.
+    assert secondary_text_color((40, 40, 50), (18, 18, 30)) == (40, 40, 50)
+
+
+def test_sound_music_fullscreen_sprite_settings_are_separated():
+    game = Game(seed=1234, choosing_difficulty=True)
+    line = next(
+        row for row in game.difficulty_menu_lines()
+        if row.startswith("Sound:")
+    )
+    # Regression: a stray blank line between two f-strings once glued
+    # these together as "(F11 toggles)Sprite: ...".
+    assert "(F11 toggles)  Sprite:" in line
+    assert "toggles)Sprite" not in line
+
+
+@pytest.mark.parametrize("large_text", [False, True])
+def test_menu_still_draws_with_hierarchy(large_text):
+    game = Game(seed=1234, choosing_difficulty=True)
+    if large_text:
+        game.toggle_large_text()
+    screen = pygame.Surface(BOARD)
+    draw(screen, game, pygame.font.SysFont(None, 20), renderer="sprites")
+    assert screen.get_at((BOARD[0] // 2, 60)) != (0, 0, 0, 255)
+
+
+# -- cached static backdrop: faster, pixel-identical ----------------------
+
+
+@pytest.mark.parametrize("sprites_mode", [True, False])
+def test_cached_backdrop_layer_is_pixel_identical_to_direct_paint(
+    sprites_mode,
+):
+    from aetherfall import menu_render
+    from aetherfall.core.palette import (
+        PALETTE_COLORBLIND,
+        PALETTE_DEFAULT,
+        PALETTE_HIGH_CONTRAST,
+    )
+    from aetherfall.core.title_backdrop import backdrop_tiles
+
+    size = (GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE + HUD_HEIGHT)
+    tiles = backdrop_tiles(*size)
+    for palette in (PALETTE_DEFAULT, PALETTE_COLORBLIND, PALETTE_HIGH_CONTRAST):
+        direct = pygame.Surface(size)
+        menu_render._paint_backdrop_tiles(
+            direct, tiles, board_size=size, palette=palette,
+            sprites_mode=sprites_mode,
+        )
+        cached = menu_render._static_backdrop(
+            tiles, board_size=size, palette=palette,
+            sprites_mode=sprites_mode,
+        )
+        assert pygame.image.tobytes(cached, "RGB") == pygame.image.tobytes(
+            direct, "RGB"
+        )
+        # Built once, then reused (that is the whole speedup).
+        assert menu_render._static_backdrop(
+            tiles, board_size=size, palette=palette,
+            sprites_mode=sprites_mode,
+        ) is cached
+
+
+def test_menu_frame_is_identical_with_cold_and_warm_caches():
+    from aetherfall import menu_render
+
+    font = pygame.font.SysFont(None, 20)
+    game = Game(seed=1234, choosing_difficulty=True)
+    cold, warm = pygame.Surface(BOARD), pygame.Surface(BOARD)
+    menu_render._STATIC_LAYERS.clear()
+    draw(cold, game, font, renderer="sprites", now_ms=4321)
+    assert menu_render._STATIC_LAYERS  # the first frame filled the cache
+    draw(warm, game, font, renderer="sprites", now_ms=4321)
+    assert pygame.image.tobytes(cold, "RGB") == pygame.image.tobytes(
+        warm, "RGB"
+    )
+
+
+def test_static_layer_cache_stays_bounded():
+    from aetherfall import menu_render
+
+    menu_render._STATIC_LAYERS.clear()
+    for index in range(menu_render._STATIC_LAYER_CAP * 3):
+        menu_render._cached_layer(
+            ("probe", index), lambda: pygame.Surface((2, 2))
+        )
+        assert len(menu_render._STATIC_LAYERS) <= menu_render._STATIC_LAYER_CAP
+    menu_render._STATIC_LAYERS.clear()

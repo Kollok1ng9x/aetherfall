@@ -297,3 +297,70 @@ def damage_forecast(
         status_turns=0 if lethal else max(0, int(status_turns)),
         shatters_frozen=bool(target_frozen) and not lethal,
     )
+
+
+# -- status panel placement ------------------------------------------------
+
+PANEL_EDGE = 8  # px gap between the status panel and the board edge
+PANEL_CLEARANCE = 6  # px kept free between the panel and an obstacle
+
+Rect = tuple[int, int, int, int]  # (left, top, width, height)
+
+
+def rects_overlap(a: Rect, b: Rect) -> bool:
+    """True when two ``(left, top, width, height)`` rects share pixels."""
+    return (
+        a[0] < b[0] + b[2]
+        and b[0] < a[0] + a[2]
+        and a[1] < b[1] + b[3]
+        and b[1] < a[1] + a[3]
+    )
+
+
+def status_panel_origin(
+    *,
+    board_width: int,
+    board_height: int,
+    panel_width: int,
+    panel_height: int,
+    hero_tile: tuple[int, int],
+    grid_size: tuple[int, int],
+    top_margin: int = PANEL_EDGE,
+    obstacles: tuple[Rect, ...] = (),
+) -> tuple[int, int]:
+    """Top-left of the buff/cooldown panel: the corner opposite the hero.
+
+    The panel sits in the board quadrant diagonally away from the
+    hero so it never covers the fight. ``top_margin`` is where a
+    top-anchored panel starts (lower while a boss bar is latched).
+    A bottom-anchored panel is lifted above any ``obstacles`` it
+    would overlap -- the touch/mouse button row lives in the
+    bottom-right corner, so a hero in the top-left quadrant used to
+    park the cooldown rows underneath the Inspect/Descend buttons.
+    Pure: the same inputs always give the same origin.
+    """
+    hero_x, hero_y = hero_tile
+    grid_width, grid_height = grid_size
+    left = (
+        board_width - panel_width - PANEL_EDGE
+        if hero_x < grid_width // 2
+        else PANEL_EDGE
+    )
+    if hero_y >= grid_height // 2:
+        return left, top_margin
+    top = board_height - panel_height - PANEL_EDGE
+    # Each lift moves the panel strictly upward, so at most one pass
+    # per obstacle is needed; the bound just keeps this obviously finite.
+    for _ in range(len(obstacles) + 1):
+        hit = next(
+            (
+                box
+                for box in obstacles
+                if rects_overlap((left, top, panel_width, panel_height), box)
+            ),
+            None,
+        )
+        if hit is None:
+            break
+        top = hit[1] - panel_height - PANEL_CLEARANCE
+    return left, max(top_margin, top)
