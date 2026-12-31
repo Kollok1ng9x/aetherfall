@@ -61,18 +61,21 @@ def test_level_curve_and_rank_thresholds():
 def test_chest_loot_is_deterministic_and_scales_with_depth():
     first = choose_chest_loot(1234, 5)
     assert first == choose_chest_loot(1234, 5)
-    assert first["gear_key"] in ("sword", "axe", "chainmail", "plate_armor")
+    assert first["gear_key"] in (
+        "sword", "axe", "chainmail", "plate_armor", "spear", "war_spear",
+    )
     assert first["consumables"] == [
         "greater_health_potion", "regeneration_potion",
     ]
     assert first["arrows"] == 6
     deep = choose_chest_loot(1234, 15)
-    assert deep["gear_key"] in ("axe", "plate_armor")
+    assert deep["gear_key"] in ("axe", "plate_armor", "war_spear")
     # First boss never pays the weakest tier: base tier is index 1.
     for seed in range(20):
         loot = choose_chest_loot(seed, 5)
         assert loot["gear_key"] in (
             "sword", "axe", "chainmail", "plate_armor",
+            "spear", "war_spear",
         )
 
 

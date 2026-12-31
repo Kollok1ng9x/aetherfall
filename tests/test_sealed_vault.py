@@ -14,6 +14,7 @@ from aetherfall.core.leveling import (
     ARMOR_TIERS,
     CHEST_ARROWS,
     CHEST_CONSUMABLES,
+    SPEAR_TIERS,
     WEAPON_TIERS,
 )
 from aetherfall.core.map_gen import FLOOR, WALL, generate_dungeon
@@ -169,7 +170,9 @@ def test_core_placement_gates():
 
 
 def test_core_loot_is_above_tier():
-    above_tier = set(WEAPON_TIERS[1:]) | set(ARMOR_TIERS[1:])
+    above_tier = (
+        set(WEAPON_TIERS[1:]) | set(ARMOR_TIERS[1:]) | set(SPEAR_TIERS[1:])
+    )
     for level in range(3, 16):
         for seed in range(20):
             grid, rooms = generate_dungeon(seed=seed)

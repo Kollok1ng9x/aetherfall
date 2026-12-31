@@ -29,6 +29,7 @@ from aetherfall.core.leveling import (
     ARMOR_TIERS,
     CHEST_ARROWS,
     CHEST_CONSUMABLES,
+    SPEAR_TIERS,
     WEAPON_TIERS,
 )
 from aetherfall.core.map_gen import FLOOR, generate_dungeon, is_walkable
@@ -188,13 +189,13 @@ def test_gold_drop_boost_pays_more_often():
 def test_curse_chest_loot_follows_boss_chest_rules():
     loot = roll_curse_chest_loot(seed=1234, level=4)
     assert loot == roll_curse_chest_loot(seed=1234, level=4)
-    assert loot["gear_key"] in WEAPON_TIERS + ARMOR_TIERS
+    assert loot["gear_key"] in WEAPON_TIERS + ARMOR_TIERS + SPEAR_TIERS
     assert loot["consumables"] == list(CHEST_CONSUMABLES)
     assert loot["arrows"] == CHEST_ARROWS
     # Depth-4 gear is never the weakest tier (the first boss's band).
     for seed in range(200):
         gear = roll_curse_chest_loot(seed=seed, level=4)["gear_key"]
-        assert gear not in (WEAPON_TIERS[0], ARMOR_TIERS[0])
+        assert gear not in (WEAPON_TIERS[0], ARMOR_TIERS[0], SPEAR_TIERS[0])
 
 
 def test_place_curse_chest_rules():

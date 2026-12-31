@@ -83,8 +83,9 @@ def test_button_mapping_covers_required_actions():
     assert state.button_down(6) == GamepadIntent("help")
     assert state.button_down(7) == GamepadIntent("pause")
     assert state.button_down(8) == GamepadIntent("potion")
-    # Guide/extra buttons are unmapped, never errors.
-    assert state.button_down(9) is None
+    # R3 is the fixed screenshot button (not a remappable intent);
+    # buttons past it stay unmapped, never errors.
+    assert state.button_down(9) == GamepadIntent("screenshot")
     assert state.button_down(99) is None
     assert set(BUTTON_INTENTS.values()) == {
         "confirm", "cancel", "target", "wait", "inventory",
@@ -409,4 +410,4 @@ def test_help_documents_gamepad():
     assert "Gamepad: dpad/stick move (hold to repeat);" in text
     assert "A confirm/descend, B cancel, X target, Y wait," in text
     assert "LB inventory, RB bow, Back help, Start menu," in text
-    assert "L3 potion." in text
+    assert "L3 potion, R3 screenshot." in text

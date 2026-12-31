@@ -402,7 +402,9 @@ def test_vault_enchanted_loot_from_level_five():
         elif loot[0].enchant:
             enchanted += 1
             assert loot[0].kind in ("armor", "melee_weapon")
-            assert loot[0].key in ("axe", "plate_armor")  # level 6 tier
+            assert loot[0].key in (
+                "axe", "plate_armor", "war_spear",
+            )  # level 6 tier
         else:
             consumable += 1
             assert loot[0].key in ("arrows", "stun_bomb")

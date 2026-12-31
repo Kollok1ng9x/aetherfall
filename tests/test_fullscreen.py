@@ -155,7 +155,7 @@ def test_f11_works_on_menu_in_game_overlay_and_seed_entry():
     handle_key(pygame.K_F11, game)
     assert not game.fullscreen and game.overlay == "inventory"
     assert game.turn_count == turns
-    assert any("F11 fullscreen" in line for line in game.help_lines())
+    assert any("F11 full, F12 shot" in line for line in game.help_lines())
 
 
 def test_fullscreen_cli_flags_and_survives_restart_and_load(

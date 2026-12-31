@@ -142,11 +142,13 @@ def test_format_and_export_log(tmp_path):
     assert not path.with_suffix(".txt.tmp").exists()
 
 
-def test_f12_exports_free_with_context(tmp_path):
+def test_export_key_exports_free_with_context(tmp_path):
     path = tmp_path / "log-export.txt"
     game = Game(seed=1234, log_export_path=path)
     turns = game.turn_count
-    handle_key(pygame.K_F12, game)
+    # Menu is the export_log action's default key (F12 held it
+    # until the screenshot key took that key in 0.45.0).
+    handle_key(pygame.K_MENU, game)
     assert game.turn_count == turns
     text = path.read_text(encoding="utf-8")
     assert "Seed: 1234." in text
@@ -156,7 +158,7 @@ def test_f12_exports_free_with_context(tmp_path):
     # Menu fixed key works too.
     menu_path = tmp_path / "menu-log.txt"
     menu = Game(seed=1, choosing_difficulty=True, log_export_path=menu_path)
-    handle_key(pygame.K_F12, menu)
+    handle_key(pygame.K_MENU, menu)
     assert menu_path.exists()
     assert menu.choosing_difficulty
 
@@ -315,9 +317,8 @@ def test_seed_entry_remapped_cancel_and_confirm():
 def test_help_and_menu_advertise_accessibility_keys():
     game = Game(seed=42)
     help_text = "\n".join(game.help_lines())
-    assert "anim F10" in help_text
-    assert "log F12" in help_text
+    assert "F10, F11 full, F12 shot, log Menu." in help_text
     menu = Game(seed=42, choosing_difficulty=True)
     menu_text = "\n".join(menu.difficulty_menu_lines())
     assert "Animation: 100%" in menu_text
-    assert "F12 log" in menu_text
+    assert "F12 shot" in menu_text

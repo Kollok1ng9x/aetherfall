@@ -9,8 +9,11 @@ from aetherfall.core.ascension import (
     MAX_ASCENSION,
     ascension_label,
     ascension_modifiers,
+    ascension_potion_heal,
+    ascension_short_text,
     ascension_stack_text,
     effective_settings,
+    next_unlock_text,
     normalize_ascension,
     unlocked_ascension,
 )
@@ -200,7 +203,7 @@ def test_save_roundtrip_old_and_corrupt():
     old = dict(data)
     del old["ascension"]
     assert Game.from_save_data(old).ascension == 0
-    for bad in (6, -1, "3", True):
+    for bad in (MAX_ASCENSION + 1, -1, "3", True):
         corrupt = dict(data, ascension=bad)
         with pytest.raises(SaveError):
             Game.from_save_data(corrupt)
@@ -248,3 +251,161 @@ def test_menu_and_help_fit_at_max_tier():
                 line, text_max_width(large), lambda t, f=font: f.size(t)[0]
             ):
                 assert font.size(row)[0] <= text_max_width(large), row
+
+
+# -- Tier 6: Bitter Draughts ------------------------------------------------
+
+
+def test_tier_six_definition_and_stacking():
+    assert MAX_ASCENSION == 6
+    assert ascension_label(6) == "Ascension 6 — Bitter Draughts"
+    mods = ascension_modifiers(6)
+    assert mods.potion_heal_fraction == pytest.approx(0.8)
+    # Every lower rung still stacks underneath it.
+    assert mods.enemy_hp_flat == 2
+    assert mods.descend_heal_delta == -1
+    assert mods.healing_potions_delta == -1
+    assert mods.elite_chance_bonus == pytest.approx(0.08)
+    assert mods.enemy_attack_flat == 1
+    assert mods.boss_hp_fraction == pytest.approx(0.20)
+    assert mods.extra_spawn_level_delta == -1
+    # Tier 5 and below leave potion strength alone.
+    assert ascension_modifiers(5).potion_heal_fraction == 1.0
+    assert ascension_modifiers(0).potion_heal_fraction == 1.0
+    text = ascension_stack_text(6)
+    assert "restore 20% less" in text
+    assert "Heavy Blows" not in text  # descriptions, not names
+    assert "+2 HP" in text and "Elite" in text
+    assert ascension_short_text(6).endswith("potions heal -20%")
+    assert "potions heal" not in ascension_short_text(5)
+
+
+def test_tier_six_unlock_depth():
+    assert unlocked_ascension(29) == 5
+    assert unlocked_ascension(30) == 6
+    assert unlocked_ascension(99) == MAX_ASCENSION
+    assert "Ascension 6 unlocks at best depth 30" in next_unlock_text(25)
+    assert next_unlock_text(30) == "All ascension tiers unlocked."
+
+
+def test_ascension_potion_heal_math():
+    assert ascension_potion_heal(15, 6) == 12  # 15 * 0.8
+    assert ascension_potion_heal(20, 6) == 16
+    assert ascension_potion_heal(15, 5) == 15
+    assert ascension_potion_heal(15, 0) == 15
+    assert ascension_potion_heal(999, 6) == 999  # full-heal sentinel
+    assert ascension_potion_heal(1, 6) == 1  # floored, never zero
+
+
+def _drink(game):
+    game.enemies = []
+    game.player.hp = game.player.max_hp - 20
+    game.inventory = {"health_potion": 1}
+    before = game.player.hp
+    game.use_potion()
+    return game.player.hp - before
+
+
+def test_tier_six_potions_heal_less_in_play():
+    assert _drink(Game(seed=42, ascension=5)) == 15
+    assert _drink(Game(seed=42, ascension=6)) == 12
+
+
+def test_tier_six_stacks_with_thirst_curse():
+    # Seed 2 at depth 4 rolls the Thirst curse (see
+    # test_cursed_floors.CURSE_SEEDS); ascension never moves the
+    # layout or the curse roll, only the heal numbers.
+    game = Game(seed=2, ascension=6)
+    while game.level < 4:
+        game.player.position = game.stairs
+        game.descend()
+    assert game.floor_curse is not None
+    assert game.floor_curse.key == "thirst"
+    # 15 HP potion: Thirst takes it to 11, tier 6 then to 8.
+    assert _drink(game) == 8
+
+
+def test_menu_cycle_tier_six_unlock(tmp_path):
+    path = tmp_path / "records.json"
+    update_record(path, "normal", depth=25, kills=5)
+    game = Game(seed=1, choosing_difficulty=True, records_path=path)
+    assert game.unlocked_ascension == 5
+    for _ in range(5):
+        assert game.cycle_ascension(1)
+    assert game.ascension == 5
+    assert not game.cycle_ascension(1)  # tier 6 locked at depth 25
+    assert "Ascension 6 unlocks at best depth 30" in "\n".join(
+        game.difficulty_menu_lines()
+    )
+    update_record(path, "normal", depth=30, kills=5)
+    game = Game(seed=1, choosing_difficulty=True, records_path=path)
+    assert game.unlocked_ascension == 6
+    for _ in range(6):
+        assert game.cycle_ascension(1)
+    assert game.ascension == 6
+    assert not game.cycle_ascension(1)  # already at the top
+    menu = "\n".join(game.difficulty_menu_lines())
+    assert "Ascension 6 — Bitter Draughts" in menu
+
+
+def test_tier_six_records_roundtrip(tmp_path):
+    path = tmp_path / "records.json"
+    update = update_record(
+        path, "normal", depth=31, kills=40, ascension=6
+    )
+    assert update.is_new_ascension_best
+    assert load_ascension_records(path)["normal"][6].depth == 31
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["ascension_records"]["normal"]["6"]["depth"] == 31
+
+
+def test_records_loader_accepts_tier_six_rejects_seven(tmp_path):
+    path = tmp_path / "records.json"
+    path.write_text(
+        json.dumps(
+            {
+                "format": "aetherfall-records",
+                "version": 1,
+                "records": {},
+                "ascension_records": {
+                    "normal": {
+                        "5": {"depth": 26, "kills": 3},
+                        "6": {"depth": 31, "kills": 8},
+                        "7": {"depth": 40, "kills": 9},
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_ascension_records(path) == {
+        "normal": {
+            5: BestRecord(depth=26, kills=3),
+            6: BestRecord(depth=31, kills=8),
+        }
+    }
+
+
+def test_save_roundtrip_tier_six():
+    game = Game(seed=42, ascension=6)
+    data = game.to_save_data()
+    assert data["ascension"] == 6
+    assert Game.from_save_data(data).ascension == 6
+
+
+def test_tier_six_in_summary_and_records_lines(tmp_path):
+    path = tmp_path / "records.json"
+    game = Game(seed=42, ascension=6, records_path=path)
+    assert " A6 |" in game.share_summary_line()
+    game.player.hp = 0
+    game._announce_death()
+    assert load_ascension_records(path)["normal"][6].depth == game.level
+    assert "Normal A6" in game.run_summary()
+    records_text = "\n".join(game.records_lines())
+    assert "Normal A6: best: depth" in records_text
+
+
+def test_cli_flag_tier_six():
+    assert parse_cli_args(["--ascension", "6"]).ascension == 6
+    with pytest.raises(SystemExit):
+        parse_cli_args(["--ascension", "7"])

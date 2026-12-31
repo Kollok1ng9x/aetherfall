@@ -76,14 +76,19 @@ def test_non_weapon_cannot_be_equipped_and_bow_is_not_melee():
 
 
 def test_weapon_spawns_every_level_and_improves_with_depth():
-    expected = {1: "dagger", 2: "dagger", 3: "sword", 5: "sword",
-                6: "axe", 10: "axe"}
-    for level, key in expected.items():
+    # The floor's one weapon is the band's classic, or its spear
+    # (same band, rolled on the spear stream — see core/leveling.py).
+    expected = {
+        1: ("dagger", "short_spear"), 2: ("dagger", "short_spear"),
+        3: ("sword", "spear"), 5: ("sword", "spear"),
+        6: ("axe", "war_spear"), 10: ("axe", "war_spear"),
+    }
+    for level, keys in expected.items():
         game = Game(seed=42)
         game.level = level
         game._generate_level()
         weapons = [i for i in game.items if i.kind == "melee_weapon"]
-        assert len(weapons) == 1 and weapons[0].key == key, level
+        assert len(weapons) == 1 and weapons[0].key in keys, level
         positions = [i.position for i in game.items]
         assert len(positions) == len(set(positions))
 
