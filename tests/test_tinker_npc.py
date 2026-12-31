@@ -333,9 +333,12 @@ def test_reroll_swaps_for_a_different_enchantment():
     game.gold = 300
     game.player_move(1, 0)
     assert game.choose_tinker_reroll()
-    # The melee pool at level 8 is plus_one/lifesteal/frostbrand;
-    # carrying lifesteal, the reroll lands on one of the others.
-    assert game.player.weapon_enchant in ("plus_one", "frostbrand")
+    # The melee pool at level 8 is plus_one/lifesteal/frostbrand/
+    # stormbrand; carrying lifesteal, the reroll lands on one of
+    # the others.
+    assert game.player.weapon_enchant in (
+        "plus_one", "frostbrand", "stormbrand"
+    )
     assert game.player.weapon_lifesteal == 0
     if game.player.weapon_enchant == "plus_one":
         assert game.player.weapon_name == "Axe +1"
@@ -390,7 +393,9 @@ def test_declining_first_never_changes_the_reroll():
     for decline_first in (False, True):
         game = open_game()
         game.level = 9
-        game.seed = 777
+        # Seed 10: the reroll lands on lifesteal with stormbrand
+        # in the pool (seed 777 drew it before stormbrand joined).
+        game.seed = 10
         arm(game, "axe", "plus_one")
         game.tinker = bench()
         game.gold = 500

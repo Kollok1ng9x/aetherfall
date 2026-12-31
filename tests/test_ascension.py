@@ -7,17 +7,22 @@ import pytest
 
 from aetherfall.core.ascension import (
     MAX_ASCENSION,
+    MIN_VISION_RADIUS,
     ascension_label,
     ascension_modifiers,
     ascension_potion_heal,
     ascension_short_text,
     ascension_stack_text,
+    ascension_vision_radius,
     effective_settings,
     next_unlock_text,
     normalize_ascension,
     unlocked_ascension,
 )
+from aetherfall.core.cursed_floors import curse_for_key
+from aetherfall.core.depth_events import event_for_key
 from aetherfall.core.difficulty import difficulty_settings
+from aetherfall.core.fov import compute_fov
 from aetherfall.core.records import (
     BestRecord,
     load_ascension_records,
@@ -257,7 +262,6 @@ def test_menu_and_help_fit_at_max_tier():
 
 
 def test_tier_six_definition_and_stacking():
-    assert MAX_ASCENSION == 6
     assert ascension_label(6) == "Ascension 6 — Bitter Draughts"
     mods = ascension_modifiers(6)
     assert mods.potion_heal_fraction == pytest.approx(0.8)
@@ -285,7 +289,8 @@ def test_tier_six_unlock_depth():
     assert unlocked_ascension(30) == 6
     assert unlocked_ascension(99) == MAX_ASCENSION
     assert "Ascension 6 unlocks at best depth 30" in next_unlock_text(25)
-    assert next_unlock_text(30) == "All ascension tiers unlocked."
+    # Tier 7 now waits above tier 6 (see the tier-7 block below).
+    assert "Ascension 7 unlocks at best depth 35" in next_unlock_text(30)
 
 
 def test_ascension_potion_heal_math():
@@ -359,7 +364,7 @@ def test_tier_six_records_roundtrip(tmp_path):
     assert data["ascension_records"]["normal"]["6"]["depth"] == 31
 
 
-def test_records_loader_accepts_tier_six_rejects_seven(tmp_path):
+def test_records_loader_accepts_tier_six(tmp_path):
     path = tmp_path / "records.json"
     path.write_text(
         json.dumps(
@@ -371,7 +376,6 @@ def test_records_loader_accepts_tier_six_rejects_seven(tmp_path):
                     "normal": {
                         "5": {"depth": 26, "kills": 3},
                         "6": {"depth": 31, "kills": 8},
-                        "7": {"depth": 40, "kills": 9},
                     },
                 },
             }
@@ -407,5 +411,214 @@ def test_tier_six_in_summary_and_records_lines(tmp_path):
 
 def test_cli_flag_tier_six():
     assert parse_cli_args(["--ascension", "6"]).ascension == 6
+
+
+# -- Tier 7: Fading Light ---------------------------------------------------
+
+
+def test_tier_seven_definition_and_stacking():
+    assert MAX_ASCENSION == 7
+    assert ascension_label(7) == "Ascension 7 — Fading Light"
+    mods = ascension_modifiers(7)
+    assert mods.vision_radius_delta == -1
+    # Every lower rung still stacks underneath it.
+    assert mods.enemy_hp_flat == 2
+    assert mods.descend_heal_delta == -1
+    assert mods.healing_potions_delta == -1
+    assert mods.elite_chance_bonus == pytest.approx(0.08)
+    assert mods.enemy_attack_flat == 1
+    assert mods.boss_hp_fraction == pytest.approx(0.20)
+    assert mods.extra_spawn_level_delta == -1
+    assert mods.potion_heal_fraction == pytest.approx(0.8)
+    # Tier 6 and below leave sight alone.
+    assert ascension_modifiers(6).vision_radius_delta == 0
+    assert ascension_modifiers(0).vision_radius_delta == 0
+    text = ascension_stack_text(7)
+    assert "vision radius is 1 less" in text
+    assert "restore 20% less" in text  # tier 6 still in the stack
+    assert ascension_short_text(7).endswith("vision -1")
+    assert "vision" not in ascension_short_text(6)
+
+
+def test_tier_seven_unlock_depth():
+    assert unlocked_ascension(34) == 6
+    assert unlocked_ascension(35) == 7
+    assert unlocked_ascension(99) == MAX_ASCENSION
+    assert "Ascension 7 unlocks at best depth 35" in next_unlock_text(30)
+    assert next_unlock_text(35) == "All ascension tiers unlocked."
+
+
+def test_vision_radius_math():
+    # Off below tier 7: the radius passes through untouched.
+    assert ascension_vision_radius(8, 0) == 8
+    assert ascension_vision_radius(8, 6) == 8
+    assert ascension_vision_radius(5, 6) == 5
+    # On at tier 7: exactly one less sight.
+    assert ascension_vision_radius(8, 7) == 7
+    # Composition: the delta lands after the darkness caps (the
+    # Darkness event / Gloom curse cap of 5, which is also what
+    # Eternal Night forces), so it stacks instead of vanishing.
+    assert ascension_vision_radius(5, 7) == 4
+    # The floor: Fading Light can never blind the hero.
+    assert MIN_VISION_RADIUS == 2
+    assert ascension_vision_radius(3, 7) == MIN_VISION_RADIUS
+    assert ascension_vision_radius(2, 7) == MIN_VISION_RADIUS
+
+
+def _sight(game):
+    """The visible set ``game`` computes for its current floor."""
+    game._update_fov()
+    return game.visible
+
+
+def _expected_sight(game, radius):
+    return compute_fov(game.grid, game.player.position, radius)
+
+
+def test_tier_seven_vision_in_game():
+    classic = Game(seed=42, ascension=6)
+    classic.floor_event = None
+    classic.floor_curse = None
+    assert _sight(classic) == _expected_sight(classic, 8)
+    faded = Game(seed=42, ascension=7)
+    faded.floor_event = None
+    faded.floor_curse = None
+    assert _sight(faded) == _expected_sight(faded, 7)
+    # Never more sight (on this seed the spawn room's walls cap
+    # both radii to the same set; the exact-set checks above are
+    # the binding ones).
+    assert faded.visible <= classic.visible
+    # Vision is not generation: the dungeon itself is unchanged.
+    assert faded.grid == classic.grid
+
+
+def test_tier_seven_stacks_with_darkness_event_and_gloom():
+    for tier, dark_radius in ((6, 5), (7, 4)):
+        game = Game(seed=42, ascension=tier)
+        game.floor_event = event_for_key("darkness")
+        game.floor_curse = None
+        assert _sight(game) == _expected_sight(game, dark_radius)
+        game.floor_event = None
+        game.floor_curse = curse_for_key("gloom")
+        assert _sight(game) == _expected_sight(game, dark_radius)
+        # Both caps at once: the cap is still 5, the delta still 1.
+        game.floor_event = event_for_key("darkness")
+        assert _sight(game) == _expected_sight(game, dark_radius)
+
+
+def test_tier_seven_stacks_with_eternal_night_week():
+    # Eternal Night forces the darkness event on every floor; a
+    # tier-7 weekly run sees at the darkness cap minus one.
+    from datetime import date
+
+    game = Game(seed=7, choosing_difficulty=True, ascension=7)
+    game.start_weekly(date(2026, 1, 19))  # 2026-W04, eternal_night
+    assert game.weekly_modifier.key == "eternal_night"
+    game.choose_difficulty("normal")
+    game.level = 2
+    game._generate_level()
+    assert game.floor_event is not None
+    assert game.floor_event.key == "darkness"
+    assert _sight(game) == _expected_sight(game, 4)
+
+
+def test_tier_seven_aether_lens_still_pierces():
+    # The Lens (+2 sight) applies after Fading Light, exactly as
+    # it applies after the darkness caps.
+    game = Game(seed=42, ascension=7)
+    game.floor_event = None
+    game.floor_curse = None
+    game.relic_key = "aether_lens"
+    assert _sight(game) == _expected_sight(game, 9)
+    game.floor_event = event_for_key("darkness")
+    assert _sight(game) == _expected_sight(game, 6)  # 5 - 1 + 2
+
+
+def test_menu_cycle_tier_seven_unlock(tmp_path):
+    path = tmp_path / "records.json"
+    update_record(path, "normal", depth=30, kills=5)
+    game = Game(seed=1, choosing_difficulty=True, records_path=path)
+    assert game.unlocked_ascension == 6
+    for _ in range(6):
+        assert game.cycle_ascension(1)
+    assert game.ascension == 6
+    assert not game.cycle_ascension(1)  # tier 7 locked at depth 30
+    assert "Ascension 7 unlocks at best depth 35" in "\n".join(
+        game.difficulty_menu_lines()
+    )
+    update_record(path, "normal", depth=35, kills=5)
+    game = Game(seed=1, choosing_difficulty=True, records_path=path)
+    assert game.unlocked_ascension == 7
+    for _ in range(7):
+        assert game.cycle_ascension(1)
+    assert game.ascension == 7
+    assert not game.cycle_ascension(1)  # already at the top
+    menu = "\n".join(game.difficulty_menu_lines())
+    assert "Ascension 7 — Fading Light" in menu
+
+
+def test_tier_seven_records_roundtrip(tmp_path):
+    path = tmp_path / "records.json"
+    update = update_record(
+        path, "normal", depth=36, kills=44, ascension=7
+    )
+    assert update.is_new_ascension_best
+    assert load_ascension_records(path)["normal"][7].depth == 36
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["ascension_records"]["normal"]["7"]["depth"] == 36
+
+
+def test_records_loader_accepts_tier_seven_rejects_eight(tmp_path):
+    path = tmp_path / "records.json"
+    path.write_text(
+        json.dumps(
+            {
+                "format": "aetherfall-records",
+                "version": 1,
+                "records": {},
+                "ascension_records": {
+                    "normal": {
+                        "6": {"depth": 31, "kills": 8},
+                        "7": {"depth": 40, "kills": 9},
+                        "8": {"depth": 45, "kills": 10},
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_ascension_records(path) == {
+        "normal": {
+            6: BestRecord(depth=31, kills=8),
+            7: BestRecord(depth=40, kills=9),
+        }
+    }
+
+
+def test_save_roundtrip_tier_seven():
+    game = Game(seed=42, ascension=7)
+    data = game.to_save_data()
+    assert data["ascension"] == 7
+    assert Game.from_save_data(data).ascension == 7
+    # A pre-tier-7 save (no field at all) still loads at tier 0.
+    old = dict(data)
+    del old["ascension"]
+    assert Game.from_save_data(old).ascension == 0
+
+
+def test_tier_seven_in_summary_and_records_lines(tmp_path):
+    path = tmp_path / "records.json"
+    game = Game(seed=42, ascension=7, records_path=path)
+    assert " A7 |" in game.share_summary_line()
+    game.player.hp = 0
+    game._announce_death()
+    assert load_ascension_records(path)["normal"][7].depth == game.level
+    assert "Normal A7" in game.run_summary()
+    records_text = "\n".join(game.records_lines())
+    assert "Normal A7: best: depth" in records_text
+
+
+def test_cli_flag_tier_seven():
+    assert parse_cli_args(["--ascension", "7"]).ascension == 7
     with pytest.raises(SystemExit):
-        parse_cli_args(["--ascension", "7"])
+        parse_cli_args(["--ascension", "8"])

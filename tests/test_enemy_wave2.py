@@ -341,8 +341,16 @@ def test_wave2_sprites_glyphs_and_palette_colors(screen, font):
             signatures[key] = signature(fighter, mode)
         assert len(set(signatures.values())) == len(signatures), mode
     initials = [t["name"][:1] for t in templates.values()]
-    for initial in "MB":
+    for initial in "B":
         assert initials.count(initial) == 1
+    # "M" is shared by the Murk Splitter and the Mimic (the
+    # chest mimic, core/mimic_chests.py); their shapes-mode
+    # signatures still differ by color, as the distinctness
+    # assertion above verifies.
+    m_names = [
+        t["name"] for t in templates.values() if t["name"].startswith("M")
+    ]
+    assert sorted(m_names) == ["Mimic", "Murk Splitter"]
     # "R" is shared by the Rift Caller and the boss Rime Revenant
     # (third-boss merge); their shapes-mode signatures still differ
     # by color, as the distinctness assertion above verifies.

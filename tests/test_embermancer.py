@@ -317,7 +317,7 @@ def test_ember_marks_save_roundtrip_legacy_and_corrupt():
 def test_codex_entry_for_the_embermancer():
     game = Game(seed=42)
     text = "\n".join(game.codex_lines())
-    assert "/19 enemies" in text
+    assert "/20 enemies" in text
     # Undiscovered: no name or stats leak, just tier and boss.
     assert "Embermancer" not in text
     game.codex.enemies[EMBERMANCER_KEY] = 1
