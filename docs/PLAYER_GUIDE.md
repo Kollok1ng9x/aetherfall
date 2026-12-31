@@ -218,6 +218,14 @@ automatically and drop what they replaced.
   modifier — Darkness (shorter sight), Rich Veins (extra loot),
   Haunted (elites likelier, from level 2), or Quiet (about a third
   fewer enemies). The descend log and HUD announce it.
+- **Cursed floors**: from level 4, some non-boss floors are
+  cursed with exactly one curse — Gloom (your light shrinks,
+  like Darkness), Frailty (-1 defense while on the floor), or
+  Thirst (potions restore 25% less). The banner, the descend
+  log, and the HUD name the curse the moment you enter. In
+  exchange, a cursed floor holds one extra chest (step onto it
+  to claim gear, consumables, and arrows) and its enemies drop
+  gold more often. The curse ends when you descend.
 - **Locked doors** (level 2+) guard a loot alcove; a brass key is
   guaranteed somewhere reachable on the floor. The stairs never
   need the key.
