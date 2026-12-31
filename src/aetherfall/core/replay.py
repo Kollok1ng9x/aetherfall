@@ -65,6 +65,7 @@ REPLAY_ACTIONS = (
     "heal",
     "regen",
     "blink",
+    "disarm",
     "wait",
     "descend",
     "cancel",

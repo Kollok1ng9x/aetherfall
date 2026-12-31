@@ -31,7 +31,8 @@ Layout (version 2; version 1 saves are upgraded by
 
       "god_shrine": {...} | null, "patron": "kaelith" | null, // additive
 
-      // "daily" (daily-run flag), "smoke_turns" (active smoke),
+      // "daily" (daily-run flag), "ironman" (ironman-run flag),
+      // "smoke_turns" (active smoke),
       // fighter
       // "is_elite"/"elite_drop"/"elite_drop_claimed" and the elite
       // affix fields ("elite_affix", "affix_*"), the fighter
@@ -286,6 +287,7 @@ def trap_to_dict(trap: Trap) -> JsonObject:
         "glyph": trap.glyph,
         "revealed": trap.revealed,
         "triggered": trap.triggered,
+        "disarmed": trap.disarmed,
         "effect": trap.effect,
         "range": trap.range,
         "radius": trap.radius,
@@ -346,6 +348,12 @@ def shrine_to_dict(shrine: Shrine) -> JsonObject:
         # and load as healing shrines.
         "effect": shrine.effect,
         "ward_turns": shrine.ward_turns,
+        # Additive with forge shrines: the standing imbue offer
+        # and whether its one-time re-roll has been resolved.
+        # Older saves omit both; non-forge shrines carry the
+        # inert defaults.
+        "offered_enchant": shrine.offered_enchant,
+        "offer_rerolled": shrine.offer_rerolled,
     }
 
 
@@ -1059,6 +1067,8 @@ def trap_from_dict(data: JsonObject, field: str) -> Trap:
         glyph=glyph,  # type: ignore[arg-type]
         revealed=_as_bool(data.get("revealed", False), f"{field}.revealed"),  # type: ignore[union-attr]
         triggered=_as_bool(data.get("triggered", False), f"{field}.triggered"),  # type: ignore[union-attr]
+        # Additive: saves from before disarming load as never disarmed.
+        disarmed=_as_bool(data.get("disarmed", False), f"{field}.disarmed"),  # type: ignore[union-attr]
         effect=effect,  # type: ignore[arg-type]
         range=_as_int(data.get("range", 4), f"{field}.range", minimum=1),  # type: ignore[union-attr]
         radius=_as_int(data.get("radius", 10), f"{field}.radius", minimum=1),  # type: ignore[union-attr]
@@ -1222,8 +1232,8 @@ def shrine_from_dict(data: JsonObject, field: str) -> Shrine:
     )
     effect = data.get("effect", "heal")  # type: ignore[union-attr]
     _require(
-        effect in ("heal", "ward"),
-        f"Save field '{field}.effect' must be 'heal' or 'ward'.",
+        effect in ("heal", "ward", "forge"),
+        f"Save field '{field}.effect' must be 'heal', 'ward', or 'forge'.",
     )
     ward_turns = data.get("ward_turns", 3 if effect == "ward" else 0)  # type: ignore[union-attr]
     _require(
@@ -1231,6 +1241,11 @@ def shrine_from_dict(data: JsonObject, field: str) -> Shrine:
         and not isinstance(ward_turns, bool)
         and 0 <= ward_turns <= 5,
         f"Save field '{field}.ward_turns' must be an integer in [0, 5].",
+    )
+    offered_enchant = data.get("offered_enchant", "")  # type: ignore[union-attr]
+    _require(
+        isinstance(offered_enchant, str),
+        f"Save field '{field}.offered_enchant' must be a string.",
     )
     return Shrine(
         key=_as_str(data.get("key"), f"{field}.key"),  # type: ignore[union-attr]
@@ -1242,6 +1257,11 @@ def shrine_from_dict(data: JsonObject, field: str) -> Shrine:
         spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
         effect=effect,  # type: ignore[arg-type]
         ward_turns=ward_turns,  # type: ignore[arg-type]
+        offered_enchant=offered_enchant,  # type: ignore[arg-type]
+        offer_rerolled=_as_bool(
+            data.get("offer_rerolled", False),  # type: ignore[union-attr]
+            f"{field}.offer_rerolled",
+        ),
     )
 
 

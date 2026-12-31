@@ -232,6 +232,16 @@ def enchanted_name(base_name: str, enchantment: Enchantment) -> str:
     return name
 
 
+def enchantment_label(enchantment: Enchantment) -> str:
+    """Short plain name for the trait itself: ``Vampiric``, ``+1``.
+
+    The affix the gear name carries, so prose that names an
+    enchantment (a forge shrine's offer, say) uses the same word
+    the player already reads on their weapon.
+    """
+    return enchantment.prefix or enchantment.suffix or enchantment.key
+
+
 def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     """Enchant a freshly built gear item in place; returns it.
 

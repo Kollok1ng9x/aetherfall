@@ -34,6 +34,13 @@ Rules (kept small and predictable, like status effects):
 * A teleport trap deals no damage: the hero is moved to a random
   safe floor tile (never stairs/enemy/item/trap/shrine/door tiles),
   deterministically for the run state.
+* A *revealed* trap can be disarmed from an adjacent tile (the
+  disarm action): the attempt costs a turn and succeeds with
+  ``disarm_chance`` — 60% + 3% per hero level above 1, capped at
+  95%. Success spends the trap without springing it and pays
+  ``DISARM_XP``; failure springs the trap on the hero at once,
+  exactly as stepping on it would. Hidden traps can never be
+  disarmed — spotting one first is the price of the attempt.
 """
 
 from __future__ import annotations
@@ -49,6 +56,22 @@ from aetherfall.core.ranged import has_line_of_sight
 BASE_TRAP_COUNT = 2
 MAX_TRAP_COUNT = 6
 
+# Disarming (see the module docstring): a readable rule a player can
+# plan around — a solid base chance that grows slowly with hero
+# level and never reaches certainty, so a spotted trap is a choice
+# (walk around, or gamble a turn), never a formality.
+DISARM_BASE_CHANCE = 0.60
+DISARM_LEVEL_BONUS = 0.03
+DISARM_MAX_CHANCE = 0.95
+# XP for a successful disarm: half a tier-1 kill (10 XP in
+# core/leveling.py) — real progress, never worth farming a floor
+# of traps over fighting.
+DISARM_XP = 5
+# RNG stream offset for the disarm roll (level seed + 36; the other
+# offsets are claimed in main.py's spawn streams and the core
+# modules: 1 enemies, 2 items, 3 traps, ..., 35 bounty target).
+DISARM_STREAM_OFFSET = 36
+
 
 @dataclass
 class Trap:
@@ -63,6 +86,11 @@ class Trap:
     glyph: str = "^"
     revealed: bool = False
     triggered: bool = False
+    # Spent by a successful disarm rather than by springing: the
+    # trap is just as safe (``triggered`` is set too), but renders
+    # as deliberately dismantled and saves additively — older
+    # saves load every trap as never-disarmed.
+    disarmed: bool = False
     # Additive variety fields (older saves load with the defaults):
     # effect "" is the classic damage/status behaviour.
     effect: str = ""
@@ -203,6 +231,48 @@ def reveal_adjacent_traps(
             trap.revealed = True
             spotted.append(trap)
     return spotted
+
+
+def disarm_chance(hero_level: int) -> float:
+    """Success chance for one disarm attempt at ``hero_level``.
+
+    60% at level 1, +3% per level above 1, capped at 95% — the
+    rule the help text quotes, so what the player reads is what
+    the roll uses.
+    """
+    return min(
+        DISARM_MAX_CHANCE,
+        DISARM_BASE_CHANCE
+        + DISARM_LEVEL_BONUS * max(0, hero_level - 1),
+    )
+
+
+def disarmable_traps(
+    traps: list[Trap], hero_position: tuple[int, int]
+) -> list[Trap]:
+    """Revealed, unspent traps the hero could attempt to disarm.
+
+    Adjacent tiles only (Chebyshev distance at most 1, the trap
+    spotting geometry — the hero's own tile included for safety,
+    though a live trap there would already have sprung). Hidden
+    traps are never listed: no blind disarming. Reading order
+    (top-to-bottom, left-to-right) keeps the pick deterministic
+    when several traps crowd the hero.
+    """
+    return sorted(
+        (
+            trap
+            for trap in traps
+            if trap.revealed
+            and not trap.triggered
+            and max(
+                abs(trap.position[0] - hero_position[0]),
+                abs(trap.position[1] - hero_position[1]),
+            )
+            <= 1
+        ),
+        key=lambda trap: (trap.position[1], trap.position[0]),
+    )
 
 
 def dart_threatens(

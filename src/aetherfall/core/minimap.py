@@ -97,6 +97,7 @@ MARKER_SHAPES: dict[str, str] = {
     "door": "square_outline",
     "shrine": "triangle_up",
     "ward_shrine": "triangle_down",
+    "forge_shrine": "anvil_outline",
     "god_shrine": "pentagon_outline",
     "boss": "star_outline",
     "forge": "hexagon_outline",
@@ -122,9 +123,9 @@ MARKER_SHAPES: dict[str, str] = {
 MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
     "square = door, filled = chest, X = trap, dot = spent trap,",
-    "ring = merchant, circle = wanderer, hollow diamond = secret.",
+    "ring = merchant, circle = wanderer, hollow diamond = secret, octagon = offering.",
     "Triangles: heal up, ward down; pentagon = god shrine, basin = font,",
-    "hexagon = forge, kite = campfire, octagon = offering; gray = spent.",
+    "hexagon = forge, anvil = forge shrine, kite = campfire; gray = spent.",
 )
 
 # Short biome tags for the panel label ("MAP·EMBER"): the full
@@ -530,6 +531,24 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx + r, cy - r),
             (cx + foot, cy + r),
             (cx - foot, cy + r),
+        )
+    if kind == "forge_shrine":
+        # Anvil outline: a wide flat striking face stepping in to
+        # a narrow waist, then flaring to the base — distinct
+        # from the forge room's hexagon and every other marker
+        # silhouette.
+        bar = max(1, round(r * 0.35))
+        waist = max(1, round(r * 0.35))
+        base = max(1, round(r * 0.7))
+        return (
+            (cx - r, cy - r),
+            (cx + r, cy - r),
+            (cx + r, cy - r + bar),
+            (cx + waist, cy),
+            (cx + base, cy + r),
+            (cx - base, cy + r),
+            (cx - waist, cy),
+            (cx - r, cy - r + bar),
         )
     if kind == "trap_spent":
         return ((cx, cy),)

@@ -49,6 +49,8 @@ class RunSummary:
     score: int | None
     seed: int
     footer: str
+    # Additive: older constructions (and older tests) omit it.
+    forge_imbues: int = 0
     # Pre-localized "Daily run: <date> (seed <seed>)" line for a
     # daily run; replaces the plain seed row when set.
     daily_line: str | None = None
@@ -81,6 +83,8 @@ def run_summary_lines(
         lines.append(
             f"{labels['cursed']}: {summary.cursed_floors_survived}"
         )
+    if summary.forge_imbues > 0:
+        lines.append(f"{labels['imbues']}: {summary.forge_imbues}")
     lines.append(summary.hero_level_line)
     if summary.score is not None:
         lines.append(f"{labels['score']}: {summary.score}")

@@ -361,8 +361,17 @@ def _validate_shrines(report, shrines: dict) -> None:
                 )
         elif effect == "ward":
             _check_positive(report, where, entry, "ward_turns")
+        elif effect == "forge":
+            _check_positive(
+                report, where, entry, "forge_base_cost", required=False
+            )
+            _check_positive(
+                report, where, entry, "forge_cost_per_level", required=False
+            )
         else:
-            report.errors.append(f"{where}: 'effect' must be 'heal' or 'ward'")
+            report.errors.append(
+                f"{where}: 'effect' must be 'heal', 'ward', or 'forge'"
+            )
         _check_positive(report, where, entry, "min_level", required=False)
         chance = entry.get("chance")
         if chance is not None and (

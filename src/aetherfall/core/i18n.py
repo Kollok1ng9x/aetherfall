@@ -248,7 +248,9 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help_traps": (
             "Traps hide until you step beside one; revealed traps "
-            "still spring — walk around them."
+            "still spring — walk around them, or disarm one beside "
+            "you: a turn, 60% + 3% per level, +5 XP, and a slip "
+            "springs it."
         ),
         "help_shrine": (
             "Shrines ({glyph}) heal {percent}% max HP once: "
@@ -263,6 +265,14 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help_ward_ready": (
             "With nothing to clear while steadied, a ward stays ready."
+        ),
+        "help_forge_shrine": (
+            "Forge shrines ({glyph}) imbue your weapon with the "
+            "enchantment they name, for gold, once."
+        ),
+        "help_forge_shrine_ready": (
+            "Replacing an enchantment always asks first; "
+            "declining costs nothing."
         ),
         "help_poison": (
             "Poison ticks each turn; regeneration heals first. "
@@ -354,6 +364,16 @@ STRINGS: dict[str, dict[str, str]] = {
             "You step on a {name}! A bell rings out — {count} "
             "enemies are alerted to you for {duration} turns!"
         ),
+        "trap.disarm.none": (
+            "No spotted trap beside you to disarm. "
+            "Step next to a trap to spot it first."
+        ),
+        "trap.disarm.success": (
+            "You carefully disarm the {name}. +{xp} XP."
+        ),
+        "trap.disarm.fail": (
+            "Your hand slips disarming the {name} — it springs!"
+        ),
         "log_elites": (
             "From level 3, star-marked Elite enemies are tougher "
             "and always drop a health potion."
@@ -432,8 +452,64 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_score": "Score",
         "summary_seed": "Seed",
         "summary_daily": "Daily run: {date} (seed {seed})",
+        "summary_ironman": "Ironman run",
+        "menu_ironman": (
+            "Ironman: {state} (B toggles) — loading a save "
+            "consumes it; score x{mult}."
+        ),
+        "log_ironman": (
+            "Ironman run: death is final — loading a save "
+            "consumes it, and this run's score counts double."
+        ),
+        "records_ironman": "Ironman best",
         "summary_footer": (
             "Esc closes; {restart} restarts, {records} shows past runs."
+        ),
+        "summary_imbues": "Forge Shrine imbues",
+        # Forge Shrine (imbue choice overlay and log)
+        "forge_shrine_title": "Forge Shrine — imbue your weapon",
+        "forge_shrine_arrive": (
+            "A Forge Shrine (†)! Its fire can imbue your weapon "
+            "with an enchantment — for gold."
+        ),
+        "forge_shrine_offer": (
+            "The forge offers {enchant} ({description}) "
+            "for {cost} gold. You have {gold}."
+        ),
+        "forge_shrine_current_none": (
+            "Your {weapon} carries no enchantment."
+        ),
+        "forge_shrine_current": (
+            "Your {weapon} carries {enchant} ({description})."
+        ),
+        "forge_shrine_imbue": (
+            "1. Pay {cost} gold and imbue {weapon} with {enchant}."
+        ),
+        "forge_shrine_replace": (
+            "1. Pay {cost} gold and replace {current} "
+            "with {offered}."
+        ),
+        "forge_shrine_no_weapon": (
+            "You carry no melee weapon for the forge to imbue."
+        ),
+        "forge_shrine_void": (
+            "The forge offers nothing new for your {weapon} — "
+            "it already carries all the fire can give it here."
+        ),
+        "forge_shrine_decline": (
+            "Esc declines — nothing is spent and the shrine "
+            "stays ready."
+        ),
+        "forge_shrine_done": (
+            "The forge imbues your {weapon} with {enchant} "
+            "for {cost} gold. The shrine's fire dies."
+        ),
+        "forge_shrine_poor": (
+            "The forge wants {cost} gold; you have {gold}. "
+            "Nothing is spent."
+        ),
+        "forge_shrine_left": (
+            "You step back from the Forge Shrine. It stays ready."
         ),
         # Merchant buy-back (sell mode)
         "shop_switch_to_sell": (
@@ -801,7 +877,9 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help_traps": (
             "Armadilhas se escondem até você ficar ao lado; "
-            "reveladas ainda disparam — contorne."
+            "reveladas ainda disparam — contorne, ou desarme uma "
+            "ao seu lado: um turno, 60% + 3% por nível, +5 XP, e "
+            "um deslize a dispara."
         ),
         "help_shrine": (
             "Santuários ({glyph}) curam {percent}% do HP máx. uma "
@@ -816,6 +894,14 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help_ward_ready": (
             "Sem nada para limpar e já firme, ele continua pronto."
+        ),
+        "help_forge_shrine": (
+            "Santuários da forja ({glyph}) imbuem sua arma com o "
+            "encantamento que nomeiam, por ouro, uma vez."
+        ),
+        "help_forge_shrine_ready": (
+            "Substituir um encantamento sempre pergunta antes; "
+            "recusar não custa nada."
         ),
         "help_poison": (
             "Veneno machuca a cada turno; regeneração cura antes. "
@@ -906,6 +992,16 @@ STRINGS: dict[str, dict[str, str]] = {
             "inimigos são alertados da sua posição por "
             "{duration} turnos!"
         ),
+        "trap.disarm.none": (
+            "Nenhuma armadilha avistada ao seu lado para desarmar. "
+            "Fique ao lado de uma armadilha para avistá-la primeiro."
+        ),
+        "trap.disarm.success": (
+            "Você desarma uma {name} com cuidado. +{xp} XP."
+        ),
+        "trap.disarm.fail": (
+            "Sua mão escorrega desarmando uma {name} — ela dispara!"
+        ),
         "log_elites": (
             "Do nível 3, Elites com estrela são mais fortes e "
             "sempre derrubam poção de cura."
@@ -981,8 +1077,65 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_score": "Pontuação",
         "summary_seed": "Semente",
         "summary_daily": "Partida diária: {date} (semente {seed})",
+        "summary_ironman": "Partida Ironman",
+        "menu_ironman": (
+            "Ironman: {state} (tecla B) — carregar um save o "
+            "consome; pontuação x{mult}."
+        ),
+        "log_ironman": (
+            "Partida Ironman: a morte é definitiva — carregar "
+            "um save o consome, e a pontuação desta partida "
+            "vale o dobro."
+        ),
+        "records_ironman": "Melhor Ironman",
         "summary_footer": (
             "Esc fecha; {restart} recomeça, {records} mostra partidas."
+        ),
+        "summary_imbues": "Imbuições do Santuário da Forja",
+        # Santuário da Forja (escolha de imbuição e registro)
+        "forge_shrine_title": "Santuário da Forja — imbua sua arma",
+        "forge_shrine_arrive": (
+            "Um Santuário da Forja (†)! Seu fogo pode imbuir sua "
+            "arma com um encantamento — por ouro."
+        ),
+        "forge_shrine_offer": (
+            "A forja oferece {enchant} ({description}) "
+            "por {cost} de ouro. Você tem {gold}."
+        ),
+        "forge_shrine_current_none": (
+            "Sua {weapon} não carrega encantamento."
+        ),
+        "forge_shrine_current": (
+            "Sua {weapon} carrega {enchant} ({description})."
+        ),
+        "forge_shrine_imbue": (
+            "1. Pague {cost} de ouro e imbua {weapon} com {enchant}."
+        ),
+        "forge_shrine_replace": (
+            "1. Pague {cost} de ouro e substitua {current} "
+            "por {offered}."
+        ),
+        "forge_shrine_no_weapon": (
+            "Você não carrega arma corpo a corpo para a forja imbuir."
+        ),
+        "forge_shrine_void": (
+            "A forja não oferece nada de novo para sua {weapon} — "
+            "ela já carrega tudo o que o fogo pode dar aqui."
+        ),
+        "forge_shrine_decline": (
+            "Esc recusa — nada é gasto e o santuário "
+            "continua pronto."
+        ),
+        "forge_shrine_done": (
+            "A forja imbui sua {weapon} com {enchant} "
+            "por {cost} de ouro. O fogo do santuário se apaga."
+        ),
+        "forge_shrine_poor": (
+            "A forja quer {cost} de ouro; você tem {gold}. "
+            "Nada é gasto."
+        ),
+        "forge_shrine_left": (
+            "Você se afasta do Santuário da Forja. Ele continua pronto."
         ),
         # Recompra do mercador (modo de venda)
         "shop_switch_to_sell": (
@@ -1382,7 +1535,9 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help_traps": (
             "Las trampas se esconden hasta que te acercas a una; "
-            "una vez vistas siguen activas — rodéalas."
+            "una vez vistas siguen activas — rodéalas, o desarma "
+            "una junto a ti: un turno, 60% + 3% por nivel, +5 XP, "
+            "y un resbalón la activa."
         ),
         "help_shrine": (
             "Los santuarios ({glyph}) curan un {percent}% de PV máx. una "
@@ -1397,6 +1552,14 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help_ward_ready": (
             "Sin nada que quitar y ya afirmado, un santuario sigue listo."
+        ),
+        "help_forge_shrine": (
+            "Los santuarios de la forja ({glyph}) imbuen tu arma "
+            "con el encantamiento que nombran, por oro, una vez."
+        ),
+        "help_forge_shrine_ready": (
+            "Sustituir un encantamiento siempre pregunta antes; "
+            "rechazar no cuesta nada."
         ),
         "help_poison": (
             "El veneno daña cada turno; la regeneración cura primero. "
@@ -1490,6 +1653,16 @@ STRINGS: dict[str, dict[str, str]] = {
             "enemigos son alertados de tu posición durante "
             "{duration} turnos!"
         ),
+        "trap.disarm.none": (
+            "No hay ninguna trampa avistada junto a ti para "
+            "desarmar. Acércate a una trampa para avistarla primero."
+        ),
+        "trap.disarm.success": (
+            "Desarmas una {name} con cuidado. +{xp} XP."
+        ),
+        "trap.disarm.fail": (
+            "Tu mano resbala al desarmar una {name} — ¡se activa!"
+        ),
         "log_elites": (
             "Desde el piso 3, los enemigos de élite con estrella son "
             "más duros y siempre dejan caer una poción de salud."
@@ -1567,8 +1740,66 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_score": "Puntuación",
         "summary_seed": "Semilla",
         "summary_daily": "Partida diaria: {date} (semilla {seed})",
+        "summary_ironman": "Partida Ironman",
+        "menu_ironman": (
+            "Ironman: {state} (tecla B) — cargar una partida "
+            "la consume; puntuación x{mult}."
+        ),
+        "log_ironman": (
+            "Partida Ironman: la muerte es definitiva — cargar "
+            "una partida la consume, y la puntuación de esta "
+            "partida vale el doble."
+        ),
+        "records_ironman": "Mejor Ironman",
         "summary_footer": (
             "Esc cierra; {restart} reinicia, {records} muestra las partidas."
+        ),
+        "summary_imbues": "Imbuidas del Santuario de la Forja",
+        # Santuario de la Forja (elección de imbuir y registro)
+        "forge_shrine_title": "Santuario de la Forja — imbue tu arma",
+        "forge_shrine_arrive": (
+            "¡Un Santuario de la Forja (†)! Su fuego puede imbuir "
+            "tu arma con un encantamiento — por oro."
+        ),
+        "forge_shrine_offer": (
+            "La forja ofrece {enchant} ({description}) "
+            "por {cost} de oro. Tienes {gold}."
+        ),
+        "forge_shrine_current_none": (
+            "Tu {weapon} no lleva ningún encantamiento."
+        ),
+        "forge_shrine_current": (
+            "Tu {weapon} lleva {enchant} ({description})."
+        ),
+        "forge_shrine_imbue": (
+            "1. Paga {cost} de oro e imbue {weapon} con {enchant}."
+        ),
+        "forge_shrine_replace": (
+            "1. Paga {cost} de oro y sustituye {current} "
+            "por {offered}."
+        ),
+        "forge_shrine_no_weapon": (
+            "No llevas ningún arma cuerpo a cuerpo que la forja "
+            "pueda imbuir."
+        ),
+        "forge_shrine_void": (
+            "La forja no ofrece nada nuevo para tu {weapon}: "
+            "ya lleva todo lo que el fuego puede darle aquí."
+        ),
+        "forge_shrine_decline": (
+            "Esc rechaza — no se gasta nada y el santuario "
+            "sigue listo."
+        ),
+        "forge_shrine_done": (
+            "La forja imbue tu {weapon} con {enchant} "
+            "por {cost} de oro. El fuego del santuario se apaga."
+        ),
+        "forge_shrine_poor": (
+            "La forja quiere {cost} de oro; tienes {gold}. "
+            "No se gasta nada."
+        ),
+        "forge_shrine_left": (
+            "Te apartas del Santuario de la Forja. Sigue listo."
         ),
         # Recompra del mercader (modo de venta)
         "shop_switch_to_sell": (

@@ -194,6 +194,11 @@ _COLORBLIND_SHRINES: dict[str, Color] = {
     # the shield silhouette, section glyph, and inverted-triangle
     # minimap marker carry the rest.
     "ward_shrine": _SKY_BLUE,
+    # Orange: distinct from healing bluish green and ward sky
+    # blue (and from trap orange only by context — shrines are
+    # never traps); the anvil silhouette, dagger glyph, and anvil
+    # minimap marker carry the rest.
+    "forge_shrine": _ORANGE,
     # Yellow: distinct from healing/ward hues; the idol silhouette,
     # omega glyph, and pentagon minimap marker carry the rest.
     "god_shrine": _YELLOW,
@@ -286,6 +291,7 @@ _HIGH_CONTRAST_TRAPS: dict[str, Color] = {
 _HIGH_CONTRAST_SHRINES: dict[str, Color] = {
     "healing_shrine": (0, 255, 128),
     "ward_shrine": (0, 191, 255),
+    "forge_shrine": (255, 128, 0),
     "god_shrine": (255, 215, 0),
 }
 _HIGH_CONTRAST_STATUSES: dict[str, Color] = {
@@ -321,6 +327,7 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine": (95, 235, 170),
         "minimap_shrine_spent": (130, 130, 140),
         "minimap_ward_shrine": (150, 140, 255),
+        "minimap_forge_shrine": (255, 150, 70),
         "chest": (255, 190, 70),
         "minimap_chest": (255, 200, 80),
         "xp": (170, 120, 255),
@@ -387,6 +394,7 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine": _BLUISH_GREEN,
         "minimap_shrine_spent": (150, 150, 160),
         "minimap_ward_shrine": _SKY_BLUE,
+        "minimap_forge_shrine": _ORANGE,
         "chest": _ORANGE,
         "minimap_chest": _YELLOW,
         "xp": _REDDISH_PURPLE,
@@ -458,6 +466,7 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_shrine": (0, 255, 128),
         "minimap_shrine_spent": (190, 190, 190),
         "minimap_ward_shrine": (0, 191, 255),
+        "minimap_forge_shrine": (255, 128, 0),
         "chest": (255, 165, 0),
         "minimap_chest": (255, 215, 0),
         "xp": (255, 0, 255),

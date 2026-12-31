@@ -57,6 +57,31 @@ steadied, stepping on it spends nothing and it stays ready. With
 nothing to clear but no steadied turns, the steadied grant alone
 is the benefit and spends it. A spent ward shrine is ordinary
 floor, exactly like a spent healing shrine.
+
+The forge shrine (``forge_shrine``) is the third kind: same
+placement rules, its own RNG stream (level seed + 36, placed after
+the healing and ward shrines and avoiding their tiles). From
+level 3 each floor has a 30% chance to hold one. Where the other
+shrines fire on the step itself, the forge shrine opens a choice
+overlay (like a god shrine): for gold — ``forge_base_cost`` plus
+``forge_cost_per_level`` per depth (30 + 10/level from the data
+file) — it imbues the hero's equipped melee weapon with one
+enchantment rolled at generation time from the weapon-legal
+enchantments (``core/enchantments.py`` kinds/weights at that
+depth), drawn from the placement stream after the tile so the
+offer is part of the floor, not of the moment. If the equipped
+weapon already carries the offered enchantment, the forge
+re-rolls its offer once (excluding the carried one) the first
+time the hero steps up; the re-roll is stored on the shrine, so
+closing and reopening the choice can never fish for a better
+offer, and when nothing else is legal at this depth the offer is
+simply void — the overlay says so and nothing can be bought. If
+the weapon carries a *different* enchantment, the overlay names
+both and the imbue replaces only on the hero's explicit confirm;
+declining is free and the shrine stays ready. One successful
+imbue spends the shrine; a spent forge shrine is ordinary floor,
+exactly like its siblings. With no melee weapon equipped the
+shrine has nothing to work on and says so.
 """
 
 from __future__ import annotations
@@ -65,6 +90,7 @@ import random
 from dataclasses import dataclass
 
 from aetherfall.core.combat import Fighter
+from aetherfall.core.enchantments import Enchantment, choose_enchantment
 from aetherfall.core.map_gen import Grid, Room, is_walkable
 from aetherfall.core.status import cure_negative_statuses, negative_statuses
 
@@ -73,7 +99,8 @@ Color = tuple[int, int, int]
 
 DEFAULT_SHRINE_COLOR: Color = (95, 235, 170)
 DEFAULT_WARD_COLOR: Color = (150, 140, 255)
-SHRINE_EFFECTS = ("heal", "ward")
+DEFAULT_FORGE_COLOR: Color = (255, 150, 70)
+SHRINE_EFFECTS = ("heal", "ward", "forge")
 
 
 @dataclass(frozen=True)
@@ -92,6 +119,11 @@ class ShrineSettings:
     # and saves simply mean a healing shrine.
     effect: str = "heal"
     ward_turns: int = 0
+    # Forge shrines only: the imbue price is ``forge_base_cost``
+    # plus ``forge_cost_per_level`` per depth (see
+    # :func:`forge_shrine_cost`). Zero/ignored for other kinds.
+    forge_base_cost: int = 0
+    forge_cost_per_level: int = 0
 
 
 DEFAULT_SHRINE_SETTINGS = ShrineSettings()
@@ -104,17 +136,30 @@ DEFAULT_WARD_SETTINGS = ShrineSettings(
     effect="ward",
     ward_turns=3,
 )
+DEFAULT_FORGE_SETTINGS = ShrineSettings(
+    key="forge_shrine",
+    name="Forge Shrine",
+    min_level=3,
+    chance=0.3,
+    glyph="†",
+    color=DEFAULT_FORGE_COLOR,
+    effect="forge",
+    forge_base_cost=30,
+    forge_cost_per_level=10,
+)
 
 
 def _default_settings(key: str) -> ShrineSettings:
     if key == "ward_shrine":
         return DEFAULT_WARD_SETTINGS
+    if key == "forge_shrine":
+        return DEFAULT_FORGE_SETTINGS
     return DEFAULT_SHRINE_SETTINGS
 
 
 @dataclass
 class Shrine:
-    """One placed shrine (healing or ward) on the current floor."""
+    """One placed shrine (healing, ward, or forge) on this floor."""
 
     key: str
     name: str
@@ -125,6 +170,12 @@ class Shrine:
     spent: bool = False
     effect: str = "heal"
     ward_turns: int = 0
+    # Forge shrines only: the enchantment key offered for imbue,
+    # rolled at generation, and whether the one-time re-roll (the
+    # carried-enchantment rule) has already been resolved. Both
+    # are inert ("" / False) for the other kinds.
+    offered_enchant: str = ""
+    offer_rerolled: bool = False
 
 
 def shrine_settings_from_template(
@@ -152,6 +203,8 @@ def shrine_settings_from_template(
             color=defaults.color,
             effect=defaults.effect,
             ward_turns=defaults.ward_turns,
+            forge_base_cost=defaults.forge_base_cost,
+            forge_cost_per_level=defaults.forge_cost_per_level,
         )
 
     def _text(field: str, fallback: str) -> str:
@@ -188,6 +241,13 @@ def shrine_settings_from_template(
     ward_turns = template.get("ward_turns", defaults.ward_turns)
     if isinstance(ward_turns, bool) or not isinstance(ward_turns, int):
         ward_turns = defaults.ward_turns
+
+    def _cost(field: str, fallback: int, cap: int) -> int:
+        value = template.get(field, fallback)
+        if isinstance(value, bool) or not isinstance(value, int):
+            return fallback
+        return min(cap, max(0, value))
+
     return ShrineSettings(
         key=key,
         name=_text("name", defaults.name),
@@ -211,6 +271,22 @@ def shrine_settings_from_template(
         # healing shrine never steadies.
         ward_turns=(
             min(5, max(1, ward_turns)) if effect == "ward" else 0
+        ),
+        # The imbue price fields only mean anything for a forge
+        # shrine; other kinds carry zeroes.
+        forge_base_cost=(
+            _cost("forge_base_cost", defaults.forge_base_cost, 500)
+            if effect == "forge"
+            else 0
+        ),
+        forge_cost_per_level=(
+            _cost(
+                "forge_cost_per_level",
+                defaults.forge_cost_per_level,
+                100,
+            )
+            if effect == "forge"
+            else 0
         ),
     )
 
@@ -275,6 +351,132 @@ def place_shrine(
     if not candidates:
         return None
     return shrine_from_settings(settings, rng.choice(candidates))
+
+
+def place_forge_shrine(
+    grid: Grid,
+    rooms: list[Room],
+    settings: ShrineSettings,
+    *,
+    seed: int,
+    level: int,
+    occupied: set[Point],
+    enchantments: tuple[Enchantment, ...],
+    boss_floor: bool = False,
+) -> Shrine | None:
+    """Place this floor's forge shrine deterministically, or None.
+
+    Same candidate rules as :func:`place_shrine` (the caller passes
+    a stream of its own — the game uses level seed + 36 — and an
+    ``occupied`` set that also claims the healing and ward shrine
+    tiles). The chance roll, tile choice, and offered enchantment
+    draw from the one RNG in that order, so the offer is a property
+    of the floor: the same seed and level always offer the same
+    enchantment. The offer is a weighted pick among the
+    enchantments legal for a melee weapon at ``level``
+    (:func:`aetherfall.core.enchantments.choose_enchantment`); if
+    none is legal (a data file with no weapon enchantments at this
+    depth), the floor simply has no forge shrine — a forge with
+    nothing to offer is never placed.
+    """
+    if level < settings.min_level or len(rooms) < 2:
+        return None
+    rng = random.Random(seed)
+    if rng.random() >= settings.chance:
+        return None
+    candidate_rooms = rooms[1:-1] if boss_floor else rooms[1:]
+    candidates = sorted(
+        {
+            (x, y)
+            for room in candidate_rooms
+            for y in range(room.y, room.y + room.height)
+            for x in range(room.x, room.x + room.width)
+            if (x, y) not in occupied and is_walkable(grid, x, y)
+        }
+    )
+    if not candidates:
+        return None
+    offered = choose_enchantment(
+        rng, enchantments, kind="melee_weapon", level=level
+    )
+    if offered is None:
+        return None
+    shrine = shrine_from_settings(settings, rng.choice(candidates))
+    shrine.offered_enchant = offered.key
+    return shrine
+
+
+def forge_shrine_cost(settings: ShrineSettings, level: int) -> int:
+    """Gold price of one imbue at ``level``: base + per-level.
+
+    With the shipped data (30 + 10 per depth) that is 60 gold at
+    depth 3, 80 at depth 5, 130 at depth 10 — in line with the
+    merchant's 20–55 gold consumables and the forge room's
+    25/50/75 gold tempering tiers, scaled by the depth at which
+    the shrine is found rather than by a tier count.
+    """
+    return settings.forge_base_cost + settings.forge_cost_per_level * max(
+        1, level
+    )
+
+
+def resolve_forge_offer(
+    shrine: Shrine,
+    carried_enchant: str,
+    enchantments: tuple[Enchantment, ...],
+    *,
+    level: int,
+    rng: random.Random,
+) -> str:
+    """Resolve the one-time re-roll; returns the standing offer.
+
+    If the hero's equipped weapon already carries the offered
+    enchantment, the forge re-rolls once among the other
+    weapon-legal enchantments at ``level`` and the new offer is
+    stored on the shrine (``offer_rerolled``), so the resolution
+    happens at most once per shrine no matter how often the
+    choice is opened. When nothing else is legal, the offer
+    stands (and is void — see :func:`forge_offer_state`). Any
+    other case leaves the offer untouched.
+    """
+    if (
+        shrine.offer_rerolled
+        or not carried_enchant
+        or carried_enchant != shrine.offered_enchant
+    ):
+        return shrine.offered_enchant
+    shrine.offer_rerolled = True
+    pool = tuple(
+        enchantment
+        for enchantment in enchantments
+        if enchantment.key != carried_enchant
+    )
+    replacement = choose_enchantment(
+        rng, pool, kind="melee_weapon", level=level
+    )
+    if replacement is not None:
+        shrine.offered_enchant = replacement.key
+    return shrine.offered_enchant
+
+
+def forge_offer_state(shrine: Shrine, fighter: Fighter) -> str:
+    """What the forge can do for ``fighter`` right now.
+
+    ``"no_weapon"`` — no melee weapon is equipped, so there is
+    nothing to imbue. ``"void"`` — the standing offer is the very
+    enchantment the weapon already carries (the re-roll found
+    nothing else legal at this depth), so there is nothing new
+    to buy. ``"ok"`` — the offer stands and differs from what the
+    weapon carries (or the weapon carries nothing).
+    """
+    if not fighter.weapon_key:
+        return "no_weapon"
+    if (
+        not shrine.offered_enchant
+        or shrine.offered_enchant == fighter.weapon_enchant
+    ):
+        return "void"
+    return "ok"
 
 
 def shrine_at(shrines: list[Shrine], position: Point) -> Shrine | None:

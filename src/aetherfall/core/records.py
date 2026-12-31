@@ -42,6 +42,10 @@ it was set under), capped to the most recent
 ``DAILY_RECORDS_LIMIT`` dates. The ``victory`` flag is additive
 too: older daily entries load as not won.
 
+An additive ``ironman_records`` mapping likewise keeps the best
+ironman run per difficulty (see ``core/ironman.py``), ranked by
+score like the mode bests; older files load with none.
+
 Beside it, ``~/.aetherfall/history.json`` (or ``$AETHERFALL_HISTORY``)
 keeps a short past-runs history: every finished run (difficulty,
 depth, kills, turns, seed, date, outcome), newest first, capped at
@@ -180,6 +184,10 @@ class RecordUpdate:
     # runs that named their date + modifier).
     is_new_daily_best: bool = False
     previous_daily: DailyRecord | None = None
+    # Ironman best for the run's difficulty (only for ironman
+    # runs; ranked by score like the mode bests).
+    is_new_ironman_best: bool = False
+    previous_ironman: BestRecord | None = None
 
 
 
@@ -288,15 +296,17 @@ def _load_records_data(
     dict[str, dict[str, BestRecord]],
     dict[str, int],
     dict[str, DailyRecord],
+    dict[str, BestRecord],
 ]:
-    """(overall, per-class, per-tier, per-mode, victories, daily)."""
+    """(overall, per-class, per-tier, per-mode, victories, daily,
+    ironman)."""
     target = path if path is not None else default_records_path()
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
-        return {}, {}, {}, {}, {}, {}
+        return {}, {}, {}, {}, {}, {}, {}
     if not isinstance(data, dict):
-        return {}, {}, {}, {}, {}, {}
+        return {}, {}, {}, {}, {}, {}, {}
 
     entries = data.get("records", data)
     records: dict[str, BestRecord] = {}
@@ -359,8 +369,17 @@ def _load_records_data(
             daily_record = _daily_record_from_data(day, entry)
             if daily_record is not None:
                 daily_records[day] = daily_record
+    ironman_records: dict[str, BestRecord] = {}
+    ironman_entries = data.get("ironman_records")
+    if isinstance(ironman_entries, dict):
+        for key, entry in ironman_entries.items():
+            if key not in DIFFICULTIES:
+                continue
+            record = _record_from_data(entry)
+            if record is not None:
+                ironman_records[key] = record
     return (records, class_records, ascension_records, mode_records,
-            victories, daily_records)
+            victories, daily_records, ironman_records)
 
 
 
@@ -407,6 +426,18 @@ def load_mode_records(
     Never raises.
     """
     return _load_records_data(path)[3]
+
+
+def load_ironman_records(
+    path: Path | None = None,
+) -> dict[str, BestRecord]:
+    """Best ironman record per difficulty (additive field).
+
+    Older records files have no ``ironman_records`` and yield
+    ``{}``; invalid difficulty/record entries are skipped like
+    the overall records. Never raises.
+    """
+    return _load_records_data(path)[6]
 
 
 def ascension_best(
@@ -509,6 +540,7 @@ def records_to_data(
     mode_records: dict[str, dict[str, BestRecord]] | None = None,
     victories: dict[str, int] | None = None,
     daily_records: dict[str, DailyRecord] | None = None,
+    ironman_records: dict[str, BestRecord] | None = None,
 ) -> dict:
     data: dict = {
         "format": RECORDS_FORMAT,
@@ -524,6 +556,12 @@ def records_to_data(
         data["class_records"] = _nested_to_data(class_records)
     if mode_records:
         data["mode_records"] = _nested_to_data(mode_records)
+    # Additive: omitted entirely when empty, like mode_records.
+    if ironman_records:
+        data["ironman_records"] = {
+            key: _record_to_data(record)
+            for key, record in sorted(ironman_records.items())
+        }
     if victories:
         data["victories"] = {
             difficulty: count
@@ -577,16 +615,19 @@ def update_record(
     victory: bool = False,
     daily_date: str | None = None,
     daily_modifier: str | None = None,
+    ironman: bool = False,
 ) -> RecordUpdate:
     """Offer a finished run; persist it only if it beats a record.
 
     The overall per-difficulty best always competes; when
     ``hero_class``/``mode`` name valid values, the per-class and
-    per-mode (score-ranked) bests compete too, and the file is
-    written when any is beaten. A ``victory`` run also increments
-    the difficulty's victory count and forces a write. Callers
-    must offer each finished run exactly once. Never raises for a
-    corrupt existing file or an unwritable target.
+    per-mode (score-ranked) bests compete too, and an ``ironman``
+    run competes for the per-difficulty ironman best (also
+    score-ranked). The file is written when any best is beaten.
+    A ``victory`` run also increments the difficulty's victory
+    count and forces a write. Callers must offer each finished
+    run exactly once. Never raises for a corrupt existing file
+    or an unwritable target.
     """
     # Overall/class records keep their pre-mode shape; only the
     # mode record carries score/victory.
@@ -597,7 +638,7 @@ def update_record(
     )
     (
         records, class_records, ascension_records, mode_records,
-        victories, daily_records,
+        victories, daily_records, ironman_records,
     ) = _load_records_data(path)
     valid_tier = (
         ascension
@@ -625,6 +666,10 @@ def update_record(
         if valid_mode is not None
         else None
     )
+    # Ironman best: only ironman runs compete, ranked by score
+    # like the mode bests (the offered score already carries the
+    # ironman multiplier — see core/ironman.py).
+    previous_ironman = ironman_records.get(difficulty)
     # Daily best competes only when the run names a real date and
     # a known modifier; anything else is simply not a daily best.
     daily_current: DailyRecord | None = None
@@ -677,12 +722,16 @@ def update_record(
         is_new_mode_best = current.beats(previous)
     else:
         is_new_mode_best = True
+    is_new_ironman_best = bool(ironman) and mode_current.beats_by_score(
+        previous_ironman
+    )
     if victory:
         victory_count += 1
         victories[difficulty] = victory_count
     if not (
         is_new_best or is_new_class_best or is_new_ascension_best
         or is_new_mode_best or victory or is_new_daily_best
+        or is_new_ironman_best
 
     ):
         return RecordUpdate(
@@ -698,6 +747,8 @@ def update_record(
             previous_mode=previous_mode,
             is_new_daily_best=False,
             previous_daily=previous_daily,
+            is_new_ironman_best=False,
+            previous_ironman=previous_ironman,
             victories=victory_count,
 
         )
@@ -711,9 +762,12 @@ def update_record(
         mode_records.setdefault(difficulty, {})[valid_mode] = mode_current
     if is_new_daily_best and daily_current is not None:
         daily_records[daily_current.date] = daily_current
+    if is_new_ironman_best:
+        ironman_records[difficulty] = mode_current
     data = records_to_data(
         records, class_records, ascension_records, mode_records,
         victories, daily_records=daily_records,
+        ironman_records=ironman_records,
     )
     # Preserve the additive achievements sections sharing this
     # file (core/achievements.py, core/achievements_wave2.py);
@@ -751,6 +805,8 @@ def update_record(
             previous_mode=previous_mode,
             is_new_daily_best=is_new_daily_best,
             previous_daily=previous_daily,
+            is_new_ironman_best=is_new_ironman_best,
+            previous_ironman=previous_ironman,
             victories=victory_count,
         )
 
@@ -767,6 +823,8 @@ def update_record(
         previous_mode=previous_mode,
         is_new_daily_best=is_new_daily_best,
         previous_daily=previous_daily,
+        is_new_ironman_best=is_new_ironman_best,
+        previous_ironman=previous_ironman,
         victories=victory_count,
     )
 
@@ -859,6 +917,8 @@ def new_best_note(
         )
     elif update.is_new_mode_best and mode_label:
         note = f"New {mode_label} best score on {difficulty_label}!"
+    elif update.is_new_ironman_best:
+        note = f"New Ironman best score on {difficulty_label}!"
     if update.is_new_daily_best and daily_modifier_label:
         daily_note = f"New daily best ({daily_modifier_label})!"
         note = f"{note} {daily_note}" if note else daily_note
@@ -907,6 +967,17 @@ def mode_best_text(
 ) -> str:
     """Records text for one mode best (readable when absent)."""
     record = mode_best(records or {}, mode_records, difficulty, mode)
+    if record is None:
+        return "no best yet"
+    return f"best: {record.describe()}"
+
+
+def ironman_best_text(
+    ironman_records: dict[str, BestRecord],
+    difficulty: str,
+) -> str:
+    """Records text for one ironman best (readable when absent)."""
+    record = ironman_records.get(difficulty)
     if record is None:
         return "no best yet"
     return f"best: {record.describe()}"
