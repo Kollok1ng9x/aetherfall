@@ -356,6 +356,9 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "seasonal_secondary": (245, 245, 255),
         "minimap_seasonal": (255, 210, 90),
         "minimap_seasonal_spent": (130, 130, 140),
+        # The font's own sky blue, as on the board; the basin
+        # silhouette carries the meaning, never the color alone.
+        "minimap_aether_font": (140, 220, 255),
         "companion": (175, 155, 255),
     },
     PALETTE_COLORBLIND: {
@@ -421,6 +424,7 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "seasonal_secondary": _ORANGE,
         "minimap_seasonal": _SKY_BLUE,
         "minimap_seasonal_spent": (150, 150, 160),
+        "minimap_aether_font": _SKY_BLUE,
         "companion": _SKY_BLUE,
     },
     PALETTE_HIGH_CONTRAST: {
@@ -479,6 +483,7 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "seasonal_secondary": (0, 255, 255),
         "minimap_seasonal": (255, 255, 0),
         "minimap_seasonal_spent": (190, 190, 190),
+        "minimap_aether_font": (0, 255, 255),
         "companion": (0, 255, 255),
     },
 }

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import cast
 
-LANGUAGES = ("en", "pt")
+LANGUAGES = ("en", "pt", "es")
 DEFAULT_LANGUAGE = "en"
 
 STRINGS: dict[str, dict[str, str]] = {
@@ -920,10 +920,459 @@ STRINGS: dict[str, dict[str, str]] = {
             "lições curtas, depois a masmorra de verdade. Esc pula. {seed}."
         ),
     },
+    "es": {
+        # Shared labels / toggles
+        "on": "activado",
+        "off": "desactivado",
+        "on_f": "activada",
+        "off_f": "desactivada",
+        "or_word": "o",
+        "motion_reduced": "reducido",
+        "motion_full": "completo",
+        "palette_default": "Predeterminada",
+        "palette_colorblind": "Apta para daltónicos",
+        "brightness_dim": "tenue",
+        "brightness_normal": "normal",
+        "brightness_bright": "alto",
+        "brightness_vivid": "vívido",
+        "seed": "Semilla: {seed}",
+        "daily_seed": "Semilla diaria: {seed}",
+        "pref_save_failed": " (No se pudo guardar la preferencia.)",
+        "palette_msg": "Paleta: {label}.",
+        "large_text_on": "Texto grande: activado.",
+        "large_text_off": "Texto grande: desactivado.",
+        "sound_on": "Sonido: activado.",
+        "sound_off": "Sonido: desactivado (silenciado).",
+        "fullscreen_on": "Pantalla completa: activada (F11 alterna).",
+        "fullscreen_off": "Pantalla completa: desactivada, ventana (F11 alterna).",
+        "lighting_on": "Luz de antorchas: activada (F2 alterna).",
+        "lighting_off": "Luz de antorchas: desactivada (F2 alterna).",
+        "motion_on": "Movimiento reducido: activado (F3 alterna).",
+        "motion_off": "Movimiento reducido: desactivado, animación completa (F3 alterna).",
+        "effects_msg": "Intensidad de efectos: {label} (F4 alterna 100/50/0).",
+        "effects_motion_note": " El movimiento reducido lo fuerza a 0 por ahora.",
+        "brightness_msg": "Brillo: {label} (F6 alterna).",
+        "game_saved": "Partida guardada.",
+        "game_loaded": "Partida cargada.",
+        "could_not_save": "No se pudo guardar: {error}",
+        "could_not_load": "No se pudo cargar: {error}",
+        # Difficulty menu
+        "menu_choose": "Elige la dificultad",
+        "menu_step_hero": "PASO 1 — ELIGE TU HÉROE",
+        "menu_step_difficulty": "PASO 2 — ELIGE LA DIFICULTAD",
+        "menu_how_to_play": (
+            "CÓMO JUGAR — Encuentra las escaleras y baja lo más hondo que puedas."
+        ),
+        "menu_step_start": "PASO 3 — PULSA ENTER PARA EMPEZAR",
+        "menu_more_options": "MÁS OPCIONES — S semilla, D semilla diaria",
+        "hud_foes": "Enem.: {count}",
+        "hud_heal_count": "Cura: {count}",
+        "menu_recommended": " (recomendado)",
+        "menu_palette": (
+            "Paleta: {label} (C alterna; --palette colorblind también sirve)"
+        ),
+        "menu_large_text": (
+            "Texto grande: {state} (T alterna; --large-text también sirve)"
+        ),
+        "menu_sound": "Sonido: {state} (M alterna; --mute también sirve)",
+        "menu_fullscreen": (
+            "Pantalla completa: {state} (F11 alterna; --fullscreen también sirve)"
+        ),
+        "menu_light_motion": (
+            "Luz de antorchas: {lighting} (F2 alterna; --no-lighting también "
+            "sirve)  Movimiento: {motion} (F3 alterna; --reduced-motion "
+            "también sirve)"
+        ),
+        "menu_effects_brightness": (
+            "Intensidad de efectos: {effects} (F4 alterna 100/50/0)  "
+            "Brillo: {brightness} (F6 alterna; --brightness también sirve)"
+        ),
+        "menu_overlays": (
+            "I inventario. L inspeccionar. P partidas. F1 ayuda. "
+            "(Gratis; Esc cierra.)"
+        ),
+        "menu_enter_seed": (
+            "Escribe la semilla: {entry}_ (dígitos, Enter confirma, Esc cancela)"
+        ),
+        "menu_footer": (
+            "Pulsa 1, 2 o 3. Enter/Esc empieza en Normal. "
+            "S escribe una semilla. D semilla diaria."
+        ),
+        "menu_language": "Idioma: {label} (--lang en|pt|es también sirve)",
+        "seed_only_at_start": "Las semillas solo se escriben al inicio de la partida.",
+        "seed_set": "Semilla fijada en {seed}.",
+        "daily_only_menu": "Las partidas diarias empiezan desde el menú inicial.",
+        # HUD
+        "hud_level": "Nv. {level}",
+        "hud_seed": "Sem. {seed}",
+        "hud_daily_seed": "Diaria {seed}",
+        "hud_enemies": "Enem.: {count}",
+        "hud_fullscreen": "Pantalla completa: {state} (F11)",
+        "hud_sound": "Sonido: {state} ({key})",
+        "hud_heal": "Cura: {count}",
+        "hud_regen": "Regen.: {count}",
+        "hud_stun": "Aturd.: {count}",
+        "hud_frost": "Hielo: {count}",
+        "hud_blink": "Parp.: {count}",
+        "hud_smoke": "Humo: {count}",
+        "hud_arrows": "Flechas: {count}",
+        "hud_keys": "Llaves: {count}",
+        "hud_healing_potions": "Cura: {count}",
+        "hud_regen_potions": "Regen.: {count}",
+        "hud_stun_bombs": "Aturd.: {count}",
+        "hud_frost_bombs": "Hielo: {count}",
+        "hud_blink_scrolls": "Parp.: {count}",
+        "hud_smoke_bombs": "Humo: {count}",
+        "hud_palette": "Paleta: {label} ({key})",
+        "hud_large_text": "Texto grande ({key})",
+        "hud_inventory": "{key} inventario",
+        "hud_inspect": "{key} inspecc.",
+        "hud_past_runs": "{key} partidas",
+        "hud_help": "{key} ayuda",
+        "hud_no_effects": "Sin efectos de estado",
+        "hud_move": "{keys} mover",
+        "hud_target": "{key} apuntar",
+        "hud_shoot": "{key} disparar",
+        "hud_stun_key": "{key} aturd.",
+        "hud_frost_key": "{key} hielo",
+        "hud_smoke_key": "{key} humo",
+        "hud_heal_key": "{key} curar",
+        "hud_regen_key": "{key} regen.",
+        "hud_blink_key": "{key} parp.",
+        "hud_wait": "{key} esperar",
+        "hud_descend": "{key} bajar",
+        "hud_save": "{key} guardar",
+        "hud_load": "{key} cargar",
+        "hud_restart": "{key} reint.",
+        "hud_cancel": "{key} canc.",
+        "hud_items": "{key} objetos",
+        "hud_past": "{key} part.",
+        "armor_none": "Armadura: ninguna, defensa {defense}",
+        "armor": "Armadura: {name} (+{bonus}), defensa {defense}",
+        "weapon_none": "Arma: ninguna, ataque {attack}",
+        "weapon": "Arma: {name} (+{bonus}), ataque {attack}",
+        "controls_line": (
+            "{move} {target} apuntar {shoot} disparar {stun} aturd. "
+            "{frost} hielo {smoke} humo {cancel} canc. {heal} curar "
+            "{regen} regen. {blink} parp. {wait} {descend} bajar "
+            "{save}/{load} guardar/cargar {restart} reint."
+        ),
+        # Overlays
+        "overlay_footer": "{keys} cierra; las demás teclas esperan a que se cierre.",
+        "inventory_title": "Inventario — mirar es gratis (no gasta turno)",
+        "inventory_empty": "No llevas nada.",
+        "inventory_equipped": "Equipado: {armor}; {weapon} (solo cuerpo a cuerpo).",
+        "statuses_none": "Estados activos: ninguno.",
+        "statuses_prefix": "Estados activos: ",
+        "help_title": "Ayuda — controles y reglas (lectura gratis)",
+        "help_move": "Mover {keys}: choca con un enemigo para atacar. Esperar: {wait}.",
+        "help_target": (
+            "Apuntar {target}; disparar {shoot}; bomba aturdidora {stun}; "
+            "bomba de escarcha {frost}; bomba de humo {smoke}."
+        ),
+        "help_items": (
+            "Curar {heal}; regeneración {regen}; pergamino de parpadeo {blink}; "
+            "bajar {descend}."
+        ),
+        "help_display": (
+            "Inventario {inventory}; ayuda {help}; paleta {palette}; "
+            "texto grande {large_text}. Sonido {mute}; luz {lighting}; "
+            "movimiento {motion}; efectos {effects} ({effects_label}); "
+            "brillo {brightness}."
+        ),
+        "help_system": (
+            "Inspeccionar {inspect} (alterna enemigos visibles); partidas "
+            "{records}. Cancelar {cancel}; guardar {save}; cargar {load}; "
+            "reiniciar {restart}."
+        ),
+        "help_menu_keys_1": (
+            "Las teclas del menú son fijas: 1/2/3 dificultad, S semilla, "
+            "D diaria, C paleta, T texto, M sonido,"
+        ),
+        "help_menu_keys_2": (
+            "I inventario, L inspecc., P partidas, F1 ayuda, "
+            "F2 luz, F3 movimiento, F4 efectos, F6 brillo, "
+            "F11 pantalla completa."
+        ),
+        "help_goal": (
+            "Objetivo: encuentra las escaleras (>) y baja hondo. "
+            "Bioma: {biome} (cambia cada 2 profundidades)."
+        ),
+        "help_warden": (
+            "Cada 5 pisos, el sello del Guardián del Éter bloquea "
+            "las escaleras hasta que caiga."
+        ),
+        "help_doors": (
+            "Las puertas cerradas guardan botín opcional: una llave de "
+            "latón abre una, pero las escaleras nunca la exigen."
+        ),
+        "help_traps": (
+            "Las trampas se esconden hasta que te acercas a una; "
+            "una vez vistas siguen activas — rodéalas."
+        ),
+        "help_shrine": (
+            "Los santuarios ({glyph}) curan un {percent}% de PV máx. una "
+            "vez: písalo estando herido."
+        ),
+        "help_shrine_ready": (
+            "Con los PV llenos sigue listo; un santuario gastado es suelo normal."
+        ),
+        "help_ward": (
+            "Los santuarios de protección ({glyph}) quitan veneno/"
+            "aturdimiento/congelación y te afirman {turns} turnos, una vez."
+        ),
+        "help_ward_ready": (
+            "Sin nada que quitar y ya afirmado, un santuario sigue listo."
+        ),
+        "help_poison": (
+            "El veneno daña cada turno; la regeneración cura primero. "
+            "Las pociones de salud curan el veneno."
+        ),
+        "help_stun_1": (
+            "Aturdido/congelado pierdes acciones; cualquier daño rompe "
+            "la congelación. Al recuperarte quedas afirmado"
+        ),
+        "help_stun_2": (
+            "contra el próximo aturdimiento o congelación, para que ninguno te bloquee."
+        ),
+        "help_ranged": (
+            "Los enemigos a distancia apuntan un turno antes — rompe "
+            "su línea de visión, acércate, dispara o usa humo ({smoke}) "
+            "para borrar su puntería."
+        ),
+        "help_elites": (
+            "Las élites con estrella (piso 3+) son más duras y siempre "
+            "dejan caer una poción de salud."
+        ),
+        "help_free": (
+            "Acciones gratis: apuntar/cancelar, paleta, texto grande, "
+            "silencio, luz, movimiento, efectos, F11, paneles."
+        ),
+        "inspect_none_title": "Inspeccionar — ningún enemigo a la vista",
+        "inspect_none_body": "Solo puedes inspeccionar a los enemigos que ves.",
+        "inspect_footer": (
+            "{key} alterna enemigos visibles; Esc cierra; inspeccionar es gratis."
+        ),
+        "inspect_title": "Inspeccionar — {name} ({position} de {total} visibles)",
+        "inspect_tier": "Categoría {tier}. ",
+        "inspect_stats": (
+            "{tier}PV {hp}/{max_hp}. Ataque {attack}. "
+            "Defensa {defense}. Velocidad {speed}. A {tiles} casillas."
+        ),
+        "inspect_ranged": (
+            "A distancia: alcance {range}, ataque {attack}; apunta un turno "
+            "primero y luego dispara."
+        ),
+        "inspect_melee": "Solo cuerpo a cuerpo; sin ataque a distancia.",
+        "inspect_inflicts": "Sus golpes infligen {name} ({detail}).",
+        "inspect_no_status": "Sus golpes no infligen estados.",
+        "inspect_boss": "Jefe: su sello bloquea las escaleras hasta que caiga.",
+        "inspect_elite": "Élite: más duro que los suyos; deja caer {drop}.",
+        "records_title": "Récords — mejores partidas e historial reciente (lectura gratis)",
+        "records_empty_1": "Aún no hay partidas terminadas. Tu historial empieza",
+        "records_empty_2": "con tu primera caída; buena suerte ahí abajo.",
+        "records_recent": "Partidas recientes (la más nueva primero, {shown} de {kept} guardadas):",
+        # Opening log
+        "log_opening": (
+            "Bajas a Aetherfall — {biome}. {tagline} "
+            "Dificultad: {difficulty}. {seed}."
+        ),
+        "log_daily": (
+            "Partida diaria: la fecha de hoy es la semilla (AAAAMMDD), "
+            "así que hoy todos reciben esta mazmorra."
+        ),
+        "log_controls": (
+            "Muévete con {move}. {shoot} dispara; {target} apunta; "
+            "{stun} aturde; {heal} cura; {regen} regenera; "
+            "{blink} lee un pergamino de parpadeo; {frost} lanza una bomba de escarcha."
+        ),
+        "log_equip": (
+            "Pisa armaduras y armas para equipar las que superen a "
+            "las tuyas. ¡Los cultistas aturden!"
+        ),
+        "log_archers": (
+            "Los arqueros apuntan un turno antes de disparar — rompe "
+            "su línea de visión o usa una bomba de humo ({smoke}, desde "
+            "el piso 2) para borrar su puntería."
+        ),
+        "log_traps": (
+            "Cuidado con las trampas ocultas: acércate a una para "
+            "verla y luego rodéala — pisarla la activa."
+        ),
+        "log_elites": (
+            "Desde el piso 3, los enemigos de élite con estrella son "
+            "más duros y siempre dejan caer una poción de salud."
+        ),
+        "log_display": (
+            "Paleta: {palette}. Pulsa {palette_key} para cambiar de "
+            "paleta (incluida la apta para daltónicos); {large_key} "
+            "alterna el texto grande; sonido {sound} ({mute_key} "
+            "alterna); pantalla completa {fullscreen} (F11 alterna); "
+            "luz de antorchas {lighting} ({lighting_key}); movimiento "
+            "{motion} ({motion_key}); intensidad de efectos {effects} "
+            "({effects_key}); brillo {brightness} ({brightness_key})."
+        ),
+        "log_overlays": (
+            "Pulsa {inventory} para ver tu inventario y {help} para "
+            "la ayuda; ambos son gratis. Los espectros de escarcha "
+            "congelan con disparos telegrafiados — ¡rompe su línea de visión!"
+        ),
+        "log_inspect": (
+            "{inspect} inspecciona a los enemigos visibles (pulsa de nuevo "
+            "para alternar); {records} muestra las mejores partidas y "
+            "las recientes. Ambos son gratis."
+        ),
+        "log_doors": (
+            "Desde el piso 2, una puerta cerrada guarda botín: encuentra "
+            "la llave de latón en el suelo y choca con la puerta para "
+            "abrirla. Las bombas de escarcha congelan a los enemigos, "
+            "pero cualquier daño rompe el hielo."
+        ),
+        "log_shrine": (
+            "Desde el piso 2, algunos pisos tienen un Santuario de "
+            "Curación (&): písalo estando herido para recuperar un "
+            "{percent}% de tus PV máx. una vez. Con los PV llenos, sigue listo."
+        ),
+        "log_ward": (
+            "Algunos pisos también tienen un Santuario de Protección "
+            "(§): písalo para quitarte veneno/aturdimiento/congelación "
+            "y afirmarte contra ellos una vez. ¡Las víboras venenosas "
+            "envenenan al morder — cúralo o protégete!"
+        ),
+        # Death / summary
+        "death_title": "Has caído",
+        "death_hint": (
+            "Pulsa {restart} para intentarlo de nuevo. {records} muestra las partidas."
+        ),
+        "death_log": (
+            "Has caído en el piso {level}. "
+            "Pulsa {restart} para intentarlo de nuevo."
+        ),
+        "run_summary": (
+            "Resumen de la partida: {difficulty}, profundidad {level}, {turns} turnos, "
+            "{kills} {enemy_word} derrotados, semilla {seed}."
+        ),
+        "target_line": (
+            "OBJETIVO: {name} — {tiles} casillas, PV {hp}/{max_hp}   "
+            "{target} alternar   {shoot} disparar   {stun} aturd.   "
+            "{frost} escarcha   {cancel} cancelar"
+        ),
+        "boss_line": (
+            "JEFE: {name} — PV {hp}/{max_hp}. "
+            "Escaleras bloqueadas hasta que el jefe caiga."
+        ),
+        "target_hint": (
+            "{target}: elige un objetivo   {shoot}: disparo rápido   "
+            "{stun}: bomba aturdidora   {frost}: bomba de escarcha"
+        ),
+        "enemy_singular": "enemigo",
+        "enemy_plural": "enemigos",
+        "a11y.animation_fast": "rápida",
+        "a11y.animation_normal": "normal",
+        "a11y.animation_slow": "lenta",
+        "a11y.animation_speed": "Velocidad de animación: {label}",
+        "a11y.high_contrast": "Contraste alto",
+        "a11y.large_text": "Texto grande",
+        "a11y.log_exported": "Registro exportado para lectores de pantalla.",
+        "a11y.reduced_motion": "Movimiento reducido",
+        "ability.cooldown": "recarga {turns}",
+        "ability.dash": "Embestida",
+        "ability.dash_aim": "Embestida: elige una dirección.",
+        "ability.dash_cancelled": "Embestida cancelada.",
+        "ability.dash_help": "{key} {name} avanza 2 casillas (recarga {cooldown}).",
+        "ability.not_ready": "{name} aún no está listo.",
+        "ability.ready": "listo",
+        "ability.whirlwind": "Torbellino",
+        "ability.whirlwind_help": (
+            "{key} {name} golpea a los enemigos adyacentes (recarga {cooldown})."
+        ),
+        "affix.armored": "Blindado",
+        "affix.explosive": "Explosivo",
+        "affix.swift": "Veloz",
+        "affix.thorns": "Espinoso",
+        "affix.vampiric": "Vampírico",
+        "boss.fallen": "{name} ha caído. El sello se rompe.",
+        "boss.sealed": "Las escaleras están bloqueadas.",
+        "boss.warning": (
+            "Aviso: {name} guarda las escaleras en este piso. Las escaleras "
+            "quedan bloqueadas hasta que el jefe caiga."
+        ),
+        "class.choose": "Elige clase",
+        "class.pyromancer": "Piromante",
+        "class.pyromancer.desc": "Arquero de brasas frágil; mochila más profunda.",
+        "class.pyromancer.trait": "flechas de brasa +{bonus} de daño de arco",
+        "class.shadow": "Sombra",
+        "class.shadow.desc": "Asesino frágil; inicio con parpadeo, primer golpe.",
+        "class.shadow.trait": "primer golpe +3 cuerpo a cuerpo una vez por piso",
+        "class.stormcaller": "Invocador de Rayos",
+        "class.stormcaller.desc": "Duelista del rayo; sus muertes lanzan arcos.",
+        "class.stormcaller.trait": "las muertes lanzan un arco de mitad de daño a 2 casillas",
+        "class.wanderer": "Errante",
+        "class.wanderer.desc": "Explorador equilibrado; el héroe clásico.",
+        "class.wanderer.trait": "equilibrado, sin bonificación de rasgo",
+        "class.warden": "Guardián",
+        "class.warden.desc": "Guardián con armadura; golpes más suaves, menos flechas.",
+        "class.warden.trait": "+{bonus} PV al bajar",
+        "count.arrows.one": "{count} flecha",
+        "count.arrows.other": "{count} flechas",
+        "count.enemies.one": "{count} enemigo",
+        "count.enemies.other": "{count} enemigos",
+        "count.floors.one": "{count} piso",
+        "count.floors.other": "{count} pisos",
+        "count.keys.one": "{count} llave de latón",
+        "count.keys.other": "{count} llaves de latón",
+        "count.kills.one": "{count} enemigo derrotado",
+        "count.kills.other": "{count} enemigos derrotados",
+        "count.lessons.one": "{count} lección",
+        "count.lessons.other": "{count} lecciones",
+        "count.potions.one": "{count} poción",
+        "count.potions.other": "{count} pociones",
+        "count.turns.one": "{count} turno",
+        "count.turns.other": "{count} turnos",
+        "end.defeat": "Has muerto",
+        "end.depth_reached": "Profundidad alcanzada: {depth}",
+        "end.new_best": "¡Nueva mejor partida!",
+        "end.press_restart": "Pulsa R para jugar otra vez.",
+        "end.victory": "Victoria",
+        "event.darkness.announcement": (
+            "La oscuridad se acumula aquí — tu vista llega menos lejos."
+        ),
+        "event.darkness.name": "Oscuridad",
+        "event.haunted.announcement": (
+            "Un silencio embrujado — las élites con estrella acechan este piso."
+        ),
+        "event.haunted.name": "Embrujado",
+        "event.quiet.announcement": (
+            "Un silencio antinatural — menos enemigos se mueven en este piso."
+        ),
+        "event.quiet.name": "Silencio",
+        "event.rich_veins.announcement": (
+            "Vetas ricas brillan en las paredes — hay botín extra en este piso."
+        ),
+        "event.rich_veins.name": "Vetas Ricas",
+        "tutorial.attack": "Choca con el muñeco de entrenamiento para atacarlo cuerpo a cuerpo.",
+        "tutorial.bow": (
+            "Pulsa {shoot} para disparar al muñeco lejano ({target} apunta primero)."
+        ),
+        "tutorial.complete": "Tutorial completado — buena suerte ahí abajo.",
+        "tutorial.descend": (
+            "Ponte sobre las escaleras (>) y pulsa {descend} para bajar."
+        ),
+        "tutorial.lesson": "Lección {step}/{total}: {prompt}",
+        "tutorial.move": "Muévete con {keys} — una casilla por turno.",
+        "tutorial.potion": (
+            "Estás herido — pulsa {heal} para beber una poción de salud."
+        ),
+        "tutorial.skipped": "Tutorial saltado.",
+        "tutorial.welcome": (
+            "Bienvenido a Aetherfall — una sala de entrenamiento segura. Cinco "
+            "lecciones cortas y luego la mazmorra de verdad. Esc salta. {seed}."
+        ),
+    },
 }
 
 # Human-readable names for the menu/settings line.
-LANGUAGE_LABELS = {"en": "English", "pt": "Português"}
+LANGUAGE_LABELS = {"en": "English", "pt": "Português", "es": "Español"}
 
 
 def normalize_language(value: object) -> str:
@@ -986,7 +1435,8 @@ def plural_category(lang: object, count: object) -> str:
     """Cardinal plural category (``one``/``other``) for ``count``.
 
     English: ``one`` only at exactly 1. pt-BR: ``one`` at 0 and 1
-    (gettext ``plural=(n > 1)``). Junk/negative counts are
+    (gettext ``plural=(n > 1)``). Spanish follows the English rule
+    (``one`` only at exactly 1). Junk/negative counts are
     ``other``, matching how a UI would label them.
     """
     if isinstance(count, bool) or not isinstance(count, (int, float)):
@@ -999,7 +1449,7 @@ def plural_category(lang: object, count: object) -> str:
 def format_count(lang: object, count: int) -> str:
     """``count`` with the locale thousands separator (1,234/1.234)."""
     text = f"{count:,}"
-    if normalize_language(lang) == "pt":
+    if normalize_language(lang) in ("pt", "es"):
         text = text.replace(",", ".")
     return text
 

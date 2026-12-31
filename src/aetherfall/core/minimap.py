@@ -14,7 +14,10 @@ Design rules the math enforces:
   chevron, door = square outline, healing shrine = up triangle,
   ward shrine = down triangle, boss = hollow eight-point star,
   live trap = X, spent trap/shrine = dot / thin hollow triangle,
-  revealed secret door = hollow diamond (never before discovery).
+  revealed secret door = hollow diamond (never before discovery),
+  aether font = trapezoid basin (explored only, and only while
+  unspent — a spent font is inert scenery and, like an opened
+  chest, drops off the map entirely).
   Marker colors still come from ``core/palette.py`` (default and
   colorblind sets), so shape and hue+brightness agree. The help
   overlay's legend (``MINIMAP_LEGEND_LINES``) names these same
@@ -103,6 +106,7 @@ MARKER_SHAPES: dict[str, str] = {
 
     "campfire": "kite_outline",
     "seasonal": "octagon_outline",
+    "aether_font": "basin_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -118,7 +122,7 @@ MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss,",
     "square = door, filled = chest, X = trap, dot = spent trap,",
     "ring = merchant, circle = wanderer, hollow diamond = secret.",
-    "Triangles: heal up, ward down; pentagon = god shrine,",
+    "Triangles: heal up, ward down; pentagon = god shrine, basin = font,",
     "hexagon = forge, kite = campfire, octagon = offering; gray = spent.",
 )
 
@@ -514,6 +518,17 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx + max(1, round(r * 0.7)), cy + max(1, round(r * 0.3))),
             (cx, cy + r),
             (cx - max(1, round(r * 0.7)), cy + max(1, round(r * 0.3))),
+        )
+    if kind == "aether_font":
+        # Basin outline: a font bowl — wide rim, narrow foot —
+        # distinct from the door square, shrine triangles, forge
+        # hexagon, and campfire kite by silhouette alone.
+        foot = max(1, round(r * 0.55))
+        return (
+            (cx - r, cy - r),
+            (cx + r, cy - r),
+            (cx + foot, cy + r),
+            (cx - foot, cy + r),
         )
     if kind == "trap_spent":
         return ((cx, cy),)

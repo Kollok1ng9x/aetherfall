@@ -210,6 +210,7 @@ def gold_drop(
     is_elite: bool = False,
     is_boss: bool = False,
     seed: int,
+    drop_chance: float = DROP_CHANCE,
 ) -> int:
     """Gold one defeated enemy pays; 0 for most normal enemies.
 
@@ -218,13 +219,16 @@ def gold_drop(
     pay a flat purse, elites always pay a modest one, and normal
     enemies pay a few coins about a third of the time, scaling
     slowly with depth so deeper prices stay reachable.
+    ``drop_chance`` overrides the normal-enemy pay chance (a
+    cursed floor's richer hoards, core/cursed_floors.py); the
+    default is exactly the historical behavior.
     """
     if is_boss:
         return BOSS_GOLD
     rng = random.Random(seed)
     if is_elite:
         return rng.randint(12, 20) + level
-    if rng.random() >= DROP_CHANCE:
+    if rng.random() >= drop_chance:
         return 0
     return rng.randint(3, 7) + level // 2
 
