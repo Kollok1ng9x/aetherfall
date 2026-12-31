@@ -6,6 +6,65 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-31
+
+### Added
+
+- **Boss enrage at half HP** — the first time a boss is left alive
+  at half HP or less, it flies into a one-time rage: +2 attack
+  (melee and ranged) and +1 defense for the rest of the fight,
+  announced in the log (in English, Portuguese, and Spanish) with
+  a burst at the boss's tile. Any damage source can set it off,
+  including a poison or venom tick at the start of the boss's own
+  turn; a blow that kills outright never does. The Rime Revenant
+  is the exception — its gravefrost shell already shatters at the
+  same threshold for the same +2 attack. Fairness is preserved: a
+  telegraphed special already in flight (a wound-up slam or
+  charge, laid gloom marks, a held aim) still resolves with the
+  pre-rage numbers — the rage triggers and is announced at once,
+  but the buff itself lands only once nothing is in flight, so it
+  strengthens fresh actions only. This is separate from the boss
+  phase transitions at 2/3 and 1/3 HP and from the soft,
+  time-based enrage that punishes stalling. The inspect overlay
+  states the rule before it happens and marks it spent after.
+  Saves are additive: the triggered/deferred flags load as
+  untriggered from older saves, and an already-enraged boss stays
+  enraged without ever re-triggering.
+- **Throwing Knives** — a new stackable ranged consumable, and
+  the catalog's first weapon: bundles of 3 balanced blades join
+  the floor-spawn rotation from level 2 and the merchant's stock
+  (15 gold a bundle). Using a stack from the use-item overlay
+  opens targeting for free; confirming a target within 5 tiles
+  with a clear line of sight throws one knife for a flat 6
+  damage (reduced by defense like any hit, minimum 1) and costs
+  the turn. No bow and no arrows are needed — a ranged answer
+  for melee builds, at shorter range than the bow's 6 and with
+  no on-hit status. Like the bow there is no accuracy roll: a
+  confirmed throw at a legal target always connects, while a
+  cancelled or invalid throw spends neither knife nor turn.
+  Knives are ammunition-kind, so the merchant sells bundles but
+  never buys single blades back. Aim and refusal lines are
+  localized in English, Portuguese, and Spanish. The use-item
+  overlay's number keys now reach every usable consumable
+  (the Scroll of Mapping's slot included).
+- **Amulet slot** — a third equipment slot alongside armor and
+  weapon. Amulets are gear with a *passive* instead of a stat
+  bonus: the Vitality Amulet (+5 max HP while worn; equipping
+  grants the health), the Wardstone Amulet (+1 defense), the
+  Gilded Amulet (foes drop 10% more gold, rounded up), and the
+  Briar Amulet (melee attackers take 1 damage, stacking with
+  thorned armor). They follow the house equip rule — each passive
+  has a gear score and only a strictly better score replaces the
+  worn amulet; a replaced amulet drops back on the floor, never
+  destroyed. From level 2, a per-floor chance (own RNG stream)
+  appends one amulet to the guaranteed floor plan, last, so
+  earlier spawns keep their tiles and amulet-less floors are
+  unchanged. The worn amulet shows on the hero sprite, on its
+  own inventory line, and in the codex (37 items; the codex wrap
+  widened 76 -> 88 chars so the fully-discovered page still fits
+  the screen); saves are additive — older saves load with the
+  slot empty.
+
 ## [0.48.0] - 2026-12-31
 
 ### Added
