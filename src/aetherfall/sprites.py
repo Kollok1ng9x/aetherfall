@@ -110,6 +110,7 @@ from aetherfall.core.biome_mechanics import BiomeFeature
 from aetherfall.core.biomes import BIOMES, Biome, apply_tint
 from aetherfall.core.bloom import VIGNETTE_FEATHER_START, vignette_alpha
 from aetherfall.core.campfire import CAMPFIRE_GLYPH, Campfire
+from aetherfall.core.cartographer import Cartographer
 from aetherfall.core.class_sprites import (
     hero_sprite_colors,
     hero_sprite_profile,
@@ -3415,6 +3416,120 @@ def draw_tinker(
         pygame.draw.circle(screen, dim(color, 2), center, tile // 4)
         pygame.draw.circle(screen, color, center, tile // 4, 2)
     glyph = font.render(tinker.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+def draw_cartographer(
+    screen: pygame.Surface,
+    cartographer: Cartographer,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The cartographer: a drafting table with its chart spread out.
+
+    Silhouette (slanted table + open parchment chart, no bench or
+    awning) plus the ``¤`` glyph distinguish the cartographer from
+    the merchant's stall and the tinker's bench in both modes and
+    palettes; a spent cartographer's chart is rolled away (a slim
+    scroll tube on a bare table, dimmer). Memory draws are dimmed
+    like the merchant's. Only explored cartographers are ever
+    passed here.
+    """
+    draw_shadow(screen, cartographer.position, tile=tile, mode=mode, scale=1.1)
+    left = cartographer.position[0] * tile + offset[0]
+    top = cartographer.position[1] * tile + offset[1]
+    center = (
+        _center(cartographer.position, tile)[0] + offset[0],
+        _center(cartographer.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "cartographer")
+    color = dim(base, 2) if dimmed or cartographer.spent else base
+    wood = dim(COLOR_WOOD, 2) if dimmed else COLOR_WOOD
+    if mode == RENDERER_SPRITES:
+        try:
+            # Keeper behind the table: head and shoulders.
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            pygame.draw.circle(screen, pale, (center[0], top + 10), 3)
+            pygame.draw.circle(screen, COLOR_OUTLINE, (center[0], top + 10), 3, 1)
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (center[0] - 4, top + 13, 8, tile - 22),
+            )
+            # Drafting table across the lower tile: a slanted
+            # board on two legs, tilted up toward the keeper.
+            board = [
+                (left + 3, top + tile - 8),
+                (left + tile - 3, top + tile - 8),
+                (left + tile - 5, top + tile - 17),
+                (left + 5, top + tile - 17),
+            ]
+            pygame.draw.polygon(screen, wood, board)
+            pygame.draw.polygon(screen, COLOR_OUTLINE, board, 1)
+            for leg in (5, tile - 7):
+                pygame.draw.rect(screen, wood, (left + leg, top + tile - 8, 2, 6))
+            if not cartographer.spent:
+                # The open chart: parchment on the board, with an
+                # inked route winding across it and a compass dot.
+                parchment = dim((238, 228, 195), 2) if dimmed else (238, 228, 195)
+                chart = [
+                    (left + 6, top + tile - 10),
+                    (left + tile - 6, top + tile - 10),
+                    (left + tile - 8, top + tile - 16),
+                    (left + 8, top + tile - 16),
+                ]
+                pygame.draw.polygon(screen, parchment, chart)
+                ink = dim((60, 55, 45), 2) if dimmed else (60, 55, 45)
+                route = [
+                    (left + 8, top + tile - 11),
+                    (left + tile // 2 - 2, top + tile - 15),
+                    (left + tile - 10, top + tile - 12),
+                ]
+                pygame.draw.lines(screen, ink, False, route, 1)
+                for point in route:
+                    pygame.draw.circle(screen, ink, point, 1)
+            else:
+                # Spent: the chart is rolled into a slim tube lying
+                # across the bare board.
+                parchment = dim((238, 228, 195), 2) if dimmed else (238, 228, 195)
+                pygame.draw.rect(
+                    screen, parchment,
+                    (left + 7, top + tile - 14, tile - 14, 3),
+                )
+                pygame.draw.rect(
+                    screen, COLOR_OUTLINE,
+                    (left + 7, top + tile - 14, tile - 14, 3), 1,
+                )
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: diamond backing — the compass rose's silhouette
+        # in flat form, distinct from the merchant's square stall
+        # and the tinker's round bench before the ¤ glyph is read.
+        diamond = [
+            (center[0], top + 3),
+            (left + tile - 3, center[1]),
+            (center[0], top + tile - 3),
+            (left + 3, center[1]),
+        ]
+        pygame.draw.polygon(screen, dim(color, 2), diamond)
+        pygame.draw.polygon(screen, color, diamond, 2)
+    glyph = font.render(cartographer.glyph, True, color)
     if mode == RENDERER_SPRITES:
         screen.blit(
             glyph,
@@ -6948,6 +7063,29 @@ def draw_minimap(
                 screen,
                 semantic_color(palette, "minimap_tinker"),
                 marker_points("tinker", center, 5),
+                2,
+            )
+
+    cartographer = markers.get("cartographer")
+    if cartographer is not None:
+        position, spent = cartographer
+        center = marker_center(position)
+        # Compass outline: the cartographer. Bright and larger
+        # while his table is open, gray/smaller/thinner once he
+        # has charted his floor — the shrine ready/spent language,
+        # in the compass-rose silhouette.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("cartographer", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_cartographer"),
+                marker_points("cartographer", center, 5),
                 2,
             )
 

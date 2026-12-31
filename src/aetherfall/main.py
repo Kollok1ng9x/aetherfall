@@ -181,6 +181,14 @@ from aetherfall.core.campfire import (
     rest_healing,
     safe_tiles,
 )
+from aetherfall.core.cartographer import (
+    CARTOGRAPHER_STREAM_OFFSET,
+    Cartographer,
+    CartographerSettings,
+    cartographer_chart_cost,
+    cartographer_settings_from_template,
+    place_cartographer,
+)
 from aetherfall.core.chain_lightning import (
     apply_arc_damage,
     arc_damage,
@@ -222,6 +230,8 @@ from aetherfall.core.consumables import (
     REVEAL_ALERT_TURNS,
     STONE_SKIN_ATTACK_PENALTY,
     STONE_SKIN_DEFENSE,
+    THORNS_REFLECT,
+    THORNS_TURNS,
     USABLE_CONSUMABLES,
     attack_modifier,
     consumable_spec,
@@ -313,6 +323,7 @@ from aetherfall.core.embermancer import ZONE_COOLDOWN as EMBER_ZONE_COOLDOWN
 from aetherfall.core.enchantments import (
     FROST_STREAM_OFFSET,
     STORM_STREAM_OFFSET,
+    VENOM_STREAM_OFFSET,
     EnchantDropSettings,
     Enchantment,
     apply_enchantment,
@@ -324,6 +335,7 @@ from aetherfall.core.enchantments import (
     gear_base_key,
     roll_frost_proc,
     roll_storm_proc,
+    roll_venom_proc,
 )
 from aetherfall.core.endgame import (
     ENDGAME_DEPTH,
@@ -762,6 +774,8 @@ from aetherfall.core.savegame import (
     aether_font_to_dict,
     campfire_from_dict,
     campfire_to_dict,
+    cartographer_from_dict,
+    cartographer_to_dict,
     door_from_dict,
     door_to_dict,
     fighter_from_dict,
@@ -1049,6 +1063,7 @@ from aetherfall.sprites import (
     draw_aether_font,
     draw_biome_feature,
     draw_campfire,
+    draw_cartographer,
     draw_chest,
     draw_companion,
     draw_damage_direction,
@@ -1695,6 +1710,11 @@ def load_status_templates() -> dict:
             "duration": 4,
             "defense_delta": -2,
         },
+        "thorns": {
+            "name": "Thorns",
+            "duration": 5,
+            "reflect_damage": 2,
+        },
     }
 
 
@@ -1806,6 +1826,16 @@ def load_tinker_settings() -> TinkerSettings:
     if templates is None:
         return tinker_settings_from_template(None)
     return tinker_settings_from_template(templates.get("tinker"))
+
+
+def load_cartographer_settings() -> CartographerSettings:
+    """Cartographer tuning from data/cartographer.json (defaults if absent)."""
+    templates = _load_data("cartographer.json")
+    if templates is None:
+        return cartographer_settings_from_template(None)
+    return cartographer_settings_from_template(
+        templates.get("cartographer")
+    )
 
 
 def load_elite_settings() -> EliteSettings:
@@ -2681,6 +2711,7 @@ class Game:
 
         self.merchant: Merchant | None = None
         self.tinker: Tinker | None = None
+        self.cartographer: Cartographer | None = None
         # Shop overlay mode: False buys (the default every time the
         # shop opens), True sells carried consumables back. Transient
         # UI state like the overlay itself; never saved.
@@ -5895,6 +5926,8 @@ class Game:
             return self.gamblers_chest_lines()
         if self.overlay == "tinker":
             return self.tinker_lines()
+        if self.overlay == "cartographer":
+            return self.cartographer_lines()
         if self.overlay == "dialogue" and self.dialogue_npc is not None:
             return dialogue_lines(
                 self.dialogue_npc,
@@ -9206,6 +9239,11 @@ class Game:
                 if self.tinker is not None
                 else None
             ),
+            "cartographer": (
+                cartographer_to_dict(self.cartographer)
+                if self.cartographer is not None
+                else None
+            ),
 
             "difficulty": self.difficulty,
             "ascension": self.ascension,
@@ -10555,6 +10593,38 @@ class Game:
                 )
             ):
                 raise SaveError("Save has a tinker on an impossible tile.")
+
+        # Cartographer is an additive field: older saves load with
+        # none. Placement guarantees the tile is never the stairs,
+        # a trap, a door/alcove, a shrine, the merchant, or the
+        # tinker, so overlap with any of those means a corrupt save.
+        cartographer_data = data.get("cartographer")
+        game.cartographer = (
+            cartographer_from_dict(cartographer_data, "cartographer")
+            if cartographer_data is not None
+            else None
+        )
+        if game.cartographer is not None:
+            require_floor(
+                game.grid, game.cartographer.position, "cartographer.position"
+            )
+            if (
+                game.cartographer.position == game.stairs
+                or game.cartographer.position in trap_positions
+                or game.cartographer.position in door_tiles
+                or game.cartographer.position in shrine_positions
+                or (
+                    game.merchant is not None
+                    and game.cartographer.position == game.merchant.position
+                )
+                or (
+                    game.tinker is not None
+                    and game.cartographer.position == game.tinker.position
+                )
+            ):
+                raise SaveError(
+                    "Save has a cartographer on an impossible tile."
+                )
 
 
         # Campfires are additive: older saves load with none. At
@@ -11980,6 +12050,12 @@ class Game:
         # spawns. See core/tinker.py.
         self.tinker = self._spawn_tinker()
 
+        # Cartographer (level 2+, some floors): placed after the
+        # tinker with its own RNG stream (level seed + 43) on a tile
+        # nothing else claimed, so it never changes a seed's layout
+        # or spawns. See core/cartographer.py.
+        self.cartographer = self._spawn_cartographer()
+
 
         # Campfire last of all (own stream, level seed + 24), on a
         # tile nothing else claimed — decor included — so it never
@@ -12044,6 +12120,8 @@ class Game:
             font_occupied.add(self.merchant.position)
         if self.tinker is not None:
             font_occupied.add(self.tinker.position)
+        if self.cartographer is not None:
+            font_occupied.add(self.cartographer.position)
         font_occupied.update(npc.position for npc in self.npcs)
         self.aether_font = place_aether_font(
             self.grid,
@@ -13436,6 +13514,37 @@ class Game:
         self.visual_effects.queue_burst("hit", target.position)
         self._play("enemy_death" if not target.is_alive else "hit")
 
+    def _venombrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Venombrand poison on a hit.
+
+        Called from the bump/reach melee funnel for a surviving
+        target (the same funnel lifesteal and Frostbrand ride;
+        bow, knives, and whirlwind never proc it). The roll rides
+        its own seeded stream — level seed + VENOM_STREAM_OFFSET,
+        mixed with the turn count and the target tile like the
+        frost and storm rolls — so saving and reloading before a
+        hit can never re-roll it. The poison itself goes through
+        the status system (apply_status with the existing
+        ``poison`` template), so wards turn it aside, reapplying
+        refreshes instead of stacking per the status system's own
+        rule, and the log line is the status system's own.
+        """
+        rng = random.Random(
+            self._level_seed()
+            + VENOM_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_venom_proc(rng, self.player.weapon_venom_chance):
+            return
+        template = status_template("poison")
+        if template is None:
+            return
+        message = apply_status(enemy, template)
+        if message:
+            self.log.append(message)
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -14225,6 +14334,31 @@ class Game:
             boss_floor=self.level % 5 == 0,
         )
 
+    def _spawn_cartographer(self) -> Cartographer | None:
+        """Place this floor's cartographer, if the floor has one.
+
+        Own RNG stream (level seed + 43), placed after the tinker
+        and avoiding every claimed tile including the shrines, the
+        merchant, and the tinker, so the cartographer never moves
+        a seed's layout, spawns, shrines, merchant, or tinker. See
+        core/cartographer.py.
+        """
+        occupied = self._shrine_occupied()
+        occupied.update(shrine.position for shrine in self.shrines)
+        if self.merchant is not None:
+            occupied.add(self.merchant.position)
+        if self.tinker is not None:
+            occupied.add(self.tinker.position)
+        return place_cartographer(
+            self.grid,
+            self.rooms,
+            load_cartographer_settings(),
+            seed=self._level_seed() + CARTOGRAPHER_STREAM_OFFSET,
+            level=self.level,
+            occupied=occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
     def _step_on_shrine(self, shrine: Shrine) -> None:
         """Use (or decline) a shrine the hero just stepped onto.
 
@@ -14726,6 +14860,7 @@ class Game:
         self.player.weapon_storm_chance = imbued.storm_chance
         self.player.weapon_storm_damage = imbued.storm_damage
         self.player.weapon_storm_range = imbued.storm_range
+        self.player.weapon_venom_chance = imbued.venom_chance
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -14785,6 +14920,10 @@ class Game:
             or (
                 self.tinker is not None
                 and self.tinker.position == destination
+            )
+            or (
+                self.cartographer is not None
+                and self.cartographer.position == destination
             )
         )
         if blocked:
@@ -15055,6 +15194,7 @@ class Game:
         self.player.weapon_storm_chance = rebuilt.storm_chance
         self.player.weapon_storm_damage = rebuilt.storm_damage
         self.player.weapon_storm_range = rebuilt.storm_range
+        self.player.weapon_venom_chance = rebuilt.venom_chance
         return True
 
     def choose_tinker_remove(self) -> bool:
@@ -15193,6 +15333,143 @@ class Game:
             return False
         self.overlay = None
         self.log.append(self.t("tinker_left"))
+        return True
+
+    # -- the cartographer (core/cartographer.py) --------------------
+
+    def cartographer_adjacent(self) -> bool:
+        """True when the hero stands beside (or on) the cartographer."""
+        if self.cartographer is None:
+            return False
+        return (
+            max(
+                abs(
+                    self.player.position[0]
+                    - self.cartographer.position[0]
+                ),
+                abs(
+                    self.player.position[1]
+                    - self.cartographer.position[1]
+                ),
+            )
+            <= 1
+        )
+
+    def open_cartographer(self) -> bool:
+        """Open the cartographer's choice overlay; free, like the shop.
+
+        Bumping the cartographer (or standing beside him) opens
+        the drafting table. A spent cartographer has done his
+        work: the bump only logs his quiet line. A floor that is
+        already fully charted still opens the table — it says so
+        plainly instead of offering a purchase, like the forge
+        shrine's empty states.
+        """
+        if not self.player.is_alive or self.cartographer is None:
+            return False
+        if not self.cartographer_adjacent():
+            return False
+        if self.cartographer.spent:
+            self.log.append(self.t("cartographer_spent"))
+            return False
+        self.log.append(self.t("cartographer_arrive"))
+        self._play("shrine")
+        self.overlay = "cartographer"
+        return True
+
+    def _floor_fully_charted(self) -> bool:
+        """True when every tile is explored or mapped already.
+
+        The Scroll of Mapping's own test (see ``use_item``): the
+        whole grid, walls included, covered by explored memory
+        unioned with the mapped set.
+        """
+        whole_floor = {
+            (x, y)
+            for y, row in enumerate(self.grid)
+            for x in range(len(row))
+        }
+        return whole_floor <= self.explored | self.mapped_tiles
+
+    def _chart_floor(self) -> None:
+        """Chart the whole floor's geometry, Scroll-of-Mapping style.
+
+        The tiles join mapped memory, never explored, so no
+        minimap marker (stairs, doors, shrines, chests, merchant)
+        can surface from them, hidden traps stay hidden, and no
+        foe is alerted — the exact operation reading a Scroll of
+        Mapping performs in ``use_item``.
+        """
+        self.mapped_tiles |= {
+            (x, y)
+            for y, row in enumerate(self.grid)
+            for x in range(len(row))
+        }
+
+    def cartographer_lines(self) -> list[str]:
+        """Cartographer overlay text (free to read/choose).
+
+        Names the price in plain words; a floor that is already
+        fully charted says so instead of offering a purchase.
+        """
+        lines = [self.t("cartographer_title")]
+        if self.cartographer is None or self.cartographer.spent:
+            lines.append(self.t("cartographer_decline"))
+            return lines
+        if self._floor_fully_charted():
+            lines.append(self.t("cartographer_charted"))
+        else:
+            settings = load_cartographer_settings()
+            lines.append(
+                self.t(
+                    "cartographer_offer",
+                    cost=cartographer_chart_cost(settings, self.level),
+                    gold=self.gold,
+                )
+            )
+        lines.append(self.t("cartographer_decline"))
+        return lines
+
+    def choose_cartographer_chart(self) -> bool:
+        """Chart this floor (key 1); free to decline.
+
+        Pays the depth-scaled price, charts the floor through the
+        Scroll of Mapping's mapped set, and spends the
+        cartographer — one service per table. Refusals (an already
+        charted floor, too little gold) spend nothing and leave
+        the cartographer ready.
+        """
+        if (
+            self.overlay != "cartographer"
+            or self.cartographer is None
+            or self.cartographer.spent
+            or not self.player.is_alive
+        ):
+            return False
+        if self._floor_fully_charted():
+            self.log.append(self.t("cartographer_charted"))
+            return False
+        settings = load_cartographer_settings()
+        cost = cartographer_chart_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("cartographer_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        self.gold -= cost
+        self._chart_floor()
+        self.cartographer.spent = True
+        self.overlay = None
+        self.log.append(self.t("cartographer_done", cost=cost))
+        self._play("descend")
+        return True
+
+    def decline_cartographer(self) -> bool:
+        """Close the choice; the cartographer stays ready. Free."""
+        if self.overlay != "cartographer":
+            return False
+        self.overlay = None
+        self.log.append(self.t("cartographer_left"))
         return True
 
 
@@ -15438,6 +15715,11 @@ class Game:
             + ([self.forge.position] if self.forge else [])
             + ([self.merchant.position] if self.merchant is not None else [])
             + ([self.tinker.position] if self.tinker is not None else [])
+            + (
+                [self.cartographer.position]
+                if self.cartographer is not None
+                else []
+            )
             + [fire.position for fire in self.campfires]
             + ([self.god_shrine.position] if self.god_shrine is not None else [])
             + (
@@ -15637,6 +15919,29 @@ class Game:
                     f"{ADRENALINE_TURNS} turns, but the crash "
                     f"brings fatigue (-{FATIGUE_DEFENSE_PENALTY} "
                     f"defense for {FATIGUE_TURNS} turns)."
+                )
+            elif message:
+                self.log.append(message)
+            self._play("potion")
+        elif key == "briar_draught":
+            # Status-driven, not a counter: the thorns status is
+            # the timer (melee attackers take the flat reflect in
+            # resolve_attack), so it pips and saves like any other
+            # status. A live ward turns the status aside like any
+            # other; the draught is still spent, as with a warded
+            # potion or the adrenaline draught.
+            template = status_template("thorns")
+            message = (
+                apply_status(self.player, template)
+                if template is not None
+                else None
+            )
+            if has_status(self.player, "thorns"):
+                self.log.append(
+                    f"You drink the {spec.name} — briars bristle "
+                    f"from your skin: melee attackers take "
+                    f"{THORNS_REFLECT} damage back for "
+                    f"{THORNS_TURNS} turns."
                 )
             elif message:
                 self.log.append(message)
@@ -17816,6 +18121,15 @@ class Game:
             self.cancel_targeting(log=False)
             self.open_tinker()
             return
+        if (
+            self.cartographer is not None
+            and target == self.cartographer.position
+        ):
+            # Bumping the cartographer opens his table; no turn
+            # spent, like bumping the merchant.
+            self.cancel_targeting(log=False)
+            self.open_cartographer()
+            return
 
 
         npc = npc_at(self.npcs, target)
@@ -17875,6 +18189,11 @@ class Game:
                 # killing or not — may arc lightning to a nearby
                 # second foe, adjacent and reach strikes alike.
                 self._stormbrand_proc(enemy)
+            if enemy.is_alive and self.player.weapon_venom_chance > 0:
+                # Venombrand (enchanted melee weapon): a surviving
+                # target may be poisoned — adjacent and reach
+                # strikes alike, since both land through this funnel.
+                self._venombrand_proc(enemy)
             if not enemy.is_alive:
                 # Stormcaller chain lightning: a melee kill arcs
                 # (see _chain_lightning). The hit's damage is what
@@ -19366,6 +19685,7 @@ class Game:
             "forge_shrine",
             "gamblers_chest",
             "tinker",
+            "cartographer",
         ):
             # Death in the enemy phase after stepping on a god or
             # forge shrine (or the gambler's chest): never trap
@@ -20257,6 +20577,10 @@ class Game:
                         self.tinker is None
                         or step != self.tinker.position
                     )
+                    and (
+                        self.cartographer is None
+                        or step != self.cartographer.position
+                    )
                     and npc_at(self.npcs, step) is None
                 ):
 
@@ -20582,6 +20906,14 @@ class Game:
                 (self.tinker.position, self.tinker.spent)
                 if self.tinker is not None
                 and self.tinker.position in self.explored
+                else None
+            ),
+            # Explored cartographer only, with his spent state,
+            # like the tinker; never hinted at before seen.
+            "cartographer": (
+                (self.cartographer.position, self.cartographer.spent)
+                if self.cartographer is not None
+                and self.cartographer.position in self.explored
                 else None
             ),
             # Portal gates mark once explored, each end on its
@@ -21028,6 +21360,17 @@ class Game:
         ):
             state = "SPENT" if self.tinker.spent else "READY"
             effects.append(f"TINKER {self.tinker.glyph} {state}")
+        # An explored cartographer is named in the HUD (ready vs
+        # spent) like the tinker; an unexplored one is never
+        # hinted at.
+        if (
+            self.cartographer is not None
+            and self.cartographer.position in self.explored
+        ):
+            state = "SPENT" if self.cartographer.spent else "READY"
+            effects.append(
+                f"CARTOGRAPHER {self.cartographer.glyph} {state}"
+            )
         explored_fires = [
             fire for fire in self.campfires
             if fire.position in self.explored
@@ -22642,6 +22985,21 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
         )
+    if (
+        game.cartographer is not None
+        and game.cartographer.position in game.visible
+    ):
+        draw_glow(
+            board, game.cartographer.position,
+            semantic_color(palette, "cartographer"),
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms,
+                game.cartographer.position[0] * 31
+                + game.cartographer.position[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     for item in game.items:
         if item.position in game.visible:
             draw_glow(
@@ -22914,6 +23272,22 @@ def draw(
             lambda: draw_tinker(
                 board, tinker, font, tile=TILE_SIZE, mode=mode,
                 dimmed=tinker.position not in game.visible,
+                palette=palette,
+            ),
+        ))
+
+    if (
+        game.cartographer is not None
+        and game.cartographer.position in game.explored
+    ):
+        # Explored cartographer stays drawn from memory (dimmed),
+        # like the merchant; unexplored cartographers draw nothing.
+        cartographer = game.cartographer
+        entities.append((
+            cartographer.position[1], cartographer.position[0], 2,
+            lambda: draw_cartographer(
+                board, cartographer, font, tile=TILE_SIZE, mode=mode,
+                dimmed=cartographer.position not in game.visible,
                 palette=palette,
             ),
         ))
@@ -24533,6 +24907,17 @@ def handle_key(
             game.decline_tinker()
         return game
 
+    if game.overlay == "cartographer":
+        # Table choice: 1 (or numpad 1) pays and charts the floor,
+        # Esc/cancel declines free (cartographer stays ready), F11
+        # already handled above, every other key waits.
+        cartographer_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_cartographer_chart()
+        elif key == pygame.K_ESCAPE or cartographer_action == "cancel":
+            game.decline_cartographer()
+        return game
+
 
 
     if game.overlay == "arena":
@@ -24590,10 +24975,10 @@ def handle_key(
             digit_keys = {
                 pygame.K_1: 0, pygame.K_2: 1, pygame.K_3: 2,
                 pygame.K_4: 3, pygame.K_5: 4, pygame.K_6: 5,
-                pygame.K_7: 6, pygame.K_8: 7,
+                pygame.K_7: 6, pygame.K_8: 7, pygame.K_9: 8,
                 pygame.K_KP1: 0, pygame.K_KP2: 1, pygame.K_KP3: 2,
                 pygame.K_KP4: 3, pygame.K_KP5: 4, pygame.K_KP6: 5,
-                pygame.K_KP7: 6, pygame.K_KP8: 7,
+                pygame.K_KP7: 6, pygame.K_KP8: 7, pygame.K_KP9: 8,
             }
             if key in digit_keys and digit_keys[key] < len(
                 USABLE_CONSUMABLES
