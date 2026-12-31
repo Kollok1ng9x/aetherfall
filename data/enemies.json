@@ -125,6 +125,23 @@
     "boss": true,
     "boss_cycle": 2
   },
+  "gloom_herald": {
+    "name": "Gloom Herald",
+    "hp": 50,
+    "attack": 7,
+    "defense": 2,
+    "speed": 7,
+    "tier": 3,
+    "color": [
+      105,
+      85,
+      165
+    ],
+    "ranged_range": 6,
+    "ranged_attack": 6,
+    "boss": true,
+    "boss_cycle": 3
+  },
   "ember_imp": {
     "name": "Ember Imp",
     "hp": 11,

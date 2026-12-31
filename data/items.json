@@ -187,6 +187,17 @@
       255
     ]
   },
+  "adrenaline_draught": {
+    "name": "Adrenaline Draught",
+    "kind": "consumable",
+    "effect": "adrenaline",
+    "duration": 5,
+    "color": [
+      255,
+      120,
+      60
+    ]
+  },
   "stone_skin_elixir": {
     "name": "Stone Skin Elixir",
     "kind": "consumable",
