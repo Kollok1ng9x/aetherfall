@@ -6,6 +6,66 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-31
+
+### Added
+
+- **Venombrand** — a third proc weapon enchantment, peer to
+  Frostbrand and Stormbrand: from level 4, elite/boss/vault
+  drops, the Forge Shrine, and the Tinker's reroll pool can all
+  carry it (it joins both pools through the shared
+  `choose_enchantment` pick, like every enchantment). Each
+  melee hit through the bump/reach funnel — bow, knives, and
+  whirlwind never proc it — has a 30% chance to poison a
+  surviving target with the existing `poison` status (1 damage
+  per turn for 3 turns, ignoring defense). The application goes
+  through the status system, so a ward turns it aside like any
+  other status, and reapplying follows the status system's own
+  rule — refresh, never stack: the longer remaining duration
+  and the stronger damage-per-turn win. There is no boss
+  modifier. The roll rides its own seeded stream (level seed
+  + 43, mixed with turn count and target tile like the frost
+  and storm rolls), so save/reload can never re-roll a hit.
+  Item, fighter, and save fields are additive; older saves
+  load unenchanted. The Tinker's weapon write-back and the
+  Forge Shrine imbue snapshot the venom chance too, so a
+  strip or reroll never leaves a stale proc behind.
+- **The Cartographer** — a third service NPC in the
+  merchant/Tinker family (`¤`, some floors from level 2, on his
+  own RNG stream, level seed + 43): bump into him to open his
+  drafting table and, for 20 + 5 gold per depth, he charts the
+  current floor — the whole layout joins the mapped set through
+  the exact mechanism a Scroll of Mapping uses, so the chart is
+  geometry only: no stairs/door/shrine/chest/merchant marker
+  surfaces, hidden traps stay hidden, and no foe is alerted.
+  One charting per Cartographer, then his table goes quiet; a
+  floor that is already fully charted (by a scroll, by his own
+  work, or by the hero's exploring) is refused plainly and free,
+  and declining is always free. He is drawn in both render modes
+  and all three palettes, marks the minimap with a compass rose
+  once explored (gray once spent), and is named in the HUD like
+  the Tinker. Saves are additive; older saves load with none.
+- **Thorns status and the Briar Draught** — thorns is now a
+  general status effect (`data/status_effects.json`), not just
+  gear and affix plumbing: while it lasts (5 turns), a fighter
+  carrying it reflects a flat 2 damage to any melee attacker.
+  The reflect is resolved in the combat funnel beside the affix
+  thorns, under the flat-reflect rule every existing source
+  follows (the Briar Amulet, thorned armor, the thorn relic):
+  defense and shield pools do not blunt it, it bites even on
+  the killing blow, and ranged attacks, status ticks, and
+  traps never trigger it. Reflected damage is a direct HP
+  subtraction, never an attack, so it cannot trigger thorns
+  (or barbs) in return — reflection never chains. The status
+  stacks with gear reflects (Briar Draught + Briar Amulet
+  returns 3), never with itself; reapplying refreshes it. The
+  source is the **Briar Draught**, a status-driven consumable
+  in the Adrenaline Draught's mold: it joins the consumable
+  spawn rotation and the merchant's stock (35 gold, level 3+),
+  shows in the status pips and inspect like any status, and
+  rides saves additively (older saves load reflect-free). The
+  codex now counts 39 items.
+
 ## [0.53.0] - 2026-12-31
 
 ### Added
