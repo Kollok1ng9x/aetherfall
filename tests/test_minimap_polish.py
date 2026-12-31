@@ -68,6 +68,7 @@ def test_legend_names_every_marker_shape():
         "door": "door",
         "shrine": "heal",
         "ward_shrine": "ward",
+        "forge_shrine": "anvil",
         "god_shrine": "pentagon",
         "boss": "star",
         "forge": "hexagon",

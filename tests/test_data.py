@@ -194,13 +194,17 @@ def test_shrines_have_required_fields():
     shrines = load("shrines.json")
     assert "healing_shrine" in shrines
     assert "ward_shrine" in shrines
+    assert "forge_shrine" in shrines
     for key, shrine in shrines.items():
         assert shrine["name"], key
         if shrine.get("effect", "heal") == "heal":
             assert 0 < shrine["heal_fraction"] <= 1, key
-        else:
-            assert shrine["effect"] == "ward", key
+        elif shrine["effect"] == "ward":
             assert 1 <= shrine["ward_turns"] <= 5, key
+        else:
+            assert shrine["effect"] == "forge", key
+            assert shrine["forge_base_cost"] > 0, key
+            assert shrine["forge_cost_per_level"] > 0, key
         assert shrine["min_level"] >= 1, key
         assert 0 <= shrine["chance"] <= 1, key
         assert len(shrine["glyph"]) == 1, key
@@ -217,6 +221,13 @@ def test_shrines_have_required_fields():
     assert ward["min_level"] == 2
     assert ward["chance"] == 0.35
     assert ward["glyph"] == "§"
+    forge = shrines["forge_shrine"]
+    assert forge["effect"] == "forge"
+    assert forge["min_level"] == 3
+    assert forge["chance"] == 0.3
+    assert forge["glyph"] == "†"
+    assert forge["forge_base_cost"] == 30
+    assert forge["forge_cost_per_level"] == 10
 
 
 def test_melee_weapons_improve_by_tier():

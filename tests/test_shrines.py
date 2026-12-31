@@ -256,8 +256,8 @@ def test_placement_exclusions_reachability_and_determinism(
         game = Game(seed=seed, difficulty=difficulty)
         game.level = level
         game._generate_level()
-        # At most one shrine of each kind (healing and ward).
-        assert len(game.shrines) <= 2
+        # At most one shrine of each kind (healing, ward, forge).
+        assert len(game.shrines) <= 3
         assert len({s.effect for s in game.shrines}) == len(game.shrines)
         # Same seed + difficulty + level reproduces the same shrines.
         again = Game(seed=seed, difficulty=difficulty)
@@ -340,16 +340,26 @@ def test_shrine_placement_never_changes_a_seeds_floor(monkeypatch):
             monkeypatch.setattr(
                 Game, "_spawn_ward_shrine", lambda self, healing=None: None
             )
+            monkeypatch.setattr(
+                Game,
+                "_spawn_forge_shrine",
+                lambda self, healing=None, ward=None: None,
+            )
             without = Game(seed=seed)
             without.level = level
             without._generate_level()
             monkeypatch.undo()
             assert without.shrines == []
             assert _floor_snapshot(without) == _floor_snapshot(with_shrine)
-            # The ward shrine alone also shifts nothing, including
+            # The later kinds alone also shift nothing, including
             # the healing shrine's tile.
             monkeypatch.setattr(
                 Game, "_spawn_ward_shrine", lambda self, healing=None: None
+            )
+            monkeypatch.setattr(
+                Game,
+                "_spawn_forge_shrine",
+                lambda self, healing=None, ward=None: None,
             )
             healing_only = Game(seed=seed)
             healing_only.level = level

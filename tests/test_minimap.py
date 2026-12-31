@@ -77,7 +77,7 @@ def test_markers_only_reveal_explored_stairs():
     assert set(markers) == {
         "explored", "visible", "hero", "stairs", "boss", "bounty",
         "traps", "doors",
-        "shrines", "ward_shrines", "chest", "features", "secrets",
+        "shrines", "ward_shrines", "forge_shrines", "chest", "features", "secrets",
         "seasonal",
 
         "forges",
@@ -99,6 +99,7 @@ def test_markers_only_reveal_explored_stairs():
     assert markers["traps"] == []
     assert markers["shrines"] == []
     assert markers["ward_shrines"] == []
+    assert markers["forge_shrines"] == []
     assert markers["features"] == []  # Stone Crypt has none
 
     assert markers["god_shrines"] == []
