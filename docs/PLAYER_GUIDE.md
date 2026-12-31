@@ -53,11 +53,18 @@ the ISO year and week as `YYYYWW`, the same dungeon for everyone
 all week. Each week carries one rotating challenge modifier of
 its own: a blood moon rises on every floor, every floor is
 cursed, darkness falls on every floor, foes drop gold twice as
-often, potions heal half, or every room holds an extra enemy.
-A finished weekly's end-of-run summary names it a weekly run
-with its week, and the records screen shows this week's weekly
-status alongside the best weekly result per past week. A run is
-never both daily and weekly.
+often, potions heal half, every room holds an extra enemy, the
+hero hits harder but defends worse (+2 damage, -1 defense,
+never below 0), treasure-chest loot doubles (consumables and
+arrows; the gear piece stays singular), every foe gains
++1 speed, or descending the stairs restores the hero to full
+HP. Weeks through the end of 2026 rotated through the first
+six modifiers; from the first week of 2027 the rotation covers
+all ten, and every earlier week keeps the modifier it was
+played under. A finished weekly's end-of-run summary names it
+a weekly run with its week, and the records screen shows this
+week's weekly status alongside the best weekly result per past
+week. A run is never both daily and weekly.
 
 ## How a turn works
 
@@ -405,7 +412,12 @@ automatically and drop what they replaced.
   struck (1 damage per turn for 3 turns, ignoring defense).
   Poisoning an already poisoned foe only refreshes the poison,
   never stacks it, and a warded foe turns the venom aside like
-  any other status.
+  any other status. A fourth offer is **Voidbrand** (weapons,
+  level 4+): a 20% chance on each melee hit — spear reach
+  included — to weaken the foe you struck (-2 attack for 3
+  turns). Weakening an already weakened foe only refreshes
+  the weakening, never deepens it, and a warded foe turns it
+  aside like any other status.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
@@ -431,6 +443,18 @@ automatically and drop what they replaced.
   alerted. One charting per cartographer; afterwards his table
   goes quiet. A floor that is already fully charted is refused
   plainly and free, and declining is free.
+- **The Alchemist** (`Æ`, some floors from level 3): bump into
+  the alchemist to open his bench and transmute potions. Hand
+  over any two drinkables you carry — potions and draughts of
+  any kind, matched or not (offering the same kind twice needs
+  two copies) — plus a small gold fee (10 + 2 per depth), and
+  he brews one fine draught from the rarer drinkables in
+  return: never a plain health potion or an antidote. The brew
+  is fixed for the floor and does not depend on what you offer,
+  so there is nothing to fish for. One transmutation per
+  alchemist; afterwards his flasks are stoppered and still.
+  Carrying fewer than two drinkables, or too little gold, is
+  refused plainly and free, and declining is free.
 - **Aether Fonts** (level 2+, non-boss floors): stand on the font
   (`Ω`) and wait to channel for 3 turns while enemies keep acting.
   Taking damage or doing anything else breaks the channel; finishing
