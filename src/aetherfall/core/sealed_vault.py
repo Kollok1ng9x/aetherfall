@@ -49,6 +49,7 @@ from aetherfall.core.leveling import (
     CHEST_ARROWS,
     CHEST_CONSUMABLES,
     WEAPON_TIERS,
+    spear_substitute,
 )
 from aetherfall.core.map_gen import FLOOR, WALL, Grid, Room
 
@@ -230,6 +231,9 @@ def _roll_chest_loot(
         len(WEAPON_TIERS) - 1, base_tier + (1 if rng.random() < 0.5 else 0)
     )
     gear_key = rng.choice((WEAPON_TIERS, ARMOR_TIERS))[tier_index]
+    # Loot is the placement stream's last roll, so the spear
+    # substitution cannot move the vault's placement or guardian.
+    gear_key = spear_substitute(gear_key, tier_index, rng)
     return gear_key, CHEST_CONSUMABLES, CHEST_ARROWS
 
 

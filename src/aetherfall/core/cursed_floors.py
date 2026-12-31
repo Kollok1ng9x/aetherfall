@@ -43,6 +43,7 @@ from aetherfall.core.leveling import (
     CHEST_ARROWS,
     CHEST_CONSUMABLES,
     WEAPON_TIERS,
+    spear_substitute,
 )
 from aetherfall.core.map_gen import Grid, Room, is_walkable
 from aetherfall.core.merchant import DROP_CHANCE
@@ -316,6 +317,7 @@ def roll_curse_chest_loot(*, seed: int, level: int) -> dict:
         len(WEAPON_TIERS) - 1, base_tier + (1 if rng.random() < 0.5 else 0)
     )
     gear_key = rng.choice((WEAPON_TIERS, ARMOR_TIERS))[tier_index]
+    gear_key = spear_substitute(gear_key, tier_index, rng)
     return {
         "gear_key": gear_key,
         "consumables": list(CHEST_CONSUMABLES),

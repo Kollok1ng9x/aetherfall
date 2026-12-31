@@ -63,6 +63,56 @@ ARMOR_TIERS: tuple[str, ...] = (
     "chainmail",
     "plate_armor",
 )
+
+# Spears (data/items.json): the reach family, one per weapon tier
+# band. A spear strikes two tiles away in a straight line, and
+# reach is its premium: per-hit damage sits below the same band's
+# classic weapon (Short Spear +1 / Spear +1 / War Spear +2 against
+# dagger +1 / sword +2 / axe +3; the first band is already at the
+# scale's floor, since a +0 weapon could never be equipped). The
+# equip gear score counts reach as +1 (see core/items.py), so a
+# spear's total value matches its band's classic weapon.
+SPEAR_TIERS: tuple[str, ...] = ("short_spear", "spear", "war_spear")
+# A rolled classic weapon becomes its band's spear this often, in
+# chest loot (boss/vault/cursed) and enchanted drops alike.
+SPEAR_SUBSTITUTE_CHANCE = 1 / 3
+# The guaranteed floor weapon rolls on its own stream (level seed
+# + 33) so a spear floor's other spawns never shift.
+SPEAR_FLOOR_RNG_OFFSET = 33
+SPEAR_FLOOR_CHANCE = 0.35
+# Boss-chest spear substitution stream (level seed + 34).
+SPEAR_CHEST_RNG_OFFSET = 34
+
+
+def spear_substitute(
+    gear_key: str, tier_index: int, rng: random.Random
+) -> str:
+    """Swap a rolled weapon-tier key for its band's spear, sometimes.
+
+    Only classic weapon keys roll (armor never does, and the RNG
+    is untouched for it, so a chest's stream stays identical for
+    armor outcomes). The tier index is preserved: a tier-2 roll
+    pays a Spear, never a Short Spear.
+    """
+    if gear_key in WEAPON_TIERS and rng.random() < SPEAR_SUBSTITUTE_CHANCE:
+        return SPEAR_TIERS[tier_index]
+    return gear_key
+
+
+def floor_weapon_key(level: int, level_seed: int) -> str:
+    """The guaranteed floor weapon for ``level``.
+
+    The classic tier key for the level's band (dagger, then sword
+    from level 3, then axe from level 6), or the band's spear when
+    the spear stream (level seed + 33) says so. Pure function of
+    the level seed, so a floor's weapon is fixed before anything
+    is placed and no other spawn moves.
+    """
+    band = 2 if level >= 6 else 1 if level >= 3 else 0
+    rng = random.Random(level_seed + SPEAR_FLOOR_RNG_OFFSET)
+    if rng.random() < SPEAR_FLOOR_CHANCE:
+        return SPEAR_TIERS[band]
+    return WEAPON_TIERS[band]
 CHEST_CONSUMABLES: tuple[str, ...] = (
     "greater_health_potion",
     "regeneration_potion",
@@ -145,6 +195,12 @@ def choose_chest_loot(level_seed: int, depth: int) -> dict:
         len(WEAPON_TIERS) - 1, base_tier + (1 if rng.random() < 0.5 else 0)
     )
     gear_key = rng.choice((WEAPON_TIERS, ARMOR_TIERS))[tier_index]
+    # A weapon outcome may be the band's spear instead, rolled on
+    # its own stream (level seed + 34) so the chest stream above
+    # keeps its exact historical sequence.
+    gear_key = spear_substitute(
+        gear_key, tier_index, random.Random(level_seed + SPEAR_CHEST_RNG_OFFSET)
+    )
     return {
         "gear_key": gear_key,
         "consumables": list(CHEST_CONSUMABLES),

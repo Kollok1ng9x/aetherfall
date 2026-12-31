@@ -193,6 +193,8 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_bonus": fighter.weapon_bonus,
         "weapon_key": fighter.weapon_key,
         "weapon_name": fighter.weapon_name,
+        # Additive (spears); older saves omit it and load reach 1.
+        "weapon_reach": fighter.weapon_reach,
         "behavior": fighter.behavior,
         "ai_state": fighter.ai_state,
         # Enemy wave 2 behavior state (additive; older saves omit
@@ -249,6 +251,8 @@ def item_to_dict(item: Item) -> JsonObject:
         "grants_status": item.grants_status,
         "defense_bonus": item.defense_bonus,
         "attack_bonus": item.attack_bonus,
+        # Additive (spears); older saves omit it and load reach 1.
+        "reach": item.reach,
         "effect": item.effect,
         "smoke_turns": item.smoke_turns,
         # Additive enchanted-gear fields; older saves omit them and
@@ -865,6 +869,9 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         ),
         weapon_key=weapon_key,
         weapon_name=weapon_name,
+        weapon_reach=_as_int(
+            data.get("weapon_reach", 1), f"{field}.weapon_reach", minimum=1  # type: ignore[union-attr]
+        ),
         behavior=behavior,
         ai_state=ai_state,
         uid=_as_int(data.get("uid", 0), f"{field}.uid", minimum=0),  # type: ignore[union-attr]
@@ -979,6 +986,9 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         ),
         attack_bonus=_as_int(
             data.get("attack_bonus", 0), f"{field}.attack_bonus", minimum=0  # type: ignore[union-attr]
+        ),
+        reach=_as_int(
+            data.get("reach", 1), f"{field}.reach", minimum=1  # type: ignore[union-attr]
         ),
         effect=effect,
         # Additive: older saves have no smoke_turns and load as 0.

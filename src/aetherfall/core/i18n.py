@@ -57,6 +57,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "game_loaded": "Game loaded.",
         "could_not_save": "Could not save: {error}",
         "could_not_load": "Could not load: {error}",
+        "screenshot_saved": "Screenshot saved: {name}",
+        "screenshot_failed": "Could not save the screenshot: {error}",
         # Difficulty menu
         "menu_choose": "Choose difficulty",
         "menu_step_hero": "STEP 1 — CHOOSE YOUR HERO",
@@ -579,6 +581,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "game_loaded": "Jogo carregado.",
         "could_not_save": "Não foi possível salvar: {error}",
         "could_not_load": "Não foi possível carregar: {error}",
+        "screenshot_saved": "Captura de tela salva: {name}",
+        "screenshot_failed": "Não foi possível salvar a captura de tela: {error}",
         "menu_choose": "Escolha a dificuldade",
         "menu_step_hero": "PASSO 1 — ESCOLHA SEU HERÓI",
         "menu_step_difficulty": "PASSO 2 — ESCOLHA A DIFICULDADE",
@@ -1105,6 +1109,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "game_loaded": "Partida cargada.",
         "could_not_save": "No se pudo guardar: {error}",
         "could_not_load": "No se pudo cargar: {error}",
+        "screenshot_saved": "Captura de pantalla guardada: {name}",
+        "screenshot_failed": "No se pudo guardar la captura de pantalla: {error}",
         # Difficulty menu
         "menu_choose": "Elige la dificultad",
         "menu_step_hero": "PASO 1 — ELIGE TU HÉROE",

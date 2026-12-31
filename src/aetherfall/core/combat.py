@@ -109,6 +109,10 @@ class Fighter:
     weapon_bonus: int = 0
     weapon_key: str = ""
     weapon_name: str = ""
+    # Equipped weapon's melee reach in tiles (spears: 2); 1 for an
+    # ordinary weapon or bare hands. Hero-only in play — enemies
+    # never gain reach from it.
+    weapon_reach: int = 1
     # Enemy behavior from data/enemies.json: one shared field, two
     # vocabularies — movement behaviors ("pack", "coward", "keeper";
     # see core/enemy_ai.py) and wave-2 behaviors ("splitter",

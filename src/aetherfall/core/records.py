@@ -59,6 +59,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
+from aetherfall.core.ascension import MAX_ASCENSION
 from aetherfall.core.daily_challenges import (
     DAILY_MODIFIER_KEYS,
     modifier_for_key,
@@ -337,7 +338,7 @@ def _load_records_data(
                     tier = int(tier_text)
                 except (TypeError, ValueError):
                     continue
-                if not 1 <= tier <= 5:
+                if not 1 <= tier <= MAX_ASCENSION:
                     continue
                 record = _record_from_data(entry)
                 if record is not None:
@@ -602,7 +603,7 @@ def update_record(
         ascension
         if isinstance(ascension, int)
         and not isinstance(ascension, bool)
-        and 1 <= ascension <= 5
+        and 1 <= ascension <= MAX_ASCENSION
         else 0
     )
     previous_ascension = (

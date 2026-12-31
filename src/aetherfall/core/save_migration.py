@@ -143,6 +143,7 @@ def _fighter_defaults(fighter: object) -> None:
             "weapon_bonus": 0,
             "weapon_key": "",
             "weapon_name": "",
+            "weapon_reach": 1,
         },
     )
     if isinstance(fighter, dict):

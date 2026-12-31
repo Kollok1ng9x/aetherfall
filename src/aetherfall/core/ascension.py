@@ -4,8 +4,9 @@ Ascension is an opt-in ladder above the chosen difficulty, in the
 spirit of post-victory challenge tiers: tier 0 is the classic game,
 and each higher tier adds one more modifier on top of all the ones
 below it. The modifiers only move numbers that already exist
-(enemy/boss scaling, healing availability, elite chance, extra
-spawns), so an ascension run plays by exactly the same rules — and
+(enemy/boss scaling, healing availability and potency, elite
+chance, extra spawns), so an ascension run plays by exactly the
+same rules — and
 the same seed still generates the same dungeon layout, spawns, and
 loot; only the scaling numbers change.
 
@@ -25,10 +26,10 @@ from dataclasses import dataclass, replace
 
 from aetherfall.core.difficulty import DifficultySettings, difficulty_settings
 
-MAX_ASCENSION = 5
+MAX_ASCENSION = 6
 
 # Best recorded depth that unlocks each tier (tier 0 is always open).
-UNLOCK_DEPTHS = {1: 5, 2: 10, 3: 15, 4: 20, 5: 25}
+UNLOCK_DEPTHS = {1: 5, 2: 10, 3: 15, 4: 20, 5: 25, 6: 30}
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,11 @@ ASCENSION_TIERS: tuple[AscensionTier, ...] = (
         "Sovereign Deep",
         "Bosses have +20% HP; extra spawns start a level earlier.",
     ),
+    AscensionTier(
+        6,
+        "Bitter Draughts",
+        "Healing potions restore 20% less.",
+    ),
 )
 
 
@@ -72,6 +78,7 @@ class AscensionModifiers:
     boss_attack_flat: int = 0
     boss_hp_fraction: float = 0.0
     extra_spawn_level_delta: int = 0
+    potion_heal_fraction: float = 1.0
 
 
 def normalize_ascension(value: object) -> int:
@@ -93,7 +100,31 @@ def ascension_modifiers(level: int) -> AscensionModifiers:
         boss_attack_flat=1 if level >= 4 else 0,
         boss_hp_fraction=0.20 if level >= 5 else 0.0,
         extra_spawn_level_delta=-1 if level >= 5 else 0,
+        potion_heal_fraction=0.8 if level >= 6 else 1.0,
     )
+
+
+# The item heal value that means "all of it" (kept in step with
+# core/cursed_floors.FULL_HEAL_SENTINEL); a fraction of it would
+# still overheal any real wound, so fractions leave it untouched.
+_FULL_HEAL_SENTINEL = 999
+
+
+def ascension_potion_heal(heal: int, level: int) -> int:
+    """A potion's heal amount at ascension ``level`` (tier 6+).
+
+    Full strength below tier 6; at tier 6 the fraction of the
+    heal, truncated like the game's other heal math and floored
+    at 1 so a potion always does something. Derived at drink
+    time (like the Thirst curse's fraction), so it never touches
+    the saved item, and it stacks with that curse's fraction.
+    """
+    fraction = ascension_modifiers(level).potion_heal_fraction
+    if fraction >= 1.0:
+        return heal
+    if heal >= _FULL_HEAL_SENTINEL:
+        return heal
+    return max(1, int(heal * fraction))
 
 
 def effective_settings(
@@ -174,6 +205,7 @@ _SHORT_PARTS = (
     "elites +8%",
     "foes +1 dmg",
     "boss +20% HP, spawns earlier",
+    "potions heal -20%",
 )
 
 

@@ -19,7 +19,12 @@ Item kinds:
 * ``melee_weapon`` — equippable in the single weapon slot;
   ``attack_bonus`` is added to melee attack only, never to bow shots
   (see :func:`equip_weapon`). Distinct from ``weapon`` (the bow) so
-  ranged-weapon lookup can never mistake a sword for a bow.
+  ranged-weapon lookup can never mistake a sword for a bow. A
+  weapon may also carry ``reach`` (tiles, default 1): a reach-2
+  spear strikes an enemy two tiles away in a straight cardinal
+  line through the normal melee funnel (see
+  :func:`weapon_gear_score` for how reach counts when comparing
+  weapons, and the game layer's ``player_move`` for the strike).
 * ``bomb`` — throwable; ``range`` is its throw range and
   ``status_on_hit`` names the status it inflicts (stun/frost bombs).
   A crafted tempest bomb also carries ``secondary_status_on_hit``
@@ -88,6 +93,8 @@ class Item:
     grants_status: str | None = None
     defense_bonus: int = 0
     attack_bonus: int = 0
+    # Melee reach in tiles (spears: 2); 1 for every ordinary item.
+    reach: int = 1
     # Scroll effect key ("blink"); empty for every other kind.
     effect: str = ""
     # Smoke duration in enemy phases; 0 for every other kind.
@@ -126,6 +133,7 @@ def item_from_template(key: str, template: dict, position: tuple[int, int]) -> I
         grants_status=template.get("grants_status"),
         defense_bonus=template.get("defense_bonus", 0),
         attack_bonus=template.get("attack_bonus", 0),
+        reach=template.get("reach", 1),
         effect=template.get("effect", ""),
         # Smoke bombs always carry a duration; a scroll only when
         # its template says so (the vanishing scroll), so a plain
@@ -234,23 +242,38 @@ def equip_armor(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     return True, message, replaced_key
 
 
+def weapon_gear_score(attack_bonus: int, enchant_score: int, reach: int) -> int:
+    """Auto-equip value of a melee weapon: bonus + trait + reach.
+
+    Reach counts +1 per tile beyond the first, the same way an
+    enchantment's trait counts in its score: a Spear (+1 attack,
+    reach 2) scores 2 like a Sword, so neither silently replaces
+    the other, while a War Spear (+2, reach 2) scores 3 like an
+    Axe. Damage is what the score is *not*: the spear pays for
+    its reach with the lower bonus (see core/leveling.py).
+    """
+    return attack_bonus + enchant_score + max(0, reach - 1)
+
+
 def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     """Try to equip ``item`` in ``fighter``'s single melee weapon slot.
 
     Mirrors :func:`equip_armor`: only a strictly better weapon replaces
     the current one, so a weaker or equal find is never silently swapped
     in and the better weapon is never destroyed. Gear score (bonus +
-    enchant score) decides, so a Vampiric Sword (+2, score 3)
-    replaces a plain Sword but ties an Axe (+3). Returns
-    ``(equipped, message, replaced_key)``; ``replaced_key`` names the
-    weapon taken off ("" if none), which the game layer drops back on
-    the floor. The bonus applies to melee attack only.
+    enchant score + reach, see :func:`weapon_gear_score`) decides, so
+    a Vampiric Sword (+2, score 3) replaces a plain Sword but ties
+    an Axe (+3) — and a Spear (score 2) ties a Sword the same way.
+    Returns ``(equipped, message, replaced_key)``; ``replaced_key``
+    names the weapon taken off ("" if none), which the game layer
+    drops back on the floor. The bonus applies to melee attack only.
     """
     if item.kind != "melee_weapon" or item.attack_bonus <= 0:
         return False, f"The {item.name} cannot be wielded as a melee weapon.", ""
-    if (
-        item.attack_bonus + item.enchant_score
-        <= fighter.weapon_bonus + fighter.weapon_enchant_score
+    if weapon_gear_score(
+        item.attack_bonus, item.enchant_score, item.reach
+    ) <= weapon_gear_score(
+        fighter.weapon_bonus, fighter.weapon_enchant_score, fighter.weapon_reach
     ):
         wielded = fighter.weapon_name or "current weapon"
         return (
@@ -266,6 +289,7 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_bonus = item.attack_bonus
     fighter.weapon_key = item.key
     fighter.weapon_name = item.name
+    fighter.weapon_reach = item.reach
     fighter.weapon_enchant = item.enchant
     fighter.weapon_enchant_score = item.enchant_score
     fighter.weapon_lifesteal = item.lifesteal
@@ -273,6 +297,11 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."
     )
+    if item.reach > 1:
+        message = (
+            f"You equip the {item.name} (+{item.attack_bonus} attack, "
+            f"Reach {item.reach}; total attack {fighter.effective_attack})."
+        )
     if replaced_name:
         message += f" You drop the {replaced_name}."
     return True, message, replaced_key
