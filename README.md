@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.42.0). Descend floor by floor, fight what
+> Status: early development (v0.43.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -56,7 +56,12 @@ actively looked after:
   seed manually or restarting randomly clears the daily flag, and a
   saved daily run still names itself daily when loaded. The death
   summary and past-runs history record the seed like any other, so a
-  daily run can be reproduced later by entering its seed
+  daily run can be reproduced later by entering its seed. The
+  end-of-run summary names a daily run with its date, and the
+  records screen shows today's daily status (not attempted yet,
+  best depth, or victory) beside the per-date daily bests. The date
+  is the player's local date, so time zones can put players on
+  different dailies
 - Field-of-view with fog of war: unseen tiles are hidden, explored tiles
   are remembered and dimmed (recursive shadowcasting)
 - Endless dungeon levels: find the stairs (`>`), descend, and face

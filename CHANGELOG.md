@@ -6,6 +6,52 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-31
+
+### Added
+
+- Daily runs now report themselves everywhere a run is summed
+  up. Daily records keep whether the day was won (additive in
+  the records file; a victory outranks any depth for the day's
+  best), the end-of-run summary replaces its seed row with a
+  daily line naming the run's calendar date (seed included, row
+  count unchanged), and the records screen shows today's daily
+  status — not attempted yet, today's best depth, or a victory —
+  whenever the latest daily record on file isn't today's. The
+  date is the player's local date, now documented as such in
+  the player guide. All new wording ships in English,
+  Portuguese and Spanish through the UI string table.
+- A sixth elite affix, **Barbed**: half the damage the elite
+  takes from a melee hit is reflected back at the attacker
+  (rounded down, min 1, capped at 5 raw damage per hit), blunted
+  by the attacker's armor like any attack — so a huge crit can
+  never one-shot you through your own swing, but the reflection
+  can still kill a careless attacker, and it bites even on the
+  blow that kills the elite, exactly like the older flat
+  Thorned affix. Ranged attacks reflect nothing (the bow is the
+  safe answer), damage absorbed by a shield pool reflects
+  nothing, and a dashing attacker cannot be caught by the barbs.
+  Barbed rolls in the same affix pool with the same weight and
+  stat trade as its peers, wears a new spiked-ball badge on the
+  elite ring, and is named and explained in the inspect overlay
+  in English, Portuguese, and Spanish.
+- Combat-aware dynamic music, completed: the reactive pulse and
+  arpeggio layers already followed visible danger, and now the
+  score holds its nerve. Once you join a boss fight, the music
+  stays at combat intensity for the whole fight — even while the
+  boss steps out of view — instead of dropping whenever it left
+  the screen (the boss drone itself still sounds only for a boss
+  actually on screen, so an unmet boss never leaks). And when the
+  last visible enemy leaves, the layers now hold their combat
+  level for 4 seconds of quiet before settling, so a foe blinking
+  around a corner no longer makes the music flap; menus and death
+  still calm it instantly. A new **Dynamic music** preference
+  (settings screen, ``--dynamic-music`` / ``--no-dynamic-music``,
+  saved between launches, on by default) pins the layers to their
+  calm mix for players who want the bed's ambient/boss crossfade
+  without the reactive swell; music volume, the music toggle, and
+  mute behave exactly as before either way.
+
 ## [0.42.0] - 2026-12-30
 
 ### Added
