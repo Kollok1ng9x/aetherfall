@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.39.0). Descend floor by floor, fight what
+> Status: early development (v0.40.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -374,7 +374,9 @@ actively looked after:
   to play (arena mode, endless mode, daily challenges, a
   speedrun timer, run replays, hotseat co-op for two
   heroes, seasonal festivals, wild-magic scroll surges, a
-  fourth hero class — the Shadow — and an aether sprite
+  fourth hero class — the Shadow — a fifth — the
+  Stormcaller, whose bow and melee kills arc chain lightning
+  to a nearby foe — and an aether sprite
   companion who follows, zaps, and hints), platform and
   accessibility work (a settings screen, gamepad and touch
   controls, UI scaling, contextual tutorial hints, save

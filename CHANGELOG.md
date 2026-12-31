@@ -6,6 +6,56 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-30
+
+### Added
+
+- Aether Font: an optional floor objective. From level 2, some
+  non-boss floors hold one font (`Ω`) in a normal room. Stand on
+  it and wait to channel for 3 consecutive turns while enemies
+  keep acting — taking damage (a blow, a trap, a poison tick) or
+  spending a turn on anything else breaks the channel and loses
+  the progress. Completing it grants one boon for the rest of
+  the run, fixed when the floor is generated: +1 attack, +1
+  defense, or +10 max HP (healing the gain). Each font works
+  once, then is inert scenery, and ignoring it costs nothing.
+  Tuning lives in `data/aether_font.json`; placement uses its
+  own RNG stream (level seed + 30) on a tile nothing else
+  claimed, so existing seeds' layouts and spawns are unchanged.
+  The boons ride on the hero like the campfire's bonuses and
+  save additively, as do the font and mid-channel progress.
+- A fifth hero class, the **Stormcaller**: a lightning duelist
+  (36 HP, attack 8, defense 1, speed 11; potion, bow, 12 arrows)
+  whose staying power pays for its signature — **chain
+  lightning**. When its bow shot or melee hit (bump attack or
+  whirlwind) kills an enemy, lightning arcs to the nearest other
+  enemy within 2 tiles for half the killing hit's damage (round
+  down, minimum 1), once per kill and never chaining further.
+  The arc follows the normal damage funnel: shields absorb it
+  first, arc kills count for XP/drops/records like any kill,
+  and an arc that leaves the Rime Revenant at half HP shatters
+  its gravefrost shell. Menu key 8 (or the arrow-key cursor)
+  picks it; it has its own sprite silhouette, circlet, bolt
+  emblem and storm spear, Storm Step / Tempest Cyclone ability
+  names, per-class best records, and en/pt menu text. Saves are
+  additive — runs started with the original four classes load
+  unchanged.
+### Changed
+
+- Render performance pass (presentation-only; output verified
+  pixel-identical to 0.39.0 on the benchmark scenes, full test
+  suite unmodified): the parallax backdrop overlay is now baked
+  once per (silhouettes, biome, palette, explored set) and
+  re-blitted while the hero stands still instead of being
+  rebuilt — polygons plus one clear-fill per explored tile —
+  every frame; the wet-floor and weather layers reuse cleared
+  scratch surfaces instead of allocating full-screen surfaces
+  per frame; and the two HUD fonts still constructed per frame
+  now come from the shared `cached_sys_font`. Measured with
+  `tools/frame_time.py` on the same machine (300 frames/scene,
+  mean of three runs, before → after): menu 54.2 → 42.9 ms,
+  floor 47.8 → 29.6 ms, effects 68.2 → 39.4 ms mean frame time.
+
 ## [0.39.0] - 2026-12-30
 
 ### Added
