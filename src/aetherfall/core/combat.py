@@ -74,6 +74,12 @@ class Fighter:
     # pending; only the Embermancer ever carries zones. Saved
     # additively.
     ember_marks: tuple[tuple[int, int], ...] = ()
+    # Floor-chest mimic (see core/mimic_chests.py): this fighter
+    # woke from a boss/cursed treasure chest and is holding that
+    # chest's loot — its death puts the chest back, claimable,
+    # where it fell. Secret-room mimics are False: their cache
+    # drop rides ``elite_drop`` as before. Saved additively.
+    chest_mimic: bool = False
     # Elite variant (see core/elites.py): scaled stats, prefixed name,
     # star marker, and a guaranteed drop. ``elite_drop`` names the item
     # key dropped on death; ``elite_drop_claimed`` makes the drop
@@ -193,6 +199,13 @@ class Fighter:
     # Frostbrand (enchantment): chance (0..1) that a melee hit
     # through the bump/reach funnel freezes a surviving target.
     weapon_frost_chance: float = 0.0
+    # Stormbrand (enchantment): chance (0..1) that a melee hit
+    # through the bump/reach funnel arcs ``weapon_storm_damage``
+    # flat lightning damage to the nearest other living enemy
+    # within ``weapon_storm_range`` tiles of the struck target.
+    weapon_storm_chance: float = 0.0
+    weapon_storm_damage: int = 0
+    weapon_storm_range: int = 0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste

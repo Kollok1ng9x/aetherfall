@@ -45,12 +45,17 @@ def arc_damage(hit_damage: int, divisor: int) -> int:
 
 
 def find_arc_target(
-    enemies: list[Fighter], victim: Fighter
+    enemies: list[Fighter],
+    victim: Fighter,
+    radius: int = CHAIN_ARC_RANGE,
 ) -> Fighter | None:
     """The living enemy the arc jumps to from ``victim``, if any.
 
-    The nearest other living enemy within ``CHAIN_ARC_RANGE``
-    tiles (Manhattan) of the slain enemy's tile. The victim
+    The nearest other living enemy within ``radius`` tiles
+    (Manhattan) of the origin enemy's tile — the slain enemy for
+    the Stormcaller's kill arc (the default ``CHAIN_ARC_RANGE``),
+    the struck enemy for the Stormbrand enchantment's proc
+    (radius 3, and the origin is still standing). The origin
     itself and the already-dead are never candidates.
     """
     origin = victim.position
@@ -61,7 +66,7 @@ def find_arc_target(
         and enemy.is_alive
         and abs(enemy.position[0] - origin[0])
         + abs(enemy.position[1] - origin[1])
-        <= CHAIN_ARC_RANGE
+        <= radius
     ]
     if not candidates:
         return None

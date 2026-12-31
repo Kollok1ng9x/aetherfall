@@ -31,13 +31,15 @@ the chest:
   existing Fatigue curse on the hero (defense -2 for 4 turns,
   ``data/status_effects.json``) — an expected return of 0.725x
   the stake, a real gamble with a house edge and a tail risk.
-* It is never a mimic. Mimics in this game are only the secret
-  rooms' cache chests, rolled by the secret-room system on its
-  own stream (``core/secret_rooms.py``); the gambler's chest is
-  a separate floor feature with no mimic field at all, and the
-  secret-room placement claims its tiles through the caller's
-  ``occupied`` set, so the two systems can never claim the same
-  chest. The gamble is the game of chance — it never bites.
+* It is never a mimic. Mimics in this game are the secret
+  rooms' cache chests (rolled by the secret-room system on its
+  own stream, ``core/secret_rooms.py``) and, from level 5, a
+  share of the ordinary treasure chests (``core/mimic_chests.py``);
+  the gambler's chest is a separate floor feature with no mimic
+  field at all, and the secret-room placement claims its tiles
+  through the caller's ``occupied`` set, so the two systems can
+  never claim the same chest. The gamble is the game of
+  chance — it never bites.
 """
 
 from __future__ import annotations

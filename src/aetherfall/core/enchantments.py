@@ -33,6 +33,22 @@ new power curve):
   :data:`FROST_STREAM_OFFSET`, mixed with the turn count and the
   target tile, like trap disarming), so saving and reloading
   before a hit can never re-roll it.
+* ``stormbrand`` (weapons) is the second proc trait: each melee
+  hit through the same bump/reach funnel has a ``storm_chance``
+  (20%) to call lightning down on the struck foe's position,
+  arcing ``storm_damage`` (4, flat — it never scales) to the
+  nearest *other* living enemy within ``storm_range`` (3) tiles
+  of the struck target. The arc follows the codebase's secondary
+  damage path (the Stormcaller's chain lightning, thorns, the
+  nova): a fixed flat amount that defense does not reduce — it
+  is already the small post-defense-style number — while a
+  shield-bearer's shield absorbs it first. When no other enemy
+  is in range nothing arcs and nothing is logged: a lone foe
+  never eats a wasted proc line. The roll rides its own seeded
+  stream (level seed + :data:`STORM_STREAM_OFFSET`, mixed like
+  the frost roll), so saving and reloading can never re-roll a
+  hit. Unlike Frostbrand there is no boss modifier: the arc is
+  flat damage, and bosses take it like anyone else.
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -67,6 +83,11 @@ GEAR_KINDS = ("armor", "melee_weapon")
 # layout/spawn/drop systems, and 38 is the amulet stream.
 FROST_STREAM_OFFSET = 39
 
+# Own RNG stream offset for the Stormbrand proc roll: 40 is the
+# tinker's reroll stream and 41 the portal stream, so the brand
+# takes 42.
+STORM_STREAM_OFFSET = 42
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -80,6 +101,9 @@ class Enchantment:
     lifesteal: int = 0
     thorns: int = 0
     frost_chance: float = 0.0
+    storm_chance: float = 0.0
+    storm_damage: int = 0
+    storm_range: int = 0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -139,6 +163,21 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
         description=(
             "25% chance to freeze on a melee hit "
             "(halved against bosses)"
+        ),
+    ),
+    Enchantment(
+        key="stormbrand",
+        prefix="Stormbrand",
+        kinds=("melee_weapon",),
+        storm_chance=0.20,
+        storm_damage=4,
+        storm_range=3,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description=(
+            "20% chance on a melee hit to arc 4 lightning "
+            "damage to a nearby foe"
         ),
     ),
 )
@@ -206,6 +245,15 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                 thorns=min(2, _int(template, "thorns", fallback.thorns, 0)),
                 frost_chance=_chance(
                     template, "frost_chance", fallback.frost_chance
+                ),
+                storm_chance=_chance(
+                    template, "storm_chance", fallback.storm_chance
+                ),
+                storm_damage=min(
+                    10, _int(template, "storm_damage", fallback.storm_damage, 0)
+                ),
+                storm_range=min(
+                    6, _int(template, "storm_range", fallback.storm_range, 0)
                 ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
@@ -300,6 +348,9 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.lifesteal = enchantment.lifesteal
     item.thorns = enchantment.thorns
     item.frost_chance = enchantment.frost_chance
+    item.storm_chance = enchantment.storm_chance
+    item.storm_damage = enchantment.storm_damage
+    item.storm_range = enchantment.storm_range
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -352,3 +403,13 @@ def roll_frost_proc(
 ) -> bool:
     """Roll one Frostbrand proc on ``rng`` (the caller's stream)."""
     return rng.random() < frost_proc_chance(chance, is_boss=is_boss)
+
+
+def roll_storm_proc(rng: random.Random, chance: float) -> bool:
+    """Roll one Stormbrand proc on ``rng`` (the caller's stream).
+
+    No boss modifier: unlike the freeze, the arc is flat damage,
+    and every target — boss included — takes it the same way.
+    The chance clamps to 0..1 exactly like the frost roll's.
+    """
+    return rng.random() < min(1.0, max(0.0, chance))

@@ -8,7 +8,10 @@ below it. The modifiers only move numbers that already exist
 chance, extra spawns), so an ascension run plays by exactly the
 same rules — and
 the same seed still generates the same dungeon layout, spawns, and
-loot; only the scaling numbers change.
+loot; only the scaling numbers change. Tier 7's modifier is the
+exception that proves the rule's wording: it moves the hero's
+vision radius, a number the field-of-view pass already computes
+per floor, and still leaves generation untouched.
 
 Tiers unlock from the player's best recorded depth (the victory
 depth of the expedition mode is 15, so tier 3 is the first truly
@@ -26,10 +29,10 @@ from dataclasses import dataclass, replace
 
 from aetherfall.core.difficulty import DifficultySettings, difficulty_settings
 
-MAX_ASCENSION = 6
+MAX_ASCENSION = 7
 
 # Best recorded depth that unlocks each tier (tier 0 is always open).
-UNLOCK_DEPTHS = {1: 5, 2: 10, 3: 15, 4: 20, 5: 25, 6: 30}
+UNLOCK_DEPTHS = {1: 5, 2: 10, 3: 15, 4: 20, 5: 25, 6: 30, 7: 35}
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,11 @@ ASCENSION_TIERS: tuple[AscensionTier, ...] = (
         "Bitter Draughts",
         "Healing potions restore 20% less.",
     ),
+    AscensionTier(
+        7,
+        "Fading Light",
+        "Your vision radius is 1 less.",
+    ),
 )
 
 
@@ -79,6 +87,7 @@ class AscensionModifiers:
     boss_hp_fraction: float = 0.0
     extra_spawn_level_delta: int = 0
     potion_heal_fraction: float = 1.0
+    vision_radius_delta: int = 0
 
 
 def normalize_ascension(value: object) -> int:
@@ -101,6 +110,7 @@ def ascension_modifiers(level: int) -> AscensionModifiers:
         boss_hp_fraction=0.20 if level >= 5 else 0.0,
         extra_spawn_level_delta=-1 if level >= 5 else 0,
         potion_heal_fraction=0.8 if level >= 6 else 1.0,
+        vision_radius_delta=-1 if level >= 7 else 0,
     )
 
 
@@ -125,6 +135,35 @@ def ascension_potion_heal(heal: int, level: int) -> int:
     if heal >= _FULL_HEAL_SENTINEL:
         return heal
     return max(1, int(heal * fraction))
+
+
+# The smallest sight Fading Light can leave the hero with: even
+# stacked under every darkness cap in the game, the hero is never
+# blind — the tiles underfoot and one step out stay visible.
+MIN_VISION_RADIUS = 2
+
+
+def ascension_vision_radius(capped_radius: int, level: int) -> int:
+    """Vision radius with Fading Light (tier 7) folded in.
+
+    ``capped_radius`` is the radius after the Aether Sight talent
+    bonus and after any darkness cap has been applied with
+    ``min()`` — the Darkness depth event's cap, the Gloom curse's
+    cap, and the darkness Eternal Night (the weekly modifier)
+    forces on every floor all arrive here already folded into that
+    one number. Fading Light subtracts *after* those caps, so it
+    stacks with darkness instead of being swallowed by it: a
+    darkness floor (cap 5) is seen at radius 4 on tier 7, not 5.
+    The result is floored at :data:`MIN_VISION_RADIUS`, so the
+    hero is never blind. Below tier 7 the radius passes through
+    unchanged. The Aether Lens relic applies after this in
+    ``Game._update_fov``, so it still pierces Fading Light
+    exactly as it pierces the darkness caps.
+    """
+    delta = ascension_modifiers(level).vision_radius_delta
+    if delta == 0:
+        return capped_radius
+    return max(MIN_VISION_RADIUS, capped_radius + delta)
 
 
 def effective_settings(
@@ -206,6 +245,7 @@ _SHORT_PARTS = (
     "foes +1 dmg",
     "boss +20% HP, spawns earlier",
     "potions heal -20%",
+    "vision -1",
 )
 
 

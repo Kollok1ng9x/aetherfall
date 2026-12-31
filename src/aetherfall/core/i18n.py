@@ -466,6 +466,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Step in to claim it."
         ),
         "secret.cache_empty": "dust",
+        "chest.mimic": (
+            "The chest sprouts teeth — it's a mimic! "
+            "Kill it to claim the loot it was guarding."
+        ),
+        "chest.mimic_down": (
+            "The mimic collapses — the chest it was guarding "
+            "remains! Step onto it to claim its loot."
+        ),
         "log_elites": (
             "From level 3, star-marked Elite enemies are tougher "
             "and always drop a health potion."
@@ -1319,6 +1327,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Entre para recolher."
         ),
         "secret.cache_empty": "poeira",
+        "chest.mimic": (
+            "O baú cria dentes — é um mímico! "
+            "Mate-o para recolher o saque que ele guardava."
+        ),
+        "chest.mimic_down": (
+            "O mímico desaba — o baú que ele guardava "
+            "permanece! Entre nele para recolher o saque."
+        ),
         "log_elites": (
             "Do nível 3, Elites com estrela são mais fortes e "
             "sempre derrubam poção de cura."
@@ -2213,6 +2229,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Entra para recogerlo."
         ),
         "secret.cache_empty": "polvo",
+        "chest.mimic": (
+            "¡Al cofre le salen dientes — es un mímico! "
+            "Mátalo para reclamar el botín que guardaba."
+        ),
+        "chest.mimic_down": (
+            "El mímico se desploma — ¡el cofre que guardaba "
+            "permanece! Entra en él para reclamar su botín."
+        ),
         "log_elites": (
             "Desde el piso 3, los enemigos de élite con estrella son "
             "más duros y siempre dejan caer una poción de salud."

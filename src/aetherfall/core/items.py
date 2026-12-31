@@ -116,6 +116,12 @@ class Item:
     # Frostbrand proc chance (0..1) copied from the enchantment;
     # 0 for every unenchanted or non-frostbrand item.
     frost_chance: float = 0.0
+    # Stormbrand proc (copied from the enchantment): chance (0..1)
+    # per melee hit, the flat arc damage, and the arc radius in
+    # tiles; all 0 for unenchanted or non-stormbrand items.
+    storm_chance: float = 0.0
+    storm_damage: int = 0
+    storm_range: int = 0
 
     # Consumable buff duration in hero turns; 0 for other kinds.
     duration: int = 0
@@ -304,6 +310,9 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_enchant_score = item.enchant_score
     fighter.weapon_lifesteal = item.lifesteal
     fighter.weapon_frost_chance = item.frost_chance
+    fighter.weapon_storm_chance = item.storm_chance
+    fighter.weapon_storm_damage = item.storm_damage
+    fighter.weapon_storm_range = item.storm_range
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."

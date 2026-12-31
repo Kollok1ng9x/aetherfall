@@ -181,6 +181,9 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "boss_enrage_pending": fighter.boss_enrage_pending,
         "herald_marks": [list(tile) for tile in fighter.herald_marks],
         "ember_marks": [list(tile) for tile in fighter.ember_marks],
+        # Additive (floor-chest mimics); older saves omit it and
+        # load as no chest held.
+        "chest_mimic": fighter.chest_mimic,
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
         "elite_drop_claimed": fighter.elite_drop_claimed,
@@ -248,6 +251,9 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_enchant_score": fighter.weapon_enchant_score,
         "weapon_lifesteal": fighter.weapon_lifesteal,
         "weapon_frost_chance": fighter.weapon_frost_chance,
+        "weapon_storm_chance": fighter.weapon_storm_chance,
+        "weapon_storm_damage": fighter.weapon_storm_damage,
+        "weapon_storm_range": fighter.weapon_storm_range,
 
 
         # Additive (forge rooms); older saves omit both and load 0.
@@ -295,6 +301,9 @@ def item_to_dict(item: Item) -> JsonObject:
         "lifesteal": item.lifesteal,
         "thorns": item.thorns,
         "frost_chance": item.frost_chance,
+        "storm_chance": item.storm_chance,
+        "storm_damage": item.storm_damage,
+        "storm_range": item.storm_range,
 
         "duration": item.duration,
         "damage_delta": item.damage_delta,
@@ -711,6 +720,17 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         is_boss or not ember_marks,
         f"Save field '{field}' has ember zones but is not a boss.",
     )
+    # Floor-chest mimics are additive: older saves omit the flag
+    # and load as holding no chest. Only a mimic may carry it,
+    # and never alongside a boss/elite/champion identity.
+    chest_mimic = _as_bool(
+        data.get("chest_mimic", False),  # type: ignore[union-attr]
+        f"{field}.chest_mimic",
+    )
+    _require(
+        not chest_mimic or (key == "mimic" and not (is_boss or is_elite)),
+        f"Save field '{field}' holds a chest but is not a mimic.",
+    )
     # Champion fields are additive: older saves load with no
     # champions. A champion is never also boss or elite.
     is_champion = _as_bool(data.get("is_champion", False), f"{field}.is_champion")  # type: ignore[union-attr]
@@ -942,6 +962,7 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         boss_enrage_pending=boss_enrage_pending,
         herald_marks=tuple(herald_marks),
         ember_marks=tuple(ember_marks),
+        chest_mimic=chest_mimic,
         is_elite=is_elite,
         elite_drop=elite_drop,
         elite_drop_claimed=_as_bool(
@@ -1090,6 +1111,20 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             data.get("weapon_frost_chance", 0.0),  # type: ignore[union-attr]
             f"{field}.weapon_frost_chance",
         ),
+        weapon_storm_chance=_as_chance(
+            data.get("weapon_storm_chance", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_storm_chance",
+        ),
+        weapon_storm_damage=_as_int(
+            data.get("weapon_storm_damage", 0),  # type: ignore[union-attr]
+            f"{field}.weapon_storm_damage",
+            minimum=0,
+        ),
+        weapon_storm_range=_as_int(
+            data.get("weapon_storm_range", 0),  # type: ignore[union-attr]
+            f"{field}.weapon_storm_range",
+            minimum=0,
+        ),
         forge_weapon_bonus=_as_forge_tier(
             data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
             f"{field}.forge_weapon_bonus",
@@ -1173,6 +1208,15 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         ),
         frost_chance=_as_chance(
             data.get("frost_chance", 0.0), f"{field}.frost_chance"  # type: ignore[union-attr]
+        ),
+        storm_chance=_as_chance(
+            data.get("storm_chance", 0.0), f"{field}.storm_chance"  # type: ignore[union-attr]
+        ),
+        storm_damage=_as_int(
+            data.get("storm_damage", 0), f"{field}.storm_damage", minimum=0  # type: ignore[union-attr]
+        ),
+        storm_range=_as_int(
+            data.get("storm_range", 0), f"{field}.storm_range", minimum=0  # type: ignore[union-attr]
         ),
         # Additive (item wave 2): older saves load as 0/0.
         duration=_as_int(
