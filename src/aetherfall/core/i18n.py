@@ -350,6 +350,14 @@ STRINGS: dict[str, dict[str, str]] = {
             "Training lasts the whole run; declining costs "
             "nothing."
         ),
+        "help_jeweler": (
+            "The Jeweler ({glyph}) re-cuts your worn amulet "
+            "into a different one — or buys it outright — once."
+        ),
+        "help_jeweler_ready": (
+            "The stone he will cut is fixed for the floor; "
+            "declining costs nothing."
+        ),
         "help_poison": (
             "Poison ticks each turn; regeneration heals first. "
             "Health potions cure poison."
@@ -918,6 +926,59 @@ STRINGS: dict[str, dict[str, str]] = {
             "You step back from the Beastmaster's camp. "
             "She stays ready."
         ),
+        # The Jeweler (amulet re-cut/appraisal overlay and log)
+        "jeweler_title": (
+            "The Jeweler — re-cut or sell your amulet"
+        ),
+        "jeweler_arrive": (
+            "A Jeweler (◊) tends his bench! He can re-cut "
+            "your amulet into a different one — or buy it "
+            "outright — for gold."
+        ),
+        "jeweler_current": (
+            "Your {amulet} carries {summary}."
+        ),
+        "jeweler_offer_recut": (
+            "For {cost} gold he will re-cut it into a "
+            "different amulet — never the one it is. "
+            "You have {gold}."
+        ),
+        "jeweler_recut_option": "Re-cut the {amulet}.",
+        "jeweler_offer_sell": (
+            "Or he will buy the {amulet} outright for "
+            "{value} gold, leaving the slot empty."
+        ),
+        "jeweler_sell_option": "Sell the {amulet}.",
+        "jeweler_no_amulet": (
+            "You wear no amulet — the Jeweler has nothing "
+            "to re-cut or appraise."
+        ),
+        "jeweler_decline": (
+            "Esc declines — nothing is spent and the "
+            "Jeweler stays ready."
+        ),
+        "jeweler_spent": (
+            "The Jeweler's bench is still; he has done "
+            "his one service on this floor."
+        ),
+        "jeweler_recut_done": (
+            "The Jeweler re-cuts your {old} for {cost} "
+            "gold — it is now {new} ({summary}). His "
+            "bench goes still."
+        ),
+        "jeweler_sold": (
+            "The Jeweler buys your {amulet} for {value} "
+            "gold. The slot hangs empty. His bench goes "
+            "still."
+        ),
+        "jeweler_poor": (
+            "The Jeweler wants {cost} gold for the work; "
+            "you have {gold}. Nothing is spent."
+        ),
+        "jeweler_left": (
+            "You step back from the Jeweler's bench. "
+            "He stays ready."
+        ),
         # Merchant buy-back (sell mode)
         "shop_switch_to_sell": (
             "Press {key} to sell your supplies instead."
@@ -1395,6 +1456,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_beastmaster_ready": (
             "O treinamento dura a jornada inteira; recusar não "
             "custa nada."
+        ),
+        "help_jeweler": (
+            "O Joalheiro ({glyph}) relapida seu amuleto usado "
+            "em outro diferente — ou o compra de uma vez — "
+            "uma vez."
+        ),
+        "help_jeweler_ready": (
+            "A pedra que ele cortará é fixa para o andar; "
+            "recusar não custa nada."
         ),
         "help_poison": (
             "Veneno machuca a cada turno; regeneração cura antes. "
@@ -1963,6 +2033,59 @@ STRINGS: dict[str, dict[str, str]] = {
             "Você se afasta do acampamento da Mestra de Feras. "
             "Ela continua pronta."
         ),
+        # O Joalheiro (relapidagem/avaliação de amuleto)
+        "jeweler_title": (
+            "O Joalheiro — relapide ou venda seu amuleto"
+        ),
+        "jeweler_arrive": (
+            "Um Joalheiro (◊) cuida de sua bancada! Ele pode "
+            "relapidar seu amuleto em outro diferente — ou "
+            "comprá-lo de uma vez — por ouro."
+        ),
+        "jeweler_current": (
+            "Seu {amulet} carrega {summary}."
+        ),
+        "jeweler_offer_recut": (
+            "Por {cost} de ouro ele o relapidará em um "
+            "amuleto diferente — nunca o que ele já é. "
+            "Você tem {gold}."
+        ),
+        "jeweler_recut_option": "Relapide o {amulet}.",
+        "jeweler_offer_sell": (
+            "Ou ele comprará o {amulet} de uma vez por "
+            "{value} de ouro, deixando o espaço vazio."
+        ),
+        "jeweler_sell_option": "Venda o {amulet}.",
+        "jeweler_no_amulet": (
+            "Você não usa amuleto — o Joalheiro não tem "
+            "nada para relapidar ou avaliar."
+        ),
+        "jeweler_decline": (
+            "Esc recusa — nada é gasto e o Joalheiro "
+            "continua pronto."
+        ),
+        "jeweler_spent": (
+            "A bancada do Joalheiro está parada; ele já "
+            "fez seu único serviço neste andar."
+        ),
+        "jeweler_recut_done": (
+            "O Joalheiro relapida seu {old} por {cost} "
+            "de ouro — agora é {new} ({summary}). Sua "
+            "bancada silencia."
+        ),
+        "jeweler_sold": (
+            "O Joalheiro compra seu {amulet} por {value} "
+            "de ouro. O espaço fica vazio. Sua bancada "
+            "silencia."
+        ),
+        "jeweler_poor": (
+            "O Joalheiro quer {cost} de ouro pelo "
+            "trabalho; você tem {gold}. Nada é gasto."
+        ),
+        "jeweler_left": (
+            "Você se afasta da bancada do Joalheiro. "
+            "Ele continua pronto."
+        ),
         # Recompra do mercador (modo de venda)
         "shop_switch_to_sell": (
             "Pressione {key} para vender seus suprimentos."
@@ -2479,6 +2602,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_beastmaster_ready": (
             "El entrenamiento dura toda la partida; rechazar "
             "no cuesta nada."
+        ),
+        "help_jeweler": (
+            "El Joyero ({glyph}) retalla tu amuleto en otro "
+            "distinto — o te lo compra directamente — una vez."
+        ),
+        "help_jeweler_ready": (
+            "La piedra que tallará es fija para el piso; "
+            "rechazar no cuesta nada."
         ),
         "help_poison": (
             "El veneno daña cada turno; la regeneración cura primero. "
@@ -3053,6 +3184,55 @@ STRINGS: dict[str, dict[str, str]] = {
         "beastmaster_left": (
             "Te apartas del campamento de la Maestra de "
             "Bestias. Sigue lista."
+        ),
+        # El Joyero (retalle/tasación del amuleto)
+        "jeweler_title": (
+            "El Joyero — retalla o vende tu amuleto"
+        ),
+        "jeweler_arrive": (
+            "¡Un Joyero (◊) atiende su banco! Puede retallar "
+            "tu amuleto en otro distinto — o comprártelo "
+            "directamente — por oro."
+        ),
+        "jeweler_current": (
+            "Tu {amulet} lleva {summary}."
+        ),
+        "jeweler_offer_recut": (
+            "Por {cost} de oro lo retallará en un amuleto "
+            "distinto — nunca el que ya es. Tienes {gold}."
+        ),
+        "jeweler_recut_option": "Retalla el {amulet}.",
+        "jeweler_offer_sell": (
+            "O te comprará el {amulet} directamente por "
+            "{value} de oro, dejando el hueco vacío."
+        ),
+        "jeweler_sell_option": "Vende el {amulet}.",
+        "jeweler_no_amulet": (
+            "No llevas amuleto: el Joyero no tiene nada "
+            "que retallar ni tasar."
+        ),
+        "jeweler_decline": (
+            "Esc rechaza: no se gasta nada y el Joyero "
+            "sigue listo."
+        ),
+        "jeweler_spent": (
+            "El banco del Joyero está quieto; ya hizo su "
+            "único servicio en este piso."
+        ),
+        "jeweler_recut_done": (
+            "El Joyero retalla tu {old} por {cost} de oro: "
+            "ahora es {new} ({summary}). Su banco se apaga."
+        ),
+        "jeweler_sold": (
+            "El Joyero compra tu {amulet} por {value} de "
+            "oro. El hueco queda vacío. Su banco se apaga."
+        ),
+        "jeweler_poor": (
+            "El Joyero quiere {cost} de oro por el trabajo; "
+            "tienes {gold}. No se gasta nada."
+        ),
+        "jeweler_left": (
+            "Te apartas del banco del Joyero. Sigue listo."
         ),
         # Recompra del mercader (modo de venta)
         "shop_switch_to_sell": (

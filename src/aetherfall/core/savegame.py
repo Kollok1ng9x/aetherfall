@@ -29,6 +29,7 @@ Layout (version 2; version 1 saves are upgraded by
       "cartographer": null,   // additive; older saves load with none
       "alchemist": null,   // additive; older saves load with none
       "beastmaster": null,   // additive; older saves load with none
+      "jeweler": null,   // additive; older saves load with none
 
       "campfires": [ ...campfire... ], // additive; older saves load with none
 
@@ -79,6 +80,7 @@ from aetherfall.core.gambling_chest import OUTCOMES, GamblersChest
 from aetherfall.core.gloom_herald import MAX_MARKS as HERALD_MAX_MARKS
 from aetherfall.core.gods import GodShrine, validate_offered
 from aetherfall.core.items import Item
+from aetherfall.core.jeweler import Jeweler
 from aetherfall.core.leveling import (
     ARMOR_TIERS,
     CHEST_CONSUMABLES,
@@ -267,6 +269,8 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_void_chance": fighter.weapon_void_chance,
         "weapon_dawn_chance": fighter.weapon_dawn_chance,
         "weapon_dawn_heal": fighter.weapon_dawn_heal,
+        "weapon_rift_chance": fighter.weapon_rift_chance,
+        "weapon_rift_range": fighter.weapon_rift_range,
 
 
         # Additive (forge rooms); older saves omit both and load 0.
@@ -321,6 +325,8 @@ def item_to_dict(item: Item) -> JsonObject:
         "void_chance": item.void_chance,
         "dawn_chance": item.dawn_chance,
         "dawn_heal": item.dawn_heal,
+        "rift_chance": item.rift_chance,
+        "rift_range": item.rift_range,
 
         "duration": item.duration,
         "damage_delta": item.damage_delta,
@@ -472,6 +478,16 @@ def beastmaster_to_dict(beastmaster: Beastmaster) -> JsonObject:
         "glyph": beastmaster.glyph,
         "color": list(beastmaster.color),
         "spent": beastmaster.spent,
+    }
+
+
+def jeweler_to_dict(jeweler: Jeweler) -> JsonObject:
+    return {
+        "name": jeweler.name,
+        "position": list(jeweler.position),
+        "glyph": jeweler.glyph,
+        "color": list(jeweler.color),
+        "spent": jeweler.spent,
     }
 
 
@@ -1199,6 +1215,15 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             f"{field}.weapon_dawn_heal",
             minimum=0,
         ),
+        weapon_rift_chance=_as_chance(
+            data.get("weapon_rift_chance", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_rift_chance",
+        ),
+        weapon_rift_range=_as_int(
+            data.get("weapon_rift_range", 0),  # type: ignore[union-attr]
+            f"{field}.weapon_rift_range",
+            minimum=0,
+        ),
         forge_weapon_bonus=_as_forge_tier(
             data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
             f"{field}.forge_weapon_bonus",
@@ -1303,6 +1328,12 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         ),
         dawn_heal=_as_int(
             data.get("dawn_heal", 0), f"{field}.dawn_heal", minimum=0  # type: ignore[union-attr]
+        ),
+        rift_chance=_as_chance(
+            data.get("rift_chance", 0.0), f"{field}.rift_chance"  # type: ignore[union-attr]
+        ),
+        rift_range=_as_int(
+            data.get("rift_range", 0), f"{field}.rift_range", minimum=0  # type: ignore[union-attr]
         ),
         # Additive (item wave 2): older saves load as 0/0.
         duration=_as_int(
@@ -1861,6 +1892,22 @@ def beastmaster_from_dict(data: JsonObject, field: str) -> Beastmaster:
         name=_as_str(data.get("name", "Beastmaster"), f"{field}.name"),  # type: ignore[union-attr]
         glyph=glyph,  # type: ignore[arg-type]
         color=_as_color(data.get("color", [198, 102, 55]), f"{field}.color"),  # type: ignore[union-attr]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+    )
+
+
+def jeweler_from_dict(data: JsonObject, field: str) -> Jeweler:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    glyph = data.get("glyph", "◊")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    return Jeweler(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name", "Jeweler"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [232, 84, 130]), f"{field}.color"),  # type: ignore[union-attr]
         spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
     )
 

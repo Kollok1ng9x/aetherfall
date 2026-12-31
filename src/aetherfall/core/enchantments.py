@@ -100,6 +100,26 @@ new power curve):
   builds its own ``Random``, so neither sequence can shift the
   other (the same sharing the frost/gambler, storm/mimic, and
   venom/cartographer offsets already live with).
+* ``riftbrand`` (weapons) is the sixth proc trait and the only
+  one that moves the target instead of hurting or marking it:
+  each melee hit through the same bump/reach funnel has a
+  ``rift_chance`` (20%) to tear a rift under a surviving target
+  and deposit it on a random legal tile within ``rift_range``
+  (5, Manhattan) of where it stood — the teleport destination
+  rules the blink scroll and teleport traps already use (walkable
+  floor, never an occupied tile, never the stairs/traps/items/
+  shrines/NPC tiles), picked from the sorted legal set so a
+  seeded stream reproduces it exactly. The teleport deals no
+  damage and the target keeps its HP and statuses; when no legal
+  tile exists in range, nothing happens. Bosses are too heavy
+  for the rift: the roll is still drawn on a boss hit (the
+  stream stays uniform), but the chance against a boss is zero,
+  so a boss is never moved. The roll and the destination pick
+  ride one seeded stream (level seed +
+  :data:`RIFT_STREAM_OFFSET`, mixed with the turn count and the
+  target tile like the other brand rolls, the destination drawn
+  from the same ``Random`` right after the roll), so saving and
+  reloading before a hit can never re-roll either.
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -159,6 +179,11 @@ VOID_STREAM_OFFSET = 44
 # never interact — the same sharing the other offsets live with.
 DAWN_STREAM_OFFSET = 45
 
+# Own RNG stream offset for the Riftbrand proc roll: 46 is the
+# beastmaster's placement stream, so the brand takes the next
+# free offset, 47.
+RIFT_STREAM_OFFSET = 47
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -179,6 +204,8 @@ class Enchantment:
     void_chance: float = 0.0
     dawn_chance: float = 0.0
     dawn_heal: int = 0
+    rift_chance: float = 0.0
+    rift_range: int = 0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -289,6 +316,20 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
         min_level=4,
         description="35% chance on a melee kill to restore 2 HP",
     ),
+    Enchantment(
+        key="riftbrand",
+        prefix="Riftbrand",
+        kinds=("melee_weapon",),
+        rift_chance=0.20,
+        rift_range=5,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description=(
+            "20% chance on a melee hit to rift the foe to a "
+            "random tile within 5 (bosses are too heavy to move)"
+        ),
+    ),
 )
 
 DEFAULT_DROP_SETTINGS = EnchantDropSettings()
@@ -375,6 +416,12 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                 ),
                 dawn_heal=min(
                     4, _int(template, "dawn_heal", fallback.dawn_heal, 0)
+                ),
+                rift_chance=_chance(
+                    template, "rift_chance", fallback.rift_chance
+                ),
+                rift_range=min(
+                    6, _int(template, "rift_range", fallback.rift_range, 0)
                 ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
@@ -476,6 +523,8 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.void_chance = enchantment.void_chance
     item.dawn_chance = enchantment.dawn_chance
     item.dawn_heal = enchantment.dawn_heal
+    item.rift_chance = enchantment.rift_chance
+    item.rift_range = enchantment.rift_range
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -571,3 +620,27 @@ def roll_dawn_proc(rng: random.Random, chance: float) -> bool:
     clamps to 0..1 exactly like the other brand rolls'.
     """
     return rng.random() < min(1.0, max(0.0, chance))
+
+
+def rift_proc_chance(chance: float, *, is_boss: bool) -> float:
+    """Effective Riftbrand rift chance for one melee hit.
+
+    Bosses are too heavy for the rift: the chance against them is
+    zero, so a boss is never moved. Ordinary foes take the full
+    data chance (clamped to 0..1 like the other brand rolls).
+    """
+    if is_boss:
+        return 0.0
+    return min(1.0, max(0.0, chance))
+
+
+def roll_rift_proc(
+    rng: random.Random, chance: float, *, is_boss: bool
+) -> bool:
+    """Roll one Riftbrand proc on ``rng`` (the caller's stream).
+
+    The draw happens on every hit, boss hits included, so the
+    stream stays uniform; against a boss the chance is zero (see
+    :func:`rift_proc_chance`) and the roll can never land.
+    """
+    return rng.random() < rift_proc_chance(chance, is_boss=is_boss)

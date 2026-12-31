@@ -406,6 +406,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "beastmaster": (198, 102, 55),
         "minimap_beastmaster": (198, 102, 55),
 
+        # Ruby pink for the jeweler, a cut gem's red-pink worn
+        # by no other board feature; the bench silhouette, ◊
+        # glyph, and gem minimap marker carry the meaning.
+        "jeweler": (232, 84, 130),
+        "minimap_jeweler": (232, 84, 130),
+
 
         # Teal for the portal pair: no other board feature
         # wears it, and the Θ glyph + ring silhouette carry
@@ -512,6 +518,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "beastmaster": _VERMILLION,
         "minimap_beastmaster": _VERMILLION,
 
+        # Sky blue for the jeweler (a sapphire in the Okabe-Ito
+        # set): the bench silhouette, ◊ glyph, and gem marker
+        # carry the rest.
+        "jeweler": _SKY_BLUE,
+        "minimap_jeweler": _SKY_BLUE,
+
 
         # Sky blue for the portal pair; the Θ glyph and the
         # hourglass minimap silhouette (nothing like the ward
@@ -612,6 +624,11 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # meaning.
         "beastmaster": (255, 170, 60),
         "minimap_beastmaster": (255, 170, 60),
+
+        # Hot pink-red for the jeweler; the bench silhouette,
+        # ◊ glyph, and gem marker carry the meaning.
+        "jeweler": (255, 90, 140),
+        "minimap_jeweler": (255, 90, 140),
 
 
         # Cyan for the portal pair; the Θ glyph and hourglass

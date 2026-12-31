@@ -114,6 +114,7 @@ MARKER_SHAPES: dict[str, str] = {
     "cartographer": "compass_outline",
     "alchemist": "flask_outline",
     "beastmaster": "claw_outline",
+    "jeweler": "gem_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -128,8 +129,8 @@ MARKER_SHAPES: dict[str, str] = {
 MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
     "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker, ring = merchant,",
-    "circle = wanderer, compass = cartographer, octagon = offering, flask = alchemist, claw = beastmaster.",
-    "Triangles: heal up, ward down; pentagon = god shrine, basin = font, kite = campfire,",
+    "circle = wanderer, compass = cartographer, octagon = offering, flask = alchemist, claw = beastmaster,",
+    "gem = jeweler. Triangles: heal up, ward down; pentagon = god shrine, basin = font, kite = campfire,",
     "hexagon = forge, anvil = forge shrine, hourglass = portal, hollow diamond = secret; gray = spent.",
 )
 
@@ -629,6 +630,21 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             slashes.append((cx + dx - slant, cy - half))
             slashes.append((cx + dx + slant, cy + half))
         return tuple(slashes)
+    if kind == "jeweler":
+        # A cut gem: a flat table edge across the top, a girdle
+        # kink at the sides, and a single pavilion point at the
+        # bottom — five points, distinct from the ward shrine's
+        # plain flat-top triangle and the god shrine's pentagon
+        # (which comes to its point at the top).
+        table = max(1, r // 2)
+        kink = max(1, r // 3)
+        return (
+            (cx - r, cy - table),
+            (cx + r, cy - table),
+            (cx + r - kink, cy),
+            (cx, cy + r),
+            (cx - r + kink, cy),
+        )
     if kind == "bounty":
         # Crosshair: four inward ticks at the cardinal points,
         # returned as four segments' endpoints (eight points,

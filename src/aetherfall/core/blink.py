@@ -20,6 +20,13 @@ that sorted list, so a seeded RNG reproduces the exact destination in
 tests and bug reports. When no tile qualifies the caller must fail
 gracefully: the game logs that there is nowhere to blink and spends
 neither the scroll nor the turn (like a failed shot or throw).
+
+The Riftbrand enchantment reuses the same legality rules for its
+teleport, scoped to a radius around the *target* instead of the
+hero's field of view: :func:`rift_destinations` collects the
+walkable, unblocked tiles within range of the struck foe (never
+its own tile), and :func:`choose_rift_destination` picks one with
+the caller's seeded RNG — or returns None, and the foe stays put.
 """
 
 from __future__ import annotations
@@ -83,6 +90,59 @@ def choose_blink_destination(
         item_positions=item_positions,
         shrine_positions=shrine_positions,
         npc_positions=npc_positions,
+    )
+    if not destinations:
+        return None
+    return rng.choice(destinations)
+
+
+def rift_destinations(
+    grid: Grid,
+    origin: Point,
+    *,
+    radius: int,
+    blocked: Iterable[Point] = (),
+) -> list[Point]:
+    """Every legal Riftbrand destination around ``origin``, sorted.
+
+    The teleport rules the blink scroll and teleport traps use,
+    scoped to a neighbourhood: a tile within ``radius`` (Manhattan)
+    of the rifted fighter's tile that is walkable floor, is not
+    the origin tile itself (a rift always moves its target), and
+    is not in ``blocked`` — the caller passes every occupied tile
+    (living fighters) plus the stairs/trap/item/shrine/NPC tiles
+    the teleport precedent excludes, so a rift never lands a foe
+    on another creature or spends a floor feature by accident.
+    Sorted, so a seeded RNG reproduces the exact destination.
+    """
+    blocked_set = set(blocked)
+    blocked_set.add(origin)
+    return sorted(
+        (x, y)
+        for y, row in enumerate(grid)
+        for x in range(len(row))
+        if abs(x - origin[0]) + abs(y - origin[1]) <= radius
+        and (x, y) not in blocked_set
+        and is_walkable(grid, x, y)
+    )
+
+
+def choose_rift_destination(
+    grid: Grid,
+    origin: Point,
+    *,
+    radius: int,
+    blocked: Iterable[Point] = (),
+    rng: random.Random,
+) -> Point | None:
+    """One uniformly chosen legal rift destination, or None.
+
+    None means the neighbourhood holds no legal tile (the target
+    is walled in or every tile in range is spoken for); the
+    caller then leaves the target where it stands.
+    """
+    destinations = rift_destinations(
+        grid, origin, radius=radius, blocked=blocked
     )
     if not destinations:
         return None

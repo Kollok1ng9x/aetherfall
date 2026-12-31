@@ -24,7 +24,12 @@ did: from level 2, a per-floor chance rolled on its own RNG stream
 every earlier guaranteed item keeps its tile for a seed and a
 floor without an amulet is exactly the floor it always was. Gear
 is never merchant stock in this game, so amulets are not sold or
-bought back either — they are found, worn, and swapped.
+bought back at the merchant either — they are found, worn, and
+swapped. The one exception is the Jeweler, a specialist NPC who
+reworks the worn amulet itself (see ``core/jeweler.py``): his
+re-cut swaps through :func:`force_equip_amulet` and his
+appraisal sells through :func:`unequip_amulet`, so even his
+services follow the normal equip/unequip rules below.
 """
 
 from __future__ import annotations
@@ -204,6 +209,36 @@ def equip_amulet(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     if replaced_name:
         message += f" You drop the {replaced_name}."
     return True, message, replaced_key
+
+
+def force_equip_amulet(fighter: Fighter, item: Item) -> tuple[bool, str]:
+    """Equip ``item`` in the amulet slot, replacing regardless of score.
+
+    The Jeweler's re-cut path (see ``core/jeweler.py``): unlike
+    :func:`equip_amulet`, whose strictly-better rule protects a
+    worn amulet from a casual floor find, a paid re-cut always
+    lands — the replacement was guaranteed *different*, not
+    better. The swap itself is the normal one: the worn amulet
+    comes off through :func:`unequip_amulet` (its passive
+    reverts, Vitality's max-HP loss clamping current HP down)
+    and the new one goes on through the same snapshot
+    :func:`equip_amulet` applies (Vitality raising max HP and
+    healing with it), so every hook updates exactly as a normal
+    amulet change. The replaced key is NOT returned for a floor
+    drop — the Jeweler consumes the old piece in the re-cutting;
+    the game layer simply leaves it behind. Returns ``(equipped,
+    replaced_key)``; ``(False, "")`` when ``item`` is no amulet.
+    """
+    passive = PASSIVES.get(item.passive) if item.kind == "amulet" else None
+    if passive is None:
+        return False, ""
+    replaced_key = unequip_amulet(fighter)
+    fighter.amulet_key = item.key
+    fighter.amulet_name = item.name
+    fighter.amulet_passive = passive.key
+    fighter.amulet_score = passive.score
+    _apply_passive(fighter, passive)
+    return True, replaced_key
 
 
 def gold_bonus(fighter: Fighter, dropped: int) -> int:

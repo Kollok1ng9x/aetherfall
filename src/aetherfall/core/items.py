@@ -133,6 +133,11 @@ class Item:
     # for unenchanted or non-dawnbrand items.
     dawn_chance: float = 0.0
     dawn_heal: int = 0
+    # Riftbrand proc (copied from the enchantment): chance (0..1)
+    # per melee hit and the radius in tiles the struck foe may be
+    # rifted across; both 0 for unenchanted or non-riftbrand items.
+    rift_chance: float = 0.0
+    rift_range: int = 0
 
     # Consumable buff duration in hero turns; 0 for other kinds.
     duration: int = 0
@@ -328,6 +333,8 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_void_chance = item.void_chance
     fighter.weapon_dawn_chance = item.dawn_chance
     fighter.weapon_dawn_heal = item.dawn_heal
+    fighter.weapon_rift_chance = item.rift_chance
+    fighter.weapon_rift_range = item.rift_range
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."

@@ -225,6 +225,12 @@ class Fighter:
     # HP to the wielder (the on-kill counterpart to lifesteal).
     weapon_dawn_chance: float = 0.0
     weapon_dawn_heal: int = 0
+    # Riftbrand (enchantment): chance (0..1) that a melee hit
+    # through the bump/reach funnel rifts a surviving target to a
+    # random legal tile within ``weapon_rift_range`` tiles
+    # (bosses are too heavy to move and are never rifted).
+    weapon_rift_chance: float = 0.0
+    weapon_rift_range: int = 0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste
