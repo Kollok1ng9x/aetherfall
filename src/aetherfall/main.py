@@ -79,6 +79,9 @@ from aetherfall.core.aether_font import (
     place_aether_font,
 )
 from aetherfall.core.ambient import ambient_particles, color_grade
+from aetherfall.core.amulets import equip_amulet, floor_amulet_key
+from aetherfall.core.amulets import gold_bonus as amulet_gold_bonus
+from aetherfall.core.amulets import passive_for as amulet_passive_for
 from aetherfall.core.arena import (
     ARENA_CHOICES,
     ArenaBest,
@@ -137,6 +140,7 @@ from aetherfall.core.bloom import (
     resolve_bloom,
 )
 from aetherfall.core.boss_bar import BossBarTracker
+from aetherfall.core.boss_enrage import apply_pending_enrage, trigger_enrage
 from aetherfall.core.boss_intro import BossIntroTracker
 from aetherfall.core.boss_mechanics import (
     CHARGE,
@@ -211,6 +215,8 @@ from aetherfall.core.consumables import (
     FATIGUE_TURNS,
     FEAST_HEAL,
     HASTE_DEFENSE_PENALTY,
+    KNIFE_DAMAGE,
+    KNIFE_RANGE,
     POISON_ARROW_DAMAGE_PENALTY,
     REVEAL_ALERT_TURNS,
     STONE_SKIN_ATTACK_PENALTY,
@@ -1363,6 +1369,30 @@ def load_item_templates() -> dict:
             "defense_bonus": 3,
             "color": [220, 225, 240],
         },
+        "vitality_amulet": {
+            "name": "Vitality Amulet",
+            "kind": "amulet",
+            "passive": "vitality",
+            "color": [240, 90, 110],
+        },
+        "wardstone_amulet": {
+            "name": "Wardstone Amulet",
+            "kind": "amulet",
+            "passive": "ward",
+            "color": [130, 200, 230],
+        },
+        "gilded_amulet": {
+            "name": "Gilded Amulet",
+            "kind": "amulet",
+            "passive": "greed",
+            "color": [250, 205, 80],
+        },
+        "briar_amulet": {
+            "name": "Briar Amulet",
+            "kind": "amulet",
+            "passive": "briar",
+            "color": [110, 200, 120],
+        },
         "dagger": {
             "name": "Dagger",
             "kind": "melee_weapon",
@@ -1453,6 +1483,15 @@ def load_item_templates() -> dict:
             "kind": "scroll",
             "effect": "mapping",
             "color": [140, 200, 255],
+        },
+        "throwing_knives": {
+            "name": "Throwing Knives",
+            "kind": "ammo",
+            "effect": "throwing_knives",
+            "amount": 3,
+            "damage": 6,
+            "range": 5,
+            "color": [205, 210, 220],
         },
         "poison_arrows": {
             "name": "Poison Arrows",
@@ -2508,6 +2547,11 @@ class Game:
         self._low_hp_warned = False
         self.targeting_mode = False
         self.selected_target: Fighter | None = None
+        # A pending knife throw: targeting was opened by using a
+        # Throwing Knives stack, so confirming throws a knife
+        # instead of firing the bow. Transient, never saved; the
+        # knife itself is spent only by the confirmed throw.
+        self.knife_targeting = False
         # Active smoke: enemy phases of ranged-aim suppression left
         # (see core/smoke.py for the counting contract). Run state,
         # saved additively; a fresh run starts clear.
@@ -6210,6 +6254,15 @@ class Game:
                 )
             return text + "; uses arrows."
         if kind == "ammo":
+            if template.get("effect") == "throwing_knives":
+                # Kept to one codex line: the fully-discovered
+                # items page sits at the panel's height bound.
+                return (
+                    f"{self._key_text('use_item')} use, then "
+                    f"{self._key_text('shoot')} throw: "
+                    f"{KNIFE_DAMAGE} damage, range {KNIFE_RANGE}; "
+                    "no bow needed."
+                )
             if template.get("status_on_hit"):
                 return (
                     "coated bow ammunition, spent first: inflicts "
@@ -6263,6 +6316,14 @@ class Game:
                 f"+{template.get('defense_bonus', 0)} defense when "
                 "equipped (walk over better armor to equip)."
             )
+        if kind == "amulet":
+            # Terse on purpose: the fully-discovered codex page
+            # sits at the screen-height bound, so the amulet line
+            # is the passive summary alone — the walk-over equip
+            # rule is in the guide and the equip messages.
+            passive = amulet_passive_for(template.get("passive", ""))
+            summary = passive.summary if passive is not None else "a passive effect"
+            return f"{summary}."
         if kind == "melee_weapon":
             if template.get("reach", 1) > 1:
                 return (
@@ -6624,6 +6685,9 @@ class Game:
                 f"arrows +{self.player.arrow_bonus}."
             )
         lines.append(equipped)
+        # The amulet rides its own line: the Equipped line above
+        # already sits at the panel's width bound at large text.
+        lines.append(self.amulet_text())
 
         entries = [
             status_label(status.name, status.turns_remaining)
@@ -7120,6 +7184,17 @@ class Game:
                 lines.append(
                     "Gravefrost: at half HP its shell shatters — "
                     "poison shed, steadied, +2 attack."
+                )
+        if enemy.is_boss and enemy.key != FROST_REVENANT_KEY:
+            if enemy.boss_enrage_triggered:
+                lines.append(
+                    "Enrage: spent — it fights on at +2 attack, "
+                    "+1 defense."
+                )
+            else:
+                lines.append(
+                    "Enrage: at half HP it flies into a rage — "
+                    "+2 attack, +1 defense for the rest of the fight."
                 )
         if enemy.key == FINAL_BOSS_KEY:
             lines.append(
@@ -10412,6 +10487,7 @@ class Game:
         # Targeting is transient UI state, never part of a save.
         game.targeting_mode = False
         game.selected_target = None
+        game.knife_targeting = False
         game._pre_ticked_turn = False
         # Low-HP warning latch is transient too; without it a hero
         # loaded at <=25% HP crashed _check_low_hp on the next turn.
@@ -12228,6 +12304,12 @@ class Game:
         misses). See core/boss_mechanics.py.
         """
         hero = self.player.position
+        # A deferred half-HP enrage lands now, once nothing is in
+        # flight: the wound-up special already resolved on an
+        # earlier turn with the pre-rage numbers, so the buff can
+        # only ever strengthen fresh actions. Applying it spends
+        # no action of the boss's.
+        apply_pending_enrage(boss)
         manhattan = abs(boss.position[0] - hero[0]) + abs(
             boss.position[1] - hero[1]
         )
@@ -12527,6 +12609,25 @@ class Game:
             )
             self._play("boss")
 
+    def _check_boss_enrage(self) -> None:
+        """Trigger the one-time half-HP boss enrage, once.
+
+        Called from the same funnels as the gravefrost check (via
+        ``_check_boss_defeat`` and the enemy phase's status ticks),
+        so every damage source that leaves a boss alive at half HP
+        counts exactly once — poison ticks included; see
+        core/boss_enrage.py for the rule. The rage is announced the
+        moment it triggers; while a telegraphed special is in
+        flight the stat buff is deferred until the special has
+        resolved, so the promise on the hatched tiles never changes
+        mid-flight.
+        """
+        boss = self.living_boss()
+        if boss is not None and trigger_enrage(boss):
+            self.log.append(self.t("boss.enrage", name=boss.name))
+            self.visual_effects.queue_burst("hit", boss.position)
+            self._play("boss")
+
     def _roll_enchanted_gear(
         self, rng: random.Random, position: tuple[int, int]
     ) -> Item | None:
@@ -12561,6 +12662,7 @@ class Game:
     def _check_boss_defeat(self) -> None:
         """Grant the one-time boss reward when the boss first falls."""
         self._check_boss_phase()
+        self._check_boss_enrage()
         self._record_kills()
         boss = self.boss_enemy()
         if boss is None or boss.is_alive or self._boss_reward_claimed:
@@ -12770,6 +12872,15 @@ class Game:
         # their tiles for a seed.
         if self.level >= 2 and "antidote" in templates:
             plan.append("antidote")
+
+        # Amulets (core/amulets.py): from level 2, a per-floor
+        # chance at one amulet, rolled on its own stream (level
+        # seed + 38) and appended last of all, so every earlier
+        # guaranteed item keeps its tile for a seed and a floor
+        # whose roll fails is exactly the floor it always was.
+        amulet_key = floor_amulet_key(self.level, self._level_seed())
+        if amulet_key is not None and amulet_key in templates:
+            plan.append(amulet_key)
 
         rooms = list(self.rooms[1:])  # copy: never shuffle the real rooms
         if not rooms:
@@ -14068,7 +14179,9 @@ class Game:
     def use_consumable(self, key: str) -> bool:
         """Use one wave-2 consumable; costs it and a turn on success.
 
-        Refusals spend nothing: none carried, a feast at full
+        Throwing knives are the exception: using the stack only
+        opens targeting (free) and the confirmed throw is what
+        spends the knife and the turn. Refusals spend nothing: none carried, a feast at full
         health with no poison to cure, or a reveal/mapping
         scroll on an already-mapped floor. While stunned/frozen
         the attempt is the lost action and the item is kept,
@@ -14085,6 +14198,11 @@ class Game:
         if self.consumable_count(key) <= 0:
             self.log.append(f"You have no {spec.name} left.")
             return False
+        if key == "throwing_knives":
+            # Not spent here: using the stack only opens targeting
+            # (free); the confirmed throw spends the knife and the
+            # turn (see begin_knife_targeting / throw_knife).
+            return self.begin_knife_targeting()
         if key == "hearty_feast":
             poisoned = get_status(self.player, "poison") is not None
             if self.player.hp >= self.player.max_hp and not poisoned:
@@ -14933,6 +15051,15 @@ class Game:
             )
         return f"Armor: none{forge}, defense {player.effective_defense}"
 
+    def amulet_text(self) -> str:
+        """HUD amulet summary, e.g. 'Amulet: Briar Amulet (briar)'."""
+        player = self.player
+        if player.amulet_key:
+            passive = amulet_passive_for(player.amulet_passive)
+            summary = passive.summary if passive is not None else ""
+            return f"Amulet: {player.amulet_name} ({summary})"
+        return "Amulet: none"
+
     def weapon_text(self) -> str:
         """HUD weapon/attack summary, e.g. 'Sword (+2), attack 10'."""
         player = self.player
@@ -15228,12 +15355,147 @@ class Game:
         bomb = self.frost_bomb()
         return self._legal_targets(bomb.range if bomb is not None else 0)
 
+    def knife_targets(self) -> list[Fighter]:
+        """Legal knife throws: same sight rules as the bow, shorter reach."""
+        return self._legal_targets(KNIFE_RANGE)
+
+    def knife_forecast(self, target=None):
+        """Exact knife-throw forecast for ``target`` (default: selected).
+
+        Mirrors :meth:`target_forecast` with the knife's flat
+        damage and no on-hit status: the stack is the whole
+        weapon, so no class, talent, or relic bonus applies.
+        """
+        if target is None:
+            target = self.selected_target
+        if (
+            target is None
+            or not target.is_alive
+            or self.consumable_count("throwing_knives") <= 0
+        ):
+            return None
+        return damage_forecast(
+            attack_value=KNIFE_DAMAGE,
+            defense=target.effective_defense,
+            hp=target.hp,
+            max_hp=target.max_hp,
+            status_name="",
+            status_damage=0,
+            status_turns=0,
+            target_frozen=get_status(target, "frozen") is not None,
+        )
+
+    def _knife_aim_line(self, target: Fighter) -> str:
+        """The localized targeting line for a pending knife throw."""
+        forecast = self.knife_forecast(target)
+        forecast_text = f" {forecast.text}." if forecast else ""
+        return self.t(
+            "knife.aim",
+            name=target.name,
+            distance=f"{distance(self.player.position, target.position):.1f}",
+            hp=target.hp,
+            max_hp=target.max_hp,
+            forecast=forecast_text,
+            target_key=self._key_text("target"),
+            shoot_key=self._key_text("shoot"),
+            cancel_key=self._key_text("cancel"),
+        )
+
+    def begin_knife_targeting(self) -> bool:
+        """Open targeting for a knife throw; free, spends nothing.
+
+        Called by :meth:`use_consumable` for the Throwing Knives
+        stack. With no legal throw the stack is kept and no turn
+        passes (the bow's failed-shot precedent); otherwise the
+        first suggested target is selected and the throw itself
+        — :meth:`throw_knife`, via the shoot key/button or a
+        second click — is what spends the knife and the turn.
+        """
+        targets = self.knife_targets()
+        if not targets:
+            self.log.append(self.t("knife.no_target"))
+            return False
+        self.cancel_targeting(log=False)
+        self.targeting_mode = True
+        self.knife_targeting = True
+        self.selected_target = targets[0]
+        self.log.append(self._knife_aim_line(targets[0]))
+        self._play("target")
+        return True
+
+    def throw_knife(self) -> None:
+        """Throw one knife at the selected target; knife + turn on a throw.
+
+        Reached from :meth:`shoot` while a knife throw is
+        pending, so the keyboard, gamepad, and mouse confirm
+        paths all land here. Like the bow there is no accuracy
+        roll — a legal throw always connects — and every failure
+        (no knives, no legal target, a selection that died, moved,
+        or lost line of sight) spends neither knife nor turn.
+        Damage is the flat ``KNIFE_DAMAGE`` through the normal
+        ranged path: defense reduces it, minimum 1, thorns and
+        barbs do not bite a ranged attacker, and a Stormcaller
+        kill arcs exactly like a bow kill.
+        """
+        if self.consumable_count("throwing_knives") <= 0:
+            self.cancel_targeting(log=False)
+            spec = consumable_spec("throwing_knives")
+            self.log.append(
+                self.t(
+                    "knife.none_left",
+                    name=spec.name if spec else "Throwing Knives",
+                )
+            )
+            return
+        targets = self.knife_targets()
+        if self.targeting_mode:
+            target = self.selected_target
+            if target is None or target not in targets:
+                self.cancel_targeting(log=False)
+                self.log.append(
+                    self.t(
+                        "knife.target_lost",
+                        target_key=self._key_text("target"),
+                    )
+                )
+                return
+        elif targets:
+            target = targets[0]
+        else:
+            self.log.append(self.t("knife.no_target"))
+            return
+        self.cancel_targeting(log=False)
+        self.inventory["throwing_knives"] -= 1
+        hp_before = target.hp
+        shield_before = target.shield_hp
+        self.log.append(
+            resolve_attack(
+                self.player,
+                target,
+                damage_value=KNIFE_DAMAGE,
+                verb="hurls a knife at",
+            )
+        )
+        self._note_attack(self.player, target, attacker_is_hero=True)
+        self._play("enemy_death" if not target.is_alive else "shoot")
+        if not target.is_alive:
+            # Stormcaller chain lightning: a knife kill arcs too
+            # (see _chain_lightning).
+            self._chain_lightning(
+                target,
+                (shield_before - target.shield_hp)
+                + (hp_before - target.hp),
+            )
+        self._check_boss_defeat()
+        self._finish_player_turn()
+
     def cancel_targeting(self, *, log: bool = True) -> bool:
         """Leave targeting mode without spending a turn or arrow."""
         if not self.targeting_mode and self.selected_target is None:
             return False
         self.targeting_mode = False
         self.selected_target = None
+        self.knife_targeting = False
         if log:
             self.log.append("Targeting cancelled.")
         return True
@@ -15256,6 +15518,35 @@ class Game:
                 f"press {self._key_text('wait')} to recover."
             )
             return None
+        if self.knife_targeting:
+            # Cycling a pending knife throw stays inside knife
+            # range: the bow/bomb lists below would offer targets
+            # the knife cannot reach (or cancel the throw outright
+            # for a bowless hero — the knife's whole niche).
+            if self.consumable_count("throwing_knives") <= 0:
+                self.cancel_targeting(log=False)
+                spec = consumable_spec("throwing_knives")
+                self.log.append(
+                    self.t(
+                        "knife.none_left",
+                        name=spec.name if spec else "Throwing Knives",
+                    )
+                )
+                return None
+            knife_targets = self.knife_targets()
+            if not knife_targets:
+                self.cancel_targeting(log=False)
+                self.log.append(self.t("knife.no_target"))
+                return None
+            if self.selected_target in knife_targets:
+                index = knife_targets.index(self.selected_target)
+                selected = knife_targets[(index + 1) % len(knife_targets)]
+            else:
+                selected = knife_targets[0]
+            self.selected_target = selected
+            self.log.append(self._knife_aim_line(selected))
+            self._play("target")
+            return selected
         bow = self.bow()
         bomb = self.stun_bomb()
         frost = self.frost_bomb()
@@ -15310,6 +15601,12 @@ class Game:
         if not self.player.is_alive or self._resolve_stunned_turn():
             return
         if self._sanctuary_blocks_attack():
+            return
+        if self.knife_targeting:
+            # A knife throw is pending: the shoot key/button (and
+            # a confirming second click) throws the knife instead
+            # of firing the bow.
+            self.throw_knife()
             return
         bow = self.bow()
         if bow is None:
@@ -15939,6 +16236,11 @@ class Game:
                     self.bow() is not None
                     and self.arrow_count() > 0
                     and enemy in self.bow_targets()
+                ) or (
+                    # A pending knife throw: knife-range enemies
+                    # select/confirm exactly like bow targets.
+                    self.knife_targeting
+                    and enemy in self.knife_targets()
                 ),
                 targeting=self.targeting_mode,
                 already_selected=self.selected_target is enemy,
@@ -15950,8 +16252,23 @@ class Game:
                 # Explicit targeting, like Tab: selecting is free
                 # and never fires; the shot needs a second click
                 # on the selected target or the shoot key/button.
+                if self.knife_targeting and enemy not in self.knife_targets():
+                    # A bow-legal click outside knife range cannot
+                    # become the knife's target; the pending throw
+                    # keeps its current selection.
+                    self.log.append(
+                        self.t(
+                            "knife.target_lost",
+                            target_key=self._key_text("target"),
+                        )
+                    )
+                    return True
                 self.targeting_mode = True
                 self.selected_target = enemy
+                if self.knife_targeting:
+                    self.log.append(self._knife_aim_line(enemy))
+                    self._play("target")
+                    return True
                 shot_range = distance(
                     self.player.position, enemy.position
                 )
@@ -16568,6 +16885,32 @@ class Game:
                 else:
                     # Equal/worse equipment stays on the floor.
                     remaining.append(item)
+            elif item.position == self.player.position and item.kind == "amulet":
+                # Amulets equip like armor (strictly better score
+                # replaces; the replaced amulet drops back here),
+                # but their passives are incomparable, so the equip
+                # message names the effect, not a stat delta.
+                equipped, message, replaced_key = equip_amulet(
+                    self.player, item
+                )
+                self.log.append(message)
+                if equipped:
+                    self._play("equip")
+                    self.visual_effects.queue_burst(
+                        "pickup", self.player.position
+                    )
+                    self.pickup_fly.queue(item)
+                    if replaced_key:
+                        template = load_item_templates().get(replaced_key)
+                        if template is not None:
+                            remaining.append(
+                                item_from_template(
+                                    replaced_key, template, item.position
+                                )
+                            )
+                else:
+                    # Equal/worse amulet stays on the floor.
+                    remaining.append(item)
             elif item.position == self.player.position:
                 self.inventory[item.key] = (
                     self.inventory.get(item.key, 0) + item.amount
@@ -16961,6 +17304,13 @@ class Game:
                     ),
                 )
                 if dropped:
+                    # A worn Gilded Amulet enriches the find (core/
+                    # amulets.py): the gold_drop roll above is
+                    # untouched, so a seed's drops pay their usual
+                    # base amounts; the bonus is a pure function of
+                    # the drop and the worn amulet, credited to the
+                    # purse and the run's earnings alike.
+                    dropped += amulet_gold_bonus(self.player, dropped)
                     self.gold += dropped
                     self.run_stats.gold_earned += dropped
                     self.log.append(
@@ -18181,6 +18531,13 @@ class Game:
             # it acts so the phase is never a silent buff.
             if enemy.key == FROST_REVENANT_KEY:
                 self._check_boss_phase()
+            # A damage-over-time tick can likewise cross the
+            # half-HP enrage threshold here; trigger before the
+            # boss acts, on the same never-a-silent-buff rule (a
+            # telegraphed special in flight defers the buff, so
+            # it still resolves with the pre-rage numbers).
+            if enemy.is_boss:
+                self._check_boss_enrage()
             skip = self._skip_status(enemy)
             if consume_stun(enemy):
                 # The skip cancels any held aim: the archer/boss must
@@ -18376,6 +18733,26 @@ class Game:
                         f"Thorns on your {self.player.armor_name} prick "
                         f"{enemy.name} for {self.player.armor_thorns} "
                         "damage."
+                    )
+                    if not enemy.is_alive:
+                        message += f" {enemy.name} is defeated!"
+                        self._play("enemy_death")
+                    self.log.append(message)
+
+                if (
+                    self.player.is_alive
+                    and enemy.is_alive
+                    and self.player.amulet_thorns > 0
+                ):
+                    # Briar Amulet: the same flat reflect as thorned
+                    # armor, from the amulet slot — the two stack,
+                    # and the same exclusions apply (melee only,
+                    # wearer must survive).
+                    enemy.hp = max(0, enemy.hp - self.player.amulet_thorns)
+                    message = (
+                        f"The briars on your {self.player.amulet_name} "
+                        f"prick {enemy.name} for "
+                        f"{self.player.amulet_thorns} damage."
                     )
                     if not enemy.is_alive:
                         message += f" {enemy.name} is defeated!"
@@ -22512,10 +22889,14 @@ def handle_key(
             digit_keys = {
                 pygame.K_1: 0, pygame.K_2: 1, pygame.K_3: 2,
                 pygame.K_4: 3, pygame.K_5: 4, pygame.K_6: 5,
+                pygame.K_7: 6, pygame.K_8: 7,
                 pygame.K_KP1: 0, pygame.K_KP2: 1, pygame.K_KP3: 2,
                 pygame.K_KP4: 3, pygame.K_KP5: 4, pygame.K_KP6: 5,
+                pygame.K_KP7: 6, pygame.K_KP8: 7,
             }
-            if key in digit_keys:
+            if key in digit_keys and digit_keys[key] < len(
+                USABLE_CONSUMABLES
+            ):
                 item_key = USABLE_CONSUMABLES[digit_keys[key]]
                 if game.consumable_count(item_key) > 0:
                     game.close_overlay()

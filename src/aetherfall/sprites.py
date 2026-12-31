@@ -205,6 +205,15 @@ COLOR_OUTLINE = (15, 15, 22)
 COLOR_SKIN = (240, 205, 160)
 COLOR_STEEL = (205, 215, 230)
 COLOR_WOOD = (150, 105, 60)
+
+# Worn-amulet pendant stones on the hero sprite, by amulet key
+# (mirrors the data-file colors in data/items.json).
+_AMULET_STONE_COLORS = {
+    "vitality_amulet": (240, 90, 110),
+    "wardstone_amulet": (130, 200, 230),
+    "gilded_amulet": (250, 205, 80),
+    "briar_amulet": (110, 200, 120),
+}
 COLOR_GLINT = (255, 252, 240)
 
 
@@ -4073,6 +4082,21 @@ def _draw_item_sprite(screen, item: Item, center, tile: int, color, palette) -> 
             screen, COLOR_STEEL, [(x + 6, y - 2), (x + 10, y), (x + 6, y + 2)]
         )
         _glint(screen, (x + 9, y))
+    elif item.kind == "amulet":
+        # A pendant on a cord: the looped cord and round stone read
+        # as worn jewelry, never as a flask, blade, or the relic's
+        # ringed diamond.
+        pygame.draw.arc(
+            screen, COLOR_WOOD, (x - 8, y - 13, 16, 14), 3.4, 5.9, 2
+        )
+        pygame.draw.circle(screen, _dark(color, 0.7), (x, y + 3), 7)
+        pygame.draw.circle(screen, color, (x, y + 2), 7)
+        pygame.draw.circle(
+            screen, _lit(color, 1.5), (x - 2, y), 3
+        )
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 2), 7, 1)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 2), 2)
+        _glint(screen, (x - 3, y - 2))
     elif item.kind == "relic":
         # Faceted gem in a gold ring: rare loot by silhouette, with
         # a four-point sparkle so it never reads as a plain item.
@@ -4137,6 +4161,7 @@ _ITEM_GLYPHS = {
     "key": "K",
     "smoke": "~",
     "relic": "R",
+    "amulet": "Q",
 }
 
 
@@ -4870,6 +4895,17 @@ def _draw_hero_sprite(
             pygame.draw.circle(screen, _dark(plate, 0.5), (x + rx, y - 1), 1)
         pygame.draw.polygon(screen, COLOR_OUTLINE, chest, 1)
         _glint(screen, (x - 3, y))
+    if fighter.amulet_key:
+        # A worn amulet shows as a small pendant at the chest,
+        # stoned in its own color; it draws over cloak and armor
+        # alike, so the third slot is visible like the other two.
+        stone = _AMULET_STONE_COLORS.get(
+            fighter.amulet_key, (240, 200, 90)
+        )
+        pygame.draw.line(screen, COLOR_WOOD, (x - 3, y - 5), (x, y), 1)
+        pygame.draw.line(screen, COLOR_WOOD, (x + 3, y - 5), (x, y), 1)
+        pygame.draw.circle(screen, stone, (x, y + 1), 2)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y + 1), 2, 1)
     # Held weapon shows the equipped tier: bare hand sword, dagger,
     # longer sword, then axe head. Tier by weapon key, not bonus:
     # an enchanted Sword +1 has an axe's bonus but is still a sword.
