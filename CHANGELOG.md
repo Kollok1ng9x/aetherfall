@@ -6,6 +6,56 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-31
+
+### Added
+
+- **Frostbrand enchantment** — a fourth enchantment joins the
+  pool (melee weapons, level 4+, same weight and depth gate as
+  Vampiric lifesteal): each melee hit — adjacent or spear reach,
+  through the same funnel lifesteal rides — has a 25% chance to
+  freeze a surviving foe with the existing Frozen status (2
+  turns, turn-skipping). Bosses resist at half chance (12.5%).
+  A freeze can never stun-lock: Frozen shatters the moment
+  damage lands, and a thawed foe's recovery immunity guarantees
+  it at least one free action before any re-freeze can stick.
+  The proc roll rides its own seeded stream, so saving and
+  reloading before a hit never re-rolls it. Frostbrand gear
+  drops from the usual enchanted sources (elites, bosses,
+  vaults) and the Forge Shrine can offer it; the trait's chance
+  is saved additively on weapons and the hero, so older saves
+  load unfrozen at 0%.
+- **Gambler's Chest** — a rare chest variant (level 2+, 18% of
+  non-boss, non-cursed floors) in violet with a coin emblem and a
+  `¢` glyph. Stepping onto it offers a wager instead of loot: stake
+  gold on one roll, or walk away free and leave it ready. The stake
+  follows the Forge Shrine's price (30 + 10 per depth). The roll is
+  fixed when the floor is generated and saved with the chest, so
+  reloading can never re-roll it: of 100, jackpot 5 pays back 3x
+  the stake, win 25 pays 1.5x, push 20 returns the stake, loss 42
+  pays nothing, and cursed 8 pays nothing and lays the Fatigue
+  curse on the hero (defense -2 for 4 turns). Payouts count toward
+  gold earned; a hero who cannot afford the stake is refused and
+  spends nothing. It is never a mimic — mimics remain only the
+  secret rooms' cache chests. The end-of-run summary counts
+  gambler's chests played, and the offer and outcome lines are
+  translated in Portuguese and Spanish.
+- **The Tinker** — a friendly NPC on some floors from level 3
+  (30% chance, his own placement stream, so no seed's layout or
+  spawns move). Bump into him to open his bench: for gold he
+  reworks your equipped melee weapon's enchantment — strip it
+  away entirely (15 + 5 per depth, no refund) or reroll it into
+  a different enchantment from the forge shrine's offer pool
+  (40 + 10 per depth, never the one it already carries; where no
+  other enchantment is legal at that depth he refuses plainly
+  and free). One service per tinker, then his bench goes quiet;
+  with no weapon or no enchantment he refuses plainly and free,
+  and declining always costs nothing. He is drawn as a workbench
+  with an anvil (¶), named in the HUD once explored, and marked
+  on the minimap with a hammer silhouette (explored only, gray
+  once spent). His lines are translated in Portuguese and
+  Spanish, and his state saves additively with the run.
+
 ## [0.50.0] - 2026-12-31
 
 ### Added
