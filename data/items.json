@@ -136,6 +136,39 @@
       90
     ]
   },
+  "short_spear": {
+    "name": "Short Spear",
+    "kind": "melee_weapon",
+    "attack_bonus": 1,
+    "reach": 2,
+    "color": [
+      190,
+      160,
+      110
+    ]
+  },
+  "spear": {
+    "name": "Spear",
+    "kind": "melee_weapon",
+    "attack_bonus": 1,
+    "reach": 2,
+    "color": [
+      150,
+      180,
+      160
+    ]
+  },
+  "war_spear": {
+    "name": "War Spear",
+    "kind": "melee_weapon",
+    "attack_bonus": 2,
+    "reach": 2,
+    "color": [
+      230,
+      200,
+      130
+    ]
+  },
   "blink_scroll": {
     "name": "Blink Scroll",
     "kind": "scroll",
