@@ -401,14 +401,19 @@ class _Bot:
             for npc in game.npcs
             if npc.position in game.visible
         }
-        # The merchant and the tinker block their tiles the same
-        # way (bump = shop/bench, no turn spent, and neither ever
-        # moves); route around the ones the bot can see, or a
-        # bench on a frontier tile wedges the bot forever.
-        for friendly in (game.merchant, game.tinker):
+        # The merchant, the tinker, and the cartographer block
+        # their tiles the same way (bump = shop/bench/table, no
+        # turn spent, and none of them ever moves). They are
+        # stationary, so once the bot has seen one it remembers
+        # the tile as blocked, like the remembered shrines it
+        # paths to: blocking only on sight lets the planner keep
+        # routing through a service NPC standing in a one-tile
+        # corridor whenever he is out of view, and the replan on
+        # approach dead-ends instead of taking the real detour.
+        for friendly in (game.merchant, game.tinker, game.cartographer):
             if (
                 friendly is not None
-                and friendly.position in game.visible
+                and friendly.position in game.explored
             ):
                 blocked.add(friendly.position)
         if avoid_traps:
