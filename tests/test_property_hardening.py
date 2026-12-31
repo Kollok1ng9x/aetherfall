@@ -603,8 +603,16 @@ def _set_path(data, path, value):
             target = target[step]
         except (IndexError, KeyError, TypeError):
             return
-    if isinstance(target, (dict, list)):
+    # The same guard for the final step: an earlier mutation may
+    # have replaced the parent with a list while this path still
+    # names a dict key (or vice versa) — skip, don't crash.
+    if isinstance(target, dict):
         target[path[-1]] = value
+    elif isinstance(target, list) and isinstance(path[-1], int):
+        try:
+            target[path[-1]] = value
+        except IndexError:
+            return
 
 
 def test_random_save_mutations_load_sane_or_raise_save_error():

@@ -9,6 +9,7 @@ from aetherfall.core.ascension import (
     MAX_ASCENSION,
     MIN_VISION_RADIUS,
     ascension_label,
+    ascension_merchant_price,
     ascension_modifiers,
     ascension_potion_heal,
     ascension_short_text,
@@ -417,7 +418,6 @@ def test_cli_flag_tier_six():
 
 
 def test_tier_seven_definition_and_stacking():
-    assert MAX_ASCENSION == 7
     assert ascension_label(7) == "Ascension 7 — Fading Light"
     mods = ascension_modifiers(7)
     assert mods.vision_radius_delta == -1
@@ -443,9 +443,8 @@ def test_tier_seven_definition_and_stacking():
 def test_tier_seven_unlock_depth():
     assert unlocked_ascension(34) == 6
     assert unlocked_ascension(35) == 7
-    assert unlocked_ascension(99) == MAX_ASCENSION
     assert "Ascension 7 unlocks at best depth 35" in next_unlock_text(30)
-    assert next_unlock_text(35) == "All ascension tiers unlocked."
+    assert "Ascension 8 unlocks at best depth 40" in next_unlock_text(35)
 
 
 def test_vision_radius_math():
@@ -552,7 +551,7 @@ def test_menu_cycle_tier_seven_unlock(tmp_path):
     for _ in range(7):
         assert game.cycle_ascension(1)
     assert game.ascension == 7
-    assert not game.cycle_ascension(1)  # already at the top
+    assert not game.cycle_ascension(1)  # tier 8 still locked at depth 35
     menu = "\n".join(game.difficulty_menu_lines())
     assert "Ascension 7 — Fading Light" in menu
 
@@ -568,7 +567,7 @@ def test_tier_seven_records_roundtrip(tmp_path):
     assert data["ascension_records"]["normal"]["7"]["depth"] == 36
 
 
-def test_records_loader_accepts_tier_seven_rejects_eight(tmp_path):
+def test_records_loader_accepts_tier_seven(tmp_path):
     path = tmp_path / "records.json"
     path.write_text(
         json.dumps(
@@ -580,7 +579,6 @@ def test_records_loader_accepts_tier_seven_rejects_eight(tmp_path):
                     "normal": {
                         "6": {"depth": 31, "kills": 8},
                         "7": {"depth": 40, "kills": 9},
-                        "8": {"depth": 45, "kills": 10},
                     },
                 },
             }
@@ -620,5 +618,217 @@ def test_tier_seven_in_summary_and_records_lines(tmp_path):
 
 def test_cli_flag_tier_seven():
     assert parse_cli_args(["--ascension", "7"]).ascension == 7
+
+
+# -- Tier 8: Gilded Chains --------------------------------------------------
+
+
+def test_tier_eight_definition_and_stacking():
+    assert MAX_ASCENSION == 8
+    assert ascension_label(8) == "Ascension 8 — Gilded Chains"
+    mods = ascension_modifiers(8)
+    assert mods.merchant_price_fraction == pytest.approx(1.5)
+    # Every lower rung still stacks underneath it.
+    assert mods.enemy_hp_flat == 2
+    assert mods.descend_heal_delta == -1
+    assert mods.healing_potions_delta == -1
+    assert mods.elite_chance_bonus == pytest.approx(0.08)
+    assert mods.enemy_attack_flat == 1
+    assert mods.boss_hp_fraction == pytest.approx(0.20)
+    assert mods.extra_spawn_level_delta == -1
+    assert mods.potion_heal_fraction == pytest.approx(0.8)
+    assert mods.vision_radius_delta == -1
+    # Tier 7 and below leave prices alone.
+    assert ascension_modifiers(7).merchant_price_fraction == 1.0
+    assert ascension_modifiers(0).merchant_price_fraction == 1.0
+    text = ascension_stack_text(8)
+    assert "Merchant prices are 50% higher" in text
+    assert "vision radius is 1 less" in text  # tier 7 still in the stack
+    assert ascension_short_text(8).endswith("merchant prices +50%")
+    assert "merchant" not in ascension_short_text(7)
+
+
+def test_tier_eight_unlock_depth():
+    assert unlocked_ascension(39) == 7
+    assert unlocked_ascension(40) == 8
+    assert unlocked_ascension(99) == MAX_ASCENSION
+    assert "Ascension 8 unlocks at best depth 40" in next_unlock_text(35)
+    assert next_unlock_text(40) == "All ascension tiers unlocked."
+
+
+def test_merchant_price_math():
+    # Off below tier 8: the price passes through untouched.
+    assert ascension_merchant_price(30, 0) == 30
+    assert ascension_merchant_price(30, 7) == 30
+    assert ascension_merchant_price(15, 7) == 15
+    # On at tier 8: exactly 50% higher, rounded up so the
+    # surcharge is never diluted by truncation.
+    assert ascension_merchant_price(30, 8) == 45
+    assert ascension_merchant_price(12, 8) == 18
+    assert ascension_merchant_price(15, 8) == 23  # ceil(22.5)
+    assert ascension_merchant_price(25, 8) == 38  # ceil(37.5)
+    assert ascension_merchant_price(55, 8) == 83  # ceil(82.5)
+    assert ascension_merchant_price(1, 8) == 2
+
+
+def _game_with_merchant(ascension, seed=4, level=3):
+    """A game on a merchant floor, hero standing beside the shop."""
+    game = Game(seed=seed, ascension=ascension)
+    game.level = level
+    game._generate_level()
+    assert game.merchant is not None
+    mx, my = game.merchant.position
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        pos = (mx + dx, my + dy)
+        if game.grid[pos[1]][pos[0]] == 0:  # FLOOR
+            game.player.position = pos
+            break
+    game._update_fov()
+    return game
+
+
+def test_tier_eight_merchant_prices_in_game():
+    base = _game_with_merchant(7)
+    gilded = _game_with_merchant(8)
+    # Prices are not generation: same floor, same merchant, same
+    # stock — only the numbers on the price tags move.
+    assert gilded.grid == base.grid
+    assert gilded.merchant.position == base.merchant.position
+    assert [e.key for e in gilded.merchant.stock] == [
+        e.key for e in base.merchant.stock
+    ]
+    assert [e.quantity for e in gilded.merchant.stock] == [
+        e.quantity for e in base.merchant.stock
+    ]
+    for base_entry, gilded_entry in zip(
+        base.merchant.stock, gilded.merchant.stock
+    ):
+        assert gilded_entry.price == ascension_merchant_price(
+            base_entry.price, 8
+        )
+        assert gilded_entry.price > base_entry.price
+    # Buying charges the gilded price, not the base one.
+    gilded.gold = 1000
+    price = gilded.merchant.stock[0].price
+    assert gilded.buy_from_merchant(0)
+    assert gilded.gold == 1000 - price
+    # The scaled prices are what a save stores and reloads.
+    loaded = Game.from_save_data(gilded.to_save_data())
+    assert loaded.merchant is not None
+    assert [e.price for e in loaded.merchant.stock] == [
+        e.price for e in gilded.merchant.stock
+    ]
+
+
+def test_tier_eight_buyback_prices_unchanged():
+    # Gilded Chains moves what the merchant charges, not what he
+    # pays: sell-back prices come from the unscaled catalog.
+    for ascension in (0, 8):
+        game = _game_with_merchant(ascension)
+        game.inventory["health_potion"] = 1
+        entries = {
+            entry.key: entry.price for entry in game.shop_sell_entries()
+        }
+        assert entries["health_potion"] == 15  # half the base 30
+
+
+def test_tier_eight_keeps_fading_light():
+    # Composition: tier 8 stacks on tier 7, it does not replace
+    # it — Fading Light still costs the hero one radius of sight.
+    game = Game(seed=42, ascension=8)
+    game.floor_event = None
+    game.floor_curse = None
+    assert _sight(game) == _expected_sight(game, 7)
+
+
+def test_menu_cycle_tier_eight_unlock(tmp_path):
+    path = tmp_path / "records.json"
+    update_record(path, "normal", depth=35, kills=5)
+    game = Game(seed=1, choosing_difficulty=True, records_path=path)
+    assert game.unlocked_ascension == 7
+    for _ in range(7):
+        assert game.cycle_ascension(1)
+    assert game.ascension == 7
+    assert not game.cycle_ascension(1)  # tier 8 locked at depth 35
+    assert "Ascension 8 unlocks at best depth 40" in "\n".join(
+        game.difficulty_menu_lines()
+    )
+    update_record(path, "normal", depth=40, kills=5)
+    game = Game(seed=1, choosing_difficulty=True, records_path=path)
+    assert game.unlocked_ascension == 8
+    for _ in range(8):
+        assert game.cycle_ascension(1)
+    assert game.ascension == 8
+    assert not game.cycle_ascension(1)  # already at the top
+    menu = "\n".join(game.difficulty_menu_lines())
+    assert "Ascension 8 — Gilded Chains" in menu
+
+
+def test_tier_eight_records_roundtrip(tmp_path):
+    path = tmp_path / "records.json"
+    update = update_record(
+        path, "normal", depth=41, kills=44, ascension=8
+    )
+    assert update.is_new_ascension_best
+    assert load_ascension_records(path)["normal"][8].depth == 41
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["ascension_records"]["normal"]["8"]["depth"] == 41
+
+
+def test_records_loader_accepts_tier_eight_rejects_nine(tmp_path):
+    path = tmp_path / "records.json"
+    path.write_text(
+        json.dumps(
+            {
+                "format": "aetherfall-records",
+                "version": 1,
+                "records": {},
+                "ascension_records": {
+                    "normal": {
+                        "7": {"depth": 40, "kills": 9},
+                        "8": {"depth": 45, "kills": 10},
+                        "9": {"depth": 50, "kills": 11},
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_ascension_records(path) == {
+        "normal": {
+            7: BestRecord(depth=40, kills=9),
+            8: BestRecord(depth=45, kills=10),
+        }
+    }
+
+
+def test_save_roundtrip_tier_eight():
+    game = Game(seed=42, ascension=8)
+    data = game.to_save_data()
+    assert data["ascension"] == 8
+    assert Game.from_save_data(data).ascension == 8
+    # Tier 9 does not exist; a save claiming it is corrupt.
+    with pytest.raises(SaveError):
+        Game.from_save_data(dict(data, ascension=9))
+    # A pre-tier-8 save (no field at all) still loads at tier 0.
+    old = dict(data)
+    del old["ascension"]
+    assert Game.from_save_data(old).ascension == 0
+
+
+def test_tier_eight_in_summary_and_records_lines(tmp_path):
+    path = tmp_path / "records.json"
+    game = Game(seed=42, ascension=8, records_path=path)
+    assert " A8 |" in game.share_summary_line()
+    game.player.hp = 0
+    game._announce_death()
+    assert load_ascension_records(path)["normal"][8].depth == game.level
+    assert "Normal A8" in game.run_summary()
+    records_text = "\n".join(game.records_lines())
+    assert "Normal A8: best: depth" in records_text
+
+
+def test_cli_flag_tier_eight():
+    assert parse_cli_args(["--ascension", "8"]).ascension == 8
     with pytest.raises(SystemExit):
-        parse_cli_args(["--ascension", "8"])
+        parse_cli_args(["--ascension", "9"])

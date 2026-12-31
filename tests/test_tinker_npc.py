@@ -334,11 +334,11 @@ def test_reroll_swaps_for_a_different_enchantment():
     game.player_move(1, 0)
     assert game.choose_tinker_reroll()
     # The melee pool at level 8 is plus_one/lifesteal/frostbrand/
-    # stormbrand/venombrand/voidbrand/dawnbrand; carrying lifesteal, the
-    # reroll lands on one of the others.
+    # stormbrand/venombrand/voidbrand/dawnbrand/riftbrand; carrying
+    # lifesteal, the reroll lands on one of the others.
     assert game.player.weapon_enchant in (
         "plus_one", "frostbrand", "stormbrand", "venombrand", "voidbrand",
-        "dawnbrand",
+        "dawnbrand", "riftbrand",
     )
     assert game.player.weapon_lifesteal == 0
     if game.player.weapon_enchant == "plus_one":

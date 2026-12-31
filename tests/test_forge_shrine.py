@@ -227,7 +227,7 @@ def test_place_forge_shrine_rules():
     }
     assert offers == {
         "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand",
-        "voidbrand", "dawnbrand",
+        "voidbrand", "dawnbrand", "riftbrand",
     }
     # No legal enchantment at all: no shrine, rather than a dead one.
     assert (
@@ -252,12 +252,13 @@ def test_resolve_forge_offer_rerolls_once_and_sticks():
     )
     assert not shrine.offer_rerolled
     # Carrying the offered enchantment: one re-roll, excluding it.
-    # (Seed 9: the draw lands on lifesteal with dawnbrand in the
-    # pool; seed 7 drew it before dawnbrand joined.)
+    # (Seed 7: the draw lands on lifesteal with riftbrand in the
+    # pool; seed 9 drew riftbrand once riftbrand joined, and seed
+    # 7 had drawn lifesteal in the dawnbrand era before that.)
     assert (
         resolve_forge_offer(
             shrine, "plus_one", enchantments,
-            level=6, rng=random.Random(9),
+            level=6, rng=random.Random(7),
         )
         == "lifesteal"
     )
@@ -312,6 +313,7 @@ def test_generation_forge_shrines_from_level_three():
                 "venombrand",
                 "voidbrand",
                 "dawnbrand",
+                "riftbrand",
             )
     # 30% chance: some floors, not every floor.
     assert 30 <= present <= 90
@@ -670,7 +672,7 @@ def test_save_load_preserves_forge_shrine_offer_and_state():
     altar = next(s for s in loaded.shrines if s.effect == "forge")
     assert altar.offered_enchant in (
         "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand",
-        "voidbrand", "dawnbrand",
+        "voidbrand", "dawnbrand", "riftbrand",
     )
     assert not altar.spent and not altar.offer_rerolled
 
