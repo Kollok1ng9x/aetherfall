@@ -6,6 +6,44 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-30
+
+### Added
+
+- Minimap parity for the Aether Font: an explored, unspent font
+  now marks on the minimap as a basin outline in the font's sky
+  blue (all three palettes), and the help legend names it
+  ("basin = font"). A spent font drops off the map entirely,
+  like an opened chest — once its boon is taken it is inert
+  scenery, so the marker goes with the gift.
+- Cursed floors: from level 4, some non-boss floors are cursed
+  with exactly one curse — Gloom (sight shrinks to the Darkness
+  event's radius), Frailty (-1 derived defense while on the
+  floor), or Thirst (potions restore 25% less while on the
+  floor). The curse is announced in the descend log and on the
+  floor banner by name the moment the floor is entered, and
+  tagged in the HUD effects line; descending clears it. In
+  exchange, a cursed floor holds one extra chest placed like
+  the Aether Font (own RNG stream, level seed + 32, on a tile
+  nothing else claimed) with boss-chest contents, and normal
+  enemies drop gold more often (35% → 50%). Tuning lives in
+  `data/cursed_floors.json`; the roll uses its own stream
+  (level seed + 31), so existing seeds' layouts and spawns are
+  unchanged, and saves are additive (`floor_curse` key plus
+  `cursed_chest`).
+- Spanish UI localization completed: all 250 keys of the UI
+  string table (`core/i18n.py`) now have Spanish entries at full
+  parity with English and Portuguese — menus, HUD, help,
+  inventory, inspect, records, opening log, tutorial, events,
+  classes, and pluralized count phrases. Until now, choosing
+  Español translated the lore and main quest but silently left
+  the whole UI in English; the two main-screen lookups that
+  special-cased Portuguese (help goal line, opening log line)
+  now serve Spanish the same way. Spanish plural rules (singular
+  only at exactly 1) and the `.` thousands separator are wired
+  in, and a coverage test pins the parity so it cannot silently
+  regress.
+
 ## [0.40.0] - 2026-12-30
 
 ### Added
