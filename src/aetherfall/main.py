@@ -114,6 +114,7 @@ from aetherfall.core.ascension import (
     ascension_potion_heal,
     ascension_short_text,
     ascension_stack_text,
+    ascension_vision_radius,
     effective_settings,
     next_unlock_text,
     normalize_ascension,
@@ -311,6 +312,7 @@ from aetherfall.core.embermancer import (
 from aetherfall.core.embermancer import ZONE_COOLDOWN as EMBER_ZONE_COOLDOWN
 from aetherfall.core.enchantments import (
     FROST_STREAM_OFFSET,
+    STORM_STREAM_OFFSET,
     EnchantDropSettings,
     Enchantment,
     apply_enchantment,
@@ -321,6 +323,7 @@ from aetherfall.core.enchantments import (
     enchantments_from_templates,
     gear_base_key,
     roll_frost_proc,
+    roll_storm_proc,
 )
 from aetherfall.core.endgame import (
     ENDGAME_DEPTH,
@@ -548,6 +551,13 @@ from aetherfall.core.meta import (
     set_perks_enabled,
     unlocked_perks,
     with_run,
+)
+from aetherfall.core.mimic_chests import (
+    MIMIC_KEY,
+    MIMIC_TEMPLATE,
+    floor_mimic_stats,
+    reveal_tiles,
+    roll_chest_mimic,
 )
 from aetherfall.core.minimap import MINIMAP_LEGEND_LINES
 from aetherfall.core.modding import (
@@ -1197,7 +1207,11 @@ def load_enemy_templates() -> dict:
     rather than in the data file — that file's roster is the
     contributor good-first-issue surface — so its template is
     merged in here on both paths; a data/mod entry of the same
-    key, if one ever appears, wins over the built-in.
+    key, if one ever appears, wins over the built-in. The Mimic
+    (core/mimic_chests.py) is merged the same way: it is never
+    spawned from the roster (its template carries ``no_spawn``,
+    which the spawn pools honour) — it only ever wakes from a
+    treasure chest or a secret-room cache, both hand-built.
     """
     templates = _load_data("enemies.json")
     if templates is not None:
@@ -1205,6 +1219,7 @@ def load_enemy_templates() -> dict:
         # merging so the cache is never mutated.
         merged = dict(templates)
         merged.setdefault(EMBERMANCER_KEY, dict(EMBERMANCER_TEMPLATE))
+        merged.setdefault(MIMIC_KEY, dict(MIMIC_TEMPLATE))
         return merged
     fallback = {
         "goblin_skirmisher": {
@@ -1379,6 +1394,7 @@ def load_enemy_templates() -> dict:
         },
     }
     fallback.setdefault(EMBERMANCER_KEY, dict(EMBERMANCER_TEMPLATE))
+    fallback.setdefault(MIMIC_KEY, dict(MIMIC_TEMPLATE))
     return fallback
 
 
@@ -9222,6 +9238,9 @@ class Game:
                     "consumables": list(self.cursed_chest["consumables"]),
                     "arrows": self.cursed_chest["arrows"],
                     "opened": bool(self.cursed_chest["opened"]),
+                    # Additive (mimic chests); older saves omit
+                    # it and load with no mimic.
+                    "mimic": bool(self.cursed_chest.get("mimic", False)),
                 }
                 if self.cursed_chest is not None
                 else None
@@ -9398,6 +9417,9 @@ class Game:
                     "consumables": list(self.boss_chest["consumables"]),
                     "arrows": self.boss_chest["arrows"],
                     "opened": bool(self.boss_chest["opened"]),
+                    # Additive (mimic chests); older saves omit
+                    # it and load with no mimic.
+                    "mimic": bool(self.boss_chest.get("mimic", False)),
                 }
                 if self.boss_chest is not None
                 else None
@@ -11133,12 +11155,20 @@ class Game:
         opened = raw.get("opened", False)
         if not isinstance(opened, bool):
             raise SaveError(f"Save field '{field}.opened' must be true or false.")
+        # Additive (mimic chests): older saves omit the flag and
+        # load with no mimic — the pre-feature behaviour. A held
+        # chest (a live chest mimic) saves opened with the flag
+        # still set; its death restores it unopened, flag clear.
+        mimic = raw.get("mimic", False)
+        if not isinstance(mimic, bool):
+            raise SaveError(f"Save field '{field}.mimic' must be true or false.")
         return {
             "position": tile,
             "gear_key": gear_key,
             "consumables": list(consumables),
             "arrows": arrows,
             "opened": opened,
+            "mimic": mimic,
         }
 
     def save_to_file(self, path: Path | None = None) -> Path:
@@ -11518,6 +11548,7 @@ class Game:
             for key in sorted(templates)
             if templates[key].get("tier", 1) <= max_tier
             and not templates[key].get("boss", False)
+            and not templates[key].get("no_spawn", False)
         ]
         if not pool:  # a data file with only bosses still fields a wave
             pool = sorted(templates)
@@ -12050,6 +12081,13 @@ class Game:
                     "consumables": list(loot["consumables"]),
                     "arrows": loot["arrows"],
                     "opened": False,
+                    # Additive (core/mimic_chests.py): from
+                    # level 5, 8% of treasure chests are mimics.
+                    # A pure roll on its own stream — the chest's
+                    # tile and loot above are exactly as before.
+                    "mimic": roll_chest_mimic(
+                        self._level_seed(), self.level
+                    ),
                 }
 
         # Gambler's Chest (own stream, level seed + 39), placed
@@ -12568,6 +12606,7 @@ class Game:
             for key in sorted(templates)
             if templates[key].get("tier", 1) <= max_tier
             and not templates[key].get("boss", False)
+            and not templates[key].get("no_spawn", False)
         ]
         preferred = [
             key
@@ -12631,6 +12670,7 @@ class Game:
                 for key in sorted(templates)
                 if templates[key].get("tier", 1) <= max_tier
                 and not templates[key].get("boss", False)
+                and not templates[key].get("no_spawn", False)
             ]
             count = 2 if settings.extra_spawns(self.level, index) else 1
             if self.daily_modifier is not None:
@@ -13338,6 +13378,64 @@ class Game:
         if message:
             self.log.append(message)
 
+    def _stormbrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Stormbrand arc on a hit.
+
+        Called from the bump/reach melee funnel for every hit —
+        killing or not (the same funnel lifesteal and Frostbrand
+        ride; bow, knives, and whirlwind never proc it). The roll
+        rides its own seeded stream — level seed +
+        STORM_STREAM_OFFSET, mixed with the turn count and the
+        struck target's tile exactly like the frost roll — so
+        saving and reloading before a hit can never re-roll it.
+        On a proc, lightning arcs from the struck enemy to the
+        nearest other living enemy within the brand's radius,
+        dealing its flat damage through the arc path
+        (core/chain_lightning.py): a shield absorbs it first and
+        defense does not reduce it, exactly as the Stormcaller's
+        arc and thorns are dealt. When no other enemy is in
+        radius, nothing arcs and nothing is logged — no wasted
+        proc line on a lone foe. Kill counting, XP, and boss
+        phases are not handled here: the funnel funnels into
+        ``_check_boss_defeat`` right after, exactly as for the
+        Stormcaller's arc.
+        """
+        rng = random.Random(
+            self._level_seed()
+            + STORM_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_storm_proc(rng, self.player.weapon_storm_chance):
+            return
+        target = find_arc_target(
+            self.enemies, enemy, radius=self.player.weapon_storm_range
+        )
+        if target is None:
+            return
+        amount = self.player.weapon_storm_damage
+        hp_damage, absorbed = apply_arc_damage(target, amount)
+        message = (
+            f"Lightning arcs from the {enemy.name} to "
+            f"{target.name} for {amount} damage."
+        )
+        if absorbed:
+            if target.shield_hp > 0:
+                message += (
+                    f" The shield absorbs {absorbed} "
+                    f"({target.shield_hp} left)."
+                )
+            else:
+                message += f" The shield absorbs {absorbed} and shatters!"
+            if hp_damage:
+                message += f" {hp_damage} gets through."
+        if not target.is_alive:
+            message += f" {target.name} is defeated!"
+        self.log.append(message)
+        self.visual_effects.queue_burst("hit", target.position)
+        self._play("enemy_death" if not target.is_alive else "hit")
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -13500,6 +13598,11 @@ class Game:
             "consumables": list(loot["consumables"]),
             "arrows": loot["arrows"],
             "opened": False,
+            # Additive (core/mimic_chests.py): from level 5,
+            # 8% of treasure chests are mimics — the same pure
+            # roll the cursed chest asks at generation, so the
+            # answer was fixed before the boss even fell.
+            "mimic": roll_chest_mimic(self._level_seed(), self.level),
         }
         templates = load_item_templates()
         for drop_key in BOSS_DROP_ITEMS:
@@ -14620,6 +14723,9 @@ class Game:
         self.player.weapon_enchant_score = imbued.enchant_score
         self.player.weapon_lifesteal = imbued.lifesteal
         self.player.weapon_frost_chance = imbued.frost_chance
+        self.player.weapon_storm_chance = imbued.storm_chance
+        self.player.weapon_storm_damage = imbued.storm_damage
+        self.player.weapon_storm_range = imbued.storm_range
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -14945,6 +15051,10 @@ class Game:
         self.player.weapon_enchant = rebuilt.enchant
         self.player.weapon_enchant_score = rebuilt.enchant_score
         self.player.weapon_lifesteal = rebuilt.lifesteal
+        self.player.weapon_frost_chance = rebuilt.frost_chance
+        self.player.weapon_storm_chance = rebuilt.storm_chance
+        self.player.weapon_storm_damage = rebuilt.storm_damage
+        self.player.weapon_storm_range = rebuilt.storm_range
         return True
 
     def choose_tinker_remove(self) -> bool:
@@ -17760,6 +17870,11 @@ class Game:
                 # target may freeze — adjacent and reach strikes
                 # alike, since both land through this funnel.
                 self._frostbrand_proc(enemy)
+            if self.player.weapon_storm_chance > 0:
+                # Stormbrand (enchanted melee weapon): any hit —
+                # killing or not — may arc lightning to a nearby
+                # second foe, adjacent and reach strikes alike.
+                self._stormbrand_proc(enemy)
             if not enemy.is_alive:
                 # Stormcaller chain lightning: a melee kill arcs
                 # (see _chain_lightning). The hit's damage is what
@@ -18312,7 +18427,9 @@ class Game:
         Grants the chest's guaranteed gear piece (equipped when it
         beats the current piece, following the normal equip rules;
         otherwise it drops as a floor item on the chest tile) plus
-        its consumables and arrows, exactly once.
+        its consumables and arrows, exactly once. A chest the
+        floor rolled as a mimic (core/mimic_chests.py) wakes
+        instead — combat first, loot after.
         """
         chest = self.boss_chest
         if (
@@ -18321,6 +18438,9 @@ class Game:
             or self.player.position != chest["position"]
         ):
             return
+        if chest.get("mimic"):
+            self._reveal_chest_mimic(chest, "boss chest")
+            return
         self._claim_chest(chest, "boss chest")
 
     def _open_cursed_chest(self) -> None:
@@ -18328,7 +18448,8 @@ class Game:
 
         The boss chest's terms exactly (same dict shape, same
         grant logic): the curse's compensation, claimed by
-        stepping onto the chest, once.
+        stepping onto the chest, once. A mimic chest wakes
+        instead, like the boss chest's.
         """
         chest = self.cursed_chest
         if (
@@ -18337,7 +18458,81 @@ class Game:
             or self.player.position != chest["position"]
         ):
             return
+        if chest.get("mimic"):
+            self._reveal_chest_mimic(chest, "cursed chest")
+            return
         self._claim_chest(chest, "cursed chest")
+
+    def _reveal_chest_mimic(self, chest: dict, label: str) -> None:
+        """A treasure chest wakes: a mimic, not loot (yet).
+
+        The chest dict keeps its contents with ``opened`` set —
+        held by the mimic, unclaimable — until the mimic dies
+        (see ``_record_kills``), when the chest returns where
+        the mimic fell. The mimic takes the chest tile and
+        knocks the hero back to a free neighbouring tile; a
+        hero with no free neighbour simply opens the chest
+        instead (a mimic with nowhere to shove its opener
+        cannot wake). Stepping onto the chest was the hero's
+        move, so the woken mimic gets its enemy turn like
+        anything else.
+        """
+        heroes = self.heroes if self.coop else [self.player]
+        blocked = {
+            enemy.position for enemy in self.enemies if enemy.is_alive
+        }
+        blocked.update(
+            hero.position for hero in heroes if hero.is_alive
+        )
+        tiles = reveal_tiles(self.grid, chest["position"], blocked)
+        if tiles is None:
+            chest["mimic"] = False
+            self._claim_chest(chest, label)
+            return
+        mimic_tile, hero_tile = tiles
+        chest["opened"] = True
+        self.player.position = hero_tile
+        settings = difficulty_settings(self.difficulty)
+        stats = floor_mimic_stats(
+            self.level,
+            settings.enemy_hp_bonus(self.level),
+            settings.enemy_attack_bonus(self.level),
+        )
+        mimic = Fighter(
+            position=mimic_tile,
+            key=MIMIC_KEY,
+            chest_mimic=True,
+            **stats,
+        )
+        self.enemies.append(mimic)
+        self.log.append(self.t("chest.mimic"))
+        self._play("hit")
+        self.visual_effects.queue_burst("hit", mimic_tile)
+        self._update_fov()
+
+    def _restore_mimic_chest(self, mimic: Fighter) -> None:
+        """Put a slain chest mimic's chest back, claimable.
+
+        The held chest dict — whichever of the floor's two
+        treasure chests is still flagged mimic and opened —
+        returns on the tile where the mimic fell: unopened, no
+        longer a mimic, its contents exactly what the chest
+        rolled at generation, so killing the mimic pays the
+        chest's would-be loot in full. Runs inside the counted-
+        kill funnel, so it lands exactly once per mimic.
+        """
+        for chest in (self.boss_chest, self.cursed_chest):
+            if (
+                chest is not None
+                and chest.get("mimic")
+                and chest.get("opened")
+            ):
+                chest["position"] = mimic.position
+                chest["opened"] = False
+                chest["mimic"] = False
+                self.log.append(self.t("chest.mimic_down"))
+                self._play("pickup")
+                return
 
     def _claim_chest(self, chest: dict, label: str) -> None:
         """Grant an unopened chest dict's contents to the hero.
@@ -18675,6 +18870,8 @@ class Game:
                             f"{enemy.name} drops a {drop.name}!"
                         )
                         self._play("pickup")
+                if enemy.chest_mimic:
+                    self._restore_mimic_chest(enemy)
                 if (
                     (enemy.is_elite or enemy.key == "mimic")
                     and enemy.elite_drop
@@ -19626,6 +19823,13 @@ class Game:
             # as the Darkness event; the smaller cap wins if a
             # floor somehow carries both.
             radius = min(radius, self.floor_curse.fov_radius)
+        # Fading Light (ascension tier 7): one less sight, taken
+        # off the capped radius so it stacks with the darkness
+        # caps above — including the darkness Eternal Night forces
+        # weekly — instead of being swallowed by them; the helper
+        # floors the result so the hero is never blind. The
+        # Aether Lens below still pierces it, as it pierces caps.
+        radius = ascension_vision_radius(radius, self.ascension)
         relic = self.relic
         if relic is not None:
             # Aether Lens: sight beyond the darkness cap, by design.
@@ -25828,7 +26032,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         choices=range(MAX_ASCENSION + 1),
         default=0,
-        metavar="{0,1,2,3,4,5}",
+        metavar="{0,1,2,3,4,5,6,7}",
         help=(
             "ascension tier: post-victory stacking difficulty "
             "modifiers above the chosen difficulty (menu +/- picks "
