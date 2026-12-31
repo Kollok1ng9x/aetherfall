@@ -225,7 +225,7 @@ def test_place_forge_shrine_rules():
         ).offered_enchant
         for seed in range(40)
     }
-    assert offers == {"plus_one", "lifesteal", "frostbrand"}
+    assert offers == {"plus_one", "lifesteal", "frostbrand", "stormbrand"}
     # No legal enchantment at all: no shrine, rather than a dead one.
     assert (
         place_forge_shrine(
@@ -249,10 +249,12 @@ def test_resolve_forge_offer_rerolls_once_and_sticks():
     )
     assert not shrine.offer_rerolled
     # Carrying the offered enchantment: one re-roll, excluding it.
+    # (Seed 5: the draw lands on lifesteal with stormbrand in the
+    # pool; seed 0 drew it before stormbrand joined.)
     assert (
         resolve_forge_offer(
             shrine, "plus_one", enchantments,
-            level=6, rng=random.Random(0),
+            level=6, rng=random.Random(5),
         )
         == "lifesteal"
     )
@@ -303,6 +305,7 @@ def test_generation_forge_shrines_from_level_three():
                 "plus_one",
                 "lifesteal",
                 "frostbrand",
+                "stormbrand",
             )
     # 30% chance: some floors, not every floor.
     assert 30 <= present <= 90
@@ -657,7 +660,9 @@ def test_save_load_preserves_forge_shrine_offer_and_state():
     loaded = Game.from_save_data(copy.deepcopy(game.to_save_data()))
     assert loaded.shrines == game.shrines
     altar = next(s for s in loaded.shrines if s.effect == "forge")
-    assert altar.offered_enchant in ("plus_one", "lifesteal", "frostbrand")
+    assert altar.offered_enchant in (
+        "plus_one", "lifesteal", "frostbrand", "stormbrand"
+    )
     assert not altar.spent and not altar.offer_rerolled
 
 
