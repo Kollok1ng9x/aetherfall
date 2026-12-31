@@ -179,6 +179,11 @@ numbers move.
    weeks (a darkness floor is seen at radius 4, not 5) — but your
    sight never drops below a radius of 2, and the Aether Lens
    still reaches past it.
+8. **Gilded Chains** (depth 40) — the merchant's stock prices
+   are 50% higher, rounded up. Only what the merchant charges
+   moves: what he pays you for buy-backs is unchanged, and the
+   forge shrine, the Tinker, the Cartographer, the Alchemist,
+   and the Beastmaster charge their own fees exactly as before.
 
 ## Bosses
 
@@ -426,6 +431,16 @@ automatically and drop what they replaced.
   lifesteal follows (though lifesteal heals on every kill and
   Dawnbrand only on its rolled share). The heal caps at your
   max HP, and a kill at full health simply heals nothing.
+  A sixth offer is **Riftbrand** (weapons, level 4+): a 20%
+  chance on each melee hit — spear reach included — to tear a
+  rift under the foe you struck and deposit it on a random
+  free tile within 5 tiles, under the same destination rules
+  as a blink scroll (never a wall, never an occupied tile,
+  never the stairs or a trap). The rift deals no damage and
+  the foe keeps its health and statuses — it is pure
+  repositioning, for breaking up a pack or buying distance.
+  If no free tile exists in range the foe simply stays put,
+  and bosses are too heavy for the rift: they are never moved.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
@@ -475,6 +490,21 @@ automatically and drop what they replaced.
   untrained. One service per beastmaster; afterwards her camp
   goes quiet. A companion already trained, or too little gold,
   is refused plainly and free, and declining is free.
+- **The Jeweler** (`◊`, some floors from level 2): bump into
+  the jeweler to open his bench — he is the tinker's
+  counterpart for the amulet slot. For gold (40 + 10 per
+  depth) he re-cuts your worn amulet into a different one —
+  never the one it already is, and the stone he will cut is
+  fixed for the floor, so declining and coming back cannot
+  fish for a better one. The swap follows the normal equip
+  rules: re-cutting away from the Vitality amulet removes its
+  5 max HP and clamps your health down to the new maximum,
+  and re-cutting into it raises your max HP by 5 and heals 5.
+  Or he appraises and buys the worn amulet outright (20 + 5
+  per depth), leaving the slot empty — he is the only buyer
+  of amulets in the dungeon. One service per jeweler;
+  afterwards his bench goes still. With no amulet worn he
+  has nothing to work on, and declining is free.
 - **Aether Fonts** (level 2+, non-boss floors): stand on the font
   (`Ω`) and wait to channel for 3 turns while enemies keep acting.
   Taking damage or doing anything else breaks the channel; finishing
