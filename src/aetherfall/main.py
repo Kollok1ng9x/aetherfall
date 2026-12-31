@@ -90,7 +90,12 @@ from aetherfall.core.alchemist import (
     place_alchemist,
 )
 from aetherfall.core.ambient import ambient_particles, color_grade
-from aetherfall.core.amulets import equip_amulet, floor_amulet_key
+from aetherfall.core.amulets import (
+    equip_amulet,
+    floor_amulet_key,
+    force_equip_amulet,
+    unequip_amulet,
+)
 from aetherfall.core.amulets import gold_bonus as amulet_gold_bonus
 from aetherfall.core.amulets import passive_for as amulet_passive_for
 from aetherfall.core.arena import (
@@ -125,6 +130,7 @@ from aetherfall.core.arena import SUPPLY_ARROWS as ARENA_SUPPLY_ARROWS
 from aetherfall.core.ascension import (
     MAX_ASCENSION,
     ascension_label,
+    ascension_merchant_price,
     ascension_modifiers,
     ascension_potion_heal,
     ascension_short_text,
@@ -157,7 +163,7 @@ from aetherfall.core.biome_mechanics import (
     rift_pair,
 )
 from aetherfall.core.biomes import biome_for_depth
-from aetherfall.core.blink import choose_blink_destination
+from aetherfall.core.blink import choose_blink_destination, choose_rift_destination
 from aetherfall.core.bloom import (
     MAGIC_ENEMY_KEYS,
     MAGIC_ITEM_KINDS,
@@ -349,6 +355,7 @@ from aetherfall.core.embermancer import ZONE_COOLDOWN as EMBER_ZONE_COOLDOWN
 from aetherfall.core.enchantments import (
     DAWN_STREAM_OFFSET,
     FROST_STREAM_OFFSET,
+    RIFT_STREAM_OFFSET,
     STORM_STREAM_OFFSET,
     VENOM_STREAM_OFFSET,
     VOID_STREAM_OFFSET,
@@ -363,6 +370,7 @@ from aetherfall.core.enchantments import (
     gear_base_key,
     roll_dawn_proc,
     roll_frost_proc,
+    roll_rift_proc,
     roll_storm_proc,
     roll_venom_proc,
     roll_void_proc,
@@ -493,6 +501,17 @@ from aetherfall.core.items import (
     equip_weapon,
     item_from_template,
     use_item,
+)
+from aetherfall.core.jeweler import (
+    JEWELER_STREAM_OFFSET,
+    RECUT_STREAM_OFFSET,
+    Jeweler,
+    JewelerSettings,
+    choose_recut_amulet,
+    jeweler_recut_cost,
+    jeweler_sell_value,
+    jeweler_settings_from_template,
+    place_jeweler,
 )
 from aetherfall.core.leaderboard import (
     LEADERBOARD_DISPLAY_LIMIT,
@@ -824,6 +843,8 @@ from aetherfall.core.savegame import (
     grid_to_rows,
     item_from_dict,
     item_to_dict,
+    jeweler_from_dict,
+    jeweler_to_dict,
     merchant_from_dict,
     merchant_to_dict,
     npc_from_dict,
@@ -1120,6 +1141,7 @@ from aetherfall.sprites import (
     draw_hero_cloak,
     draw_hp_bar,
     draw_item,
+    draw_jeweler,
     draw_merchant,
     draw_minimap,
     draw_npc,
@@ -1900,6 +1922,16 @@ def load_beastmaster_settings() -> BeastmasterSettings:
         return beastmaster_settings_from_template(None)
     return beastmaster_settings_from_template(
         templates.get("beastmaster")
+    )
+
+
+def load_jeweler_settings() -> JewelerSettings:
+    """Jeweler tuning from data/jeweler.json (defaults if absent)."""
+    templates = _load_data("jeweler.json")
+    if templates is None:
+        return jeweler_settings_from_template(None)
+    return jeweler_settings_from_template(
+        templates.get("jeweler")
     )
 
 
@@ -2796,6 +2828,7 @@ class Game:
         # like the overlay itself; never saved.
         self.alchemist_offer: str | None = None
         self.beastmaster: Beastmaster | None = None
+        self.jeweler: Jeweler | None = None
         # Shop overlay mode: False buys (the default every time the
         # shop opens), True sells carried consumables back. Transient
         # UI state like the overlay itself; never saved.
@@ -6105,6 +6138,8 @@ class Game:
             return self.alchemist_lines()
         if self.overlay == "beastmaster":
             return self.beastmaster_lines()
+        if self.overlay == "jeweler":
+            return self.jeweler_lines()
         if self.overlay == "dialogue" and self.dialogue_npc is not None:
             return dialogue_lines(
                 self.dialogue_npc,
@@ -9443,6 +9478,11 @@ class Game:
                 if self.beastmaster is not None
                 else None
             ),
+            "jeweler": (
+                jeweler_to_dict(self.jeweler)
+                if self.jeweler is not None
+                else None
+            ),
 
             "difficulty": self.difficulty,
             "ascension": self.ascension,
@@ -10919,6 +10959,53 @@ class Game:
                     "Save has a beastmaster on an impossible tile."
                 )
 
+        # Jeweler is an additive field: older saves load with
+        # none. Placement guarantees the tile is never the stairs,
+        # a trap, a door/alcove, a shrine, the merchant, the
+        # tinker, the cartographer, the alchemist, or the
+        # beastmaster, so overlap with any of those means a
+        # corrupt save.
+        jeweler_data = data.get("jeweler")
+        game.jeweler = (
+            jeweler_from_dict(jeweler_data, "jeweler")
+            if jeweler_data is not None
+            else None
+        )
+        if game.jeweler is not None:
+            require_floor(
+                game.grid, game.jeweler.position, "jeweler.position"
+            )
+            if (
+                game.jeweler.position == game.stairs
+                or game.jeweler.position in trap_positions
+                or game.jeweler.position in door_tiles
+                or game.jeweler.position in shrine_positions
+                or (
+                    game.merchant is not None
+                    and game.jeweler.position == game.merchant.position
+                )
+                or (
+                    game.tinker is not None
+                    and game.jeweler.position == game.tinker.position
+                )
+                or (
+                    game.cartographer is not None
+                    and game.jeweler.position
+                    == game.cartographer.position
+                )
+                or (
+                    game.alchemist is not None
+                    and game.jeweler.position == game.alchemist.position
+                )
+                or (
+                    game.beastmaster is not None
+                    and game.jeweler.position == game.beastmaster.position
+                )
+            ):
+                raise SaveError(
+                    "Save has a jeweler on an impossible tile."
+                )
+
 
         # Campfires are additive: older saves load with none. At
         # most one per floor, never on stairs/trap/door/shrine
@@ -12361,6 +12448,12 @@ class Game:
         # seed's layout or spawns. See core/beastmaster.py.
         self.beastmaster = self._spawn_beastmaster()
 
+        # Jeweler (level 2+, some floors): placed after the
+        # beastmaster with its own RNG stream (level seed + 47)
+        # on a tile nothing else claimed, so it never changes a
+        # seed's layout or spawns. See core/jeweler.py.
+        self.jeweler = self._spawn_jeweler()
+
 
         # Campfire last of all (own stream, level seed + 24), on a
         # tile nothing else claimed — decor included — so it never
@@ -12432,6 +12525,8 @@ class Game:
             font_occupied.add(self.alchemist.position)
         if self.beastmaster is not None:
             font_occupied.add(self.beastmaster.position)
+        if self.jeweler is not None:
+            font_occupied.add(self.jeweler.position)
         font_occupied.update(npc.position for npc in self.npcs)
         self.aether_font = place_aether_font(
             self.grid,
@@ -13943,6 +14038,100 @@ class Game:
                 f"dawnlight: +{healed} HP."
             )
 
+    def _riftbrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Riftbrand teleport on a hit.
+
+        Called from the bump/reach melee funnel for a surviving
+        target (the same funnel the other brands ride; bow,
+        knives, and whirlwind never proc it). The roll rides its
+        own seeded stream — level seed + RIFT_STREAM_OFFSET,
+        mixed with the turn count and the target tile like the
+        other brand rolls — and the destination is drawn from the
+        same ``Random`` right after the roll, so saving and
+        reloading before a hit can never re-roll either. Bosses
+        are too heavy for the rift: the roll is still drawn on a
+        boss hit, but the chance against a boss is zero, so a
+        boss is never moved. The destination follows the teleport
+        rules the blink scroll and teleport traps use
+        (core/blink.py): a walkable tile within the brand's
+        radius of the target, never an occupied tile, never the
+        stairs/trap/item/shrine/NPC tiles; when no legal tile
+        exists in range, nothing happens. The rift deals no
+        damage — the target keeps its HP and its statuses.
+        """
+        if not enemy.is_alive:
+            return
+        rng = random.Random(
+            self._level_seed()
+            + RIFT_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_rift_proc(
+            rng, self.player.weapon_rift_chance, is_boss=enemy.is_boss
+        ):
+            return
+        blocked = (
+            [foe.position for foe in self.enemies if foe.is_alive]
+            + [
+                hero.position
+                for hero in self.heroes[: self.player_count]
+                if hero.is_alive
+            ]
+            + [self.stairs]
+            + [trap.position for trap in self.traps]
+            + [feature.position for feature in self.biome_features]
+            + [item.position for item in self.items]
+            + [
+                tile
+                for door in self.doors
+                for tile in (door.position, door.alcove)
+            ]
+            + self._secret_blocked_tiles(chamber=True)
+            + [shrine.position for shrine in self.shrines]
+            + ([self.forge.position] if self.forge else [])
+            + [fire.position for fire in self.campfires]
+            + (
+                [self.god_shrine.position]
+                if self.god_shrine is not None
+                else []
+            )
+            + (
+                [self.aether_font.position]
+                if self.aether_font is not None
+                else []
+            )
+            + self._seasonal_offering_exclusion()
+            + [npc.position for npc in self.npcs]
+            + [
+                npc.position
+                for npc in (
+                    self.merchant,
+                    self.tinker,
+                    self.cartographer,
+                    self.alchemist,
+                    self.beastmaster,
+                )
+                if npc is not None
+            ]
+        )
+        destination = choose_rift_destination(
+            self.grid,
+            enemy.position,
+            radius=self.player.weapon_rift_range,
+            blocked=blocked,
+            rng=rng,
+        )
+        if destination is None:
+            return
+        enemy.position = destination
+        self.log.append(
+            f"Your {self.player.weapon_name} tears a rift: "
+            f"the {enemy.name} vanishes and reappears elsewhere!"
+        )
+        self.visual_effects.queue_burst("hit", destination)
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -14701,7 +14890,7 @@ class Game:
         """
         occupied = self._shrine_occupied()
         occupied.update(shrine.position for shrine in self.shrines)
-        return place_merchant(
+        merchant = place_merchant(
             self.grid,
             self.rooms,
             load_merchant_settings(),
@@ -14711,6 +14900,20 @@ class Game:
             available_keys=set(load_item_templates()),
             boss_floor=self.level % 5 == 0,
         )
+        if merchant is not None:
+            # Gilded Chains (ascension tier 8): the merchant's
+            # stock prices are 50% higher, scaled here — the one
+            # place stock is baked — so the shop's displayed
+            # prices, what buy() charges, and what the save
+            # stores all agree. Below tier 8 the helper returns
+            # each price unchanged. Buy-back sell prices and the
+            # service NPCs' own fees never pass through here and
+            # are untouched (see core/ascension.py).
+            for entry in merchant.stock:
+                entry.price = ascension_merchant_price(
+                    entry.price, self.ascension
+                )
+        return merchant
 
     def _spawn_tinker(self) -> Tinker | None:
         """Place this floor's tinker, if the floor has one.
@@ -14814,6 +15017,39 @@ class Game:
             self.rooms,
             load_beastmaster_settings(),
             seed=self._level_seed() + BEASTMASTER_STREAM_OFFSET,
+            level=self.level,
+            occupied=occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
+    def _spawn_jeweler(self) -> Jeweler | None:
+        """Place this floor's jeweler, if the floor has one.
+
+        Own RNG stream (level seed + 47), placed after the
+        beastmaster and avoiding every claimed tile including
+        the shrines, the merchant, the tinker, the
+        cartographer, the alchemist, and the beastmaster, so
+        the jeweler never moves a seed's layout, spawns,
+        shrines, merchant, tinker, cartographer, alchemist, or
+        beastmaster. See core/jeweler.py.
+        """
+        occupied = self._shrine_occupied()
+        occupied.update(shrine.position for shrine in self.shrines)
+        if self.merchant is not None:
+            occupied.add(self.merchant.position)
+        if self.tinker is not None:
+            occupied.add(self.tinker.position)
+        if self.cartographer is not None:
+            occupied.add(self.cartographer.position)
+        if self.alchemist is not None:
+            occupied.add(self.alchemist.position)
+        if self.beastmaster is not None:
+            occupied.add(self.beastmaster.position)
+        return place_jeweler(
+            self.grid,
+            self.rooms,
+            load_jeweler_settings(),
+            seed=self._level_seed() + JEWELER_STREAM_OFFSET,
             level=self.level,
             occupied=occupied,
             boss_floor=self.level % 5 == 0,
@@ -15324,6 +15560,8 @@ class Game:
         self.player.weapon_void_chance = imbued.void_chance
         self.player.weapon_dawn_chance = imbued.dawn_chance
         self.player.weapon_dawn_heal = imbued.dawn_heal
+        self.player.weapon_rift_chance = imbued.rift_chance
+        self.player.weapon_rift_range = imbued.rift_range
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -15395,6 +15633,10 @@ class Game:
             or (
                 self.beastmaster is not None
                 and self.beastmaster.position == destination
+            )
+            or (
+                self.jeweler is not None
+                and self.jeweler.position == destination
             )
         )
         if blocked:
@@ -15669,6 +15911,8 @@ class Game:
         self.player.weapon_void_chance = rebuilt.void_chance
         self.player.weapon_dawn_chance = rebuilt.dawn_chance
         self.player.weapon_dawn_heal = rebuilt.dawn_heal
+        self.player.weapon_rift_chance = rebuilt.rift_chance
+        self.player.weapon_rift_range = rebuilt.rift_range
         return True
 
     def choose_tinker_remove(self) -> bool:
@@ -16357,6 +16601,209 @@ class Game:
             return False
         self.overlay = None
         self.log.append(self.t("beastmaster_left"))
+        return True
+
+    # -- the jeweler (core/jeweler.py) ---------------------------
+
+    def jeweler_adjacent(self) -> bool:
+        """True when the hero stands beside (or on) the jeweler."""
+        if self.jeweler is None:
+            return False
+        return (
+            max(
+                abs(
+                    self.player.position[0]
+                    - self.jeweler.position[0]
+                ),
+                abs(
+                    self.player.position[1]
+                    - self.jeweler.position[1]
+                ),
+            )
+            <= 1
+        )
+
+    def open_jeweler(self) -> bool:
+        """Open the jeweler's choice overlay; free, like the shop.
+
+        Bumping the jeweler (or standing beside him) opens the
+        bench. A spent jeweler has done his one service: the
+        bump only logs his still line.
+        """
+        if not self.player.is_alive or self.jeweler is None:
+            return False
+        if not self.jeweler_adjacent():
+            return False
+        if self.jeweler.spent:
+            self.log.append(self.t("jeweler_spent"))
+            return False
+        self.log.append(self.t("jeweler_arrive"))
+        self._play("shrine")
+        self.overlay = "jeweler"
+        return True
+
+    def jeweler_lines(self) -> list[str]:
+        """Jeweler overlay text (free to read/choose).
+
+        Names the worn amulet and its passive, then both
+        services with their depth-scaled prices; a hero wearing
+        no amulet is told he has nothing to work on instead of
+        being offered a purchase.
+        """
+        lines = [self.t("jeweler_title")]
+        if self.jeweler is None or self.jeweler.spent:
+            lines.append(self.t("jeweler_decline"))
+            return lines
+        if not self.player.amulet_key:
+            lines.append(self.t("jeweler_no_amulet"))
+            lines.append(self.t("jeweler_decline"))
+            return lines
+        settings = load_jeweler_settings()
+        passive = amulet_passive_for(self.player.amulet_passive)
+        summary = passive.summary if passive is not None else ""
+        lines.append(
+            self.t(
+                "jeweler_current",
+                amulet=self.player.amulet_name,
+                summary=summary,
+            )
+        )
+        lines.append(
+            self.t(
+                "jeweler_offer_recut",
+                cost=jeweler_recut_cost(settings, self.level),
+                gold=self.gold,
+            )
+        )
+        lines.append(
+            f"1 {self.t('jeweler_recut_option', amulet=self.player.amulet_name)}"
+        )
+        lines.append(
+            self.t(
+                "jeweler_offer_sell",
+                amulet=self.player.amulet_name,
+                value=jeweler_sell_value(settings, self.level),
+            )
+        )
+        lines.append(
+            f"2 {self.t('jeweler_sell_option', amulet=self.player.amulet_name)}"
+        )
+        lines.append(self.t("jeweler_decline"))
+        return lines
+
+    def choose_jeweler_recut(self) -> bool:
+        """Re-cut the worn amulet into a different one (key 1).
+
+        Pays the depth-scaled fee (the tinker reroll's curve)
+        and replaces the worn amulet with a different one of
+        the other three, drawn from the floor's own stream
+        (level seed + 48, seeded fresh — see core/jeweler.py),
+        so declining and choosing again can never fish for a
+        better stone. The swap goes through the amulet equip
+        machinery (``force_equip_amulet``), so every passive
+        hook updates exactly as a normal amulet change does,
+        Vitality's max-HP rule included; the old amulet is
+        consumed by the re-cutting and does not drop. One
+        service per bench: the jeweler goes dormant. Refusals
+        (no amulet worn, too little gold) spend nothing and
+        leave him ready.
+        """
+        if (
+            self.overlay != "jeweler"
+            or self.jeweler is None
+            or self.jeweler.spent
+            or not self.player.is_alive
+        ):
+            return False
+        if not self.player.amulet_key:
+            self.log.append(self.t("jeweler_no_amulet"))
+            return False
+        settings = load_jeweler_settings()
+        cost = jeweler_recut_cost(settings, self.level)
+        if self.gold < cost:
+            self.log.append(
+                self.t("jeweler_poor", cost=cost, gold=self.gold)
+            )
+            return False
+        worn_key = self.player.amulet_key
+        worn_name = self.player.amulet_name
+        new_key = choose_recut_amulet(
+            random.Random(self._level_seed() + RECUT_STREAM_OFFSET),
+            worn_key,
+        )
+        template = (
+            load_item_templates().get(new_key) if new_key else None
+        )
+        if new_key is None or template is None:
+            return False
+        item = item_from_template(
+            new_key, template, self.player.position
+        )
+        equipped, _replaced = force_equip_amulet(self.player, item)
+        if not equipped:
+            return False
+        self.gold -= cost
+        self.jeweler.spent = True
+        self.overlay = None
+        passive = amulet_passive_for(self.player.amulet_passive)
+        self.log.append(
+            self.t(
+                "jeweler_recut_done",
+                old=worn_name,
+                new=self.player.amulet_name,
+                summary=passive.summary if passive is not None else "",
+                cost=cost,
+            )
+        )
+        self._play("equip")
+        return True
+
+    def choose_jeweler_sell(self) -> bool:
+        """Sell the worn amulet to the jeweler (key 2).
+
+        Credits the depth-scaled appraisal value and empties
+        the slot through the normal unequip path, so the worn
+        passive reverts exactly as taking the amulet off
+        always does (Vitality's HP clamp included). Sale gold
+        is trade, not earnings — like a merchant buy-back,
+        ``run_stats.gold_earned`` deliberately does not move.
+        One service per bench: the jeweler goes dormant. A
+        hero wearing no amulet is refused plainly and free.
+        """
+        if (
+            self.overlay != "jeweler"
+            or self.jeweler is None
+            or self.jeweler.spent
+            or not self.player.is_alive
+        ):
+            return False
+        if not self.player.amulet_key:
+            self.log.append(self.t("jeweler_no_amulet"))
+            return False
+        settings = load_jeweler_settings()
+        value = jeweler_sell_value(settings, self.level)
+        worn_name = self.player.amulet_name
+        if not unequip_amulet(self.player):
+            return False
+        self.gold += value
+        self.jeweler.spent = True
+        self.overlay = None
+        self.log.append(
+            self.t(
+                "jeweler_sold",
+                amulet=worn_name,
+                value=value,
+            )
+        )
+        self._play("pickup")
+        return True
+
+    def decline_jeweler(self) -> bool:
+        """Close the choice; the jeweler stays ready. Free."""
+        if self.overlay != "jeweler":
+            return False
+        self.overlay = None
+        self.log.append(self.t("jeweler_left"))
         return True
 
 
@@ -19035,6 +19482,15 @@ class Game:
             self.cancel_targeting(log=False)
             self.open_beastmaster()
             return
+        if (
+            self.jeweler is not None
+            and target == self.jeweler.position
+        ):
+            # Bumping the jeweler opens his bench; no turn
+            # spent, like bumping the merchant.
+            self.cancel_targeting(log=False)
+            self.open_jeweler()
+            return
 
 
         npc = npc_at(self.npcs, target)
@@ -19104,6 +19560,12 @@ class Game:
                 # target may be weakened — adjacent and reach
                 # strikes alike, since both land through this funnel.
                 self._voidbrand_proc(enemy)
+            if enemy.is_alive and self.player.weapon_rift_chance > 0:
+                # Riftbrand (enchanted melee weapon): a surviving
+                # target may be rifted to a random nearby tile —
+                # adjacent and reach strikes alike, since both land
+                # through this funnel. Bosses are too heavy to move.
+                self._riftbrand_proc(enemy)
             if not enemy.is_alive:
                 # Stormcaller chain lightning: a melee kill arcs
                 # (see _chain_lightning). The hit's damage is what
@@ -20616,6 +21078,7 @@ class Game:
             "cartographer",
             "alchemist",
             "beastmaster",
+            "jeweler",
         ):
             # Death in the enemy phase after stepping on a god or
             # forge shrine (or the gambler's chest): never trap
@@ -21519,6 +21982,10 @@ class Game:
                         self.beastmaster is None
                         or step != self.beastmaster.position
                     )
+                    and (
+                        self.jeweler is None
+                        or step != self.jeweler.position
+                    )
                     and npc_at(self.npcs, step) is None
                 ):
 
@@ -21868,6 +22335,14 @@ class Game:
                 (self.beastmaster.position, self.beastmaster.spent)
                 if self.beastmaster is not None
                 and self.beastmaster.position in self.explored
+                else None
+            ),
+            # Explored jeweler only, with his spent state, like
+            # the beastmaster; never hinted at before seen.
+            "jeweler": (
+                (self.jeweler.position, self.jeweler.spent)
+                if self.jeweler is not None
+                and self.jeweler.position in self.explored
                 else None
             ),
             # Portal gates mark once explored, each end on its
@@ -22347,6 +22822,17 @@ class Game:
             state = "SPENT" if self.beastmaster.spent else "READY"
             effects.append(
                 f"BEASTMASTER {self.beastmaster.glyph} {state}"
+            )
+        # An explored jeweler is named in the HUD (ready vs
+        # spent) like the beastmaster; an unexplored one is
+        # never hinted at.
+        if (
+            self.jeweler is not None
+            and self.jeweler.position in self.explored
+        ):
+            state = "SPENT" if self.jeweler.spent else "READY"
+            effects.append(
+                f"JEWELER {self.jeweler.glyph} {state}"
             )
         explored_fires = [
             fire for fire in self.campfires
@@ -24011,6 +24497,21 @@ def draw(
                 reduced_motion=game.reduced_motion,
             ),
         )
+    if (
+        game.jeweler is not None
+        and game.jeweler.position in game.visible
+    ):
+        draw_glow(
+            board, game.jeweler.position,
+            semantic_color(palette, "jeweler"),
+            tile=TILE_SIZE, mode=mode,
+            strength=glow_pulse(
+                now_ms,
+                game.jeweler.position[0] * 31
+                + game.jeweler.position[1] * 17,
+                reduced_motion=game.reduced_motion,
+            ),
+        )
     for item in game.items:
         if item.position in game.visible:
             draw_glow(
@@ -24332,6 +24833,23 @@ def draw(
             lambda: draw_beastmaster(
                 board, beastmaster, font, tile=TILE_SIZE, mode=mode,
                 dimmed=beastmaster.position not in game.visible,
+                palette=palette,
+            ),
+        ))
+
+    if (
+        game.jeweler is not None
+        and game.jeweler.position in game.explored
+    ):
+        # Explored jeweler stays drawn from memory (dimmed),
+        # like the beastmaster; unexplored jewelers draw
+        # nothing.
+        jeweler = game.jeweler
+        entities.append((
+            jeweler.position[1], jeweler.position[0], 2,
+            lambda: draw_jeweler(
+                board, jeweler, font, tile=TILE_SIZE, mode=mode,
+                dimmed=jeweler.position not in game.visible,
                 palette=palette,
             ),
         ))
@@ -26005,6 +26523,20 @@ def handle_key(
             game.decline_beastmaster()
         return game
 
+    if game.overlay == "jeweler":
+        # Bench choice: 1 (or numpad 1) pays and re-cuts the
+        # worn amulet, 2 appraises and sells it — Esc/cancel
+        # declines free (jeweler stays ready), F11 already
+        # handled above, every other key waits.
+        jeweler_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_jeweler_recut()
+        elif key in (pygame.K_2, pygame.K_KP2):
+            game.choose_jeweler_sell()
+        elif key == pygame.K_ESCAPE or jeweler_action == "cancel":
+            game.decline_jeweler()
+        return game
+
 
 
     if game.overlay == "arena":
@@ -27525,7 +28057,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         choices=range(MAX_ASCENSION + 1),
         default=0,
-        metavar="{0,1,2,3,4,5,6,7}",
+        metavar="{0,1,2,3,4,5,6,7,8}",
         help=(
             "ascension tier: post-victory stacking difficulty "
             "modifiers above the chosen difficulty (menu +/- picks "

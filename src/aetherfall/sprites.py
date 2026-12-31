@@ -134,6 +134,7 @@ from aetherfall.core.forge import FORGE_GLYPH, Forge
 from aetherfall.core.gambling_chest import GamblersChest
 from aetherfall.core.gods import GodShrine
 from aetherfall.core.items import Item
+from aetherfall.core.jeweler import Jeweler
 from aetherfall.core.map_gen import FLOOR, Point, grid_fingerprint
 from aetherfall.core.merchant import Merchant
 from aetherfall.core.minimap import COLOR_BORDER as _MINIMAP_BORDER
@@ -3761,6 +3762,107 @@ def draw_beastmaster(
         pygame.draw.polygon(screen, dim(color, 2), body)
         pygame.draw.polygon(screen, color, body, 2)
     glyph = font.render(beastmaster.glyph, True, color)
+    if mode == RENDERER_SPRITES:
+        screen.blit(
+            glyph,
+            (left + tile - glyph.get_width() - 1,
+             top + tile - glyph.get_height()),
+        )
+    else:
+        screen.blit(
+            glyph,
+            (center[0] - glyph.get_width() // 2,
+             center[1] - glyph.get_height() // 2),
+        )
+
+
+def draw_jeweler(
+    screen: pygame.Surface,
+    jeweler: Jeweler,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+    offset: tuple[int, int] = (0, 0),
+) -> None:
+    """The jeweler: a cutter behind his bench, a gem on the stone.
+
+    Silhouette (an upright figure behind a low bench with a
+    faceted gem resting on it, no stall, table, or camp) plus
+    the ``◊`` glyph distinguish the jeweler from the merchant,
+    the tinker, the cartographer, the alchemist, and the
+    beastmaster in both modes and palettes; a spent jeweler's
+    gem is covered and his bench is still. Memory draws are
+    dimmed like the merchant's. Only explored jewelers are
+    ever passed here.
+    """
+    draw_shadow(screen, jeweler.position, tile=tile, mode=mode, scale=1.1)
+    left = jeweler.position[0] * tile + offset[0]
+    top = jeweler.position[1] * tile + offset[1]
+    center = (
+        _center(jeweler.position, tile)[0] + offset[0],
+        _center(jeweler.position, tile)[1] + offset[1],
+    )
+    base = semantic_color(palette, "jeweler")
+    color = dim(base, 2) if dimmed or jeweler.spent else base
+    if mode == RENDERER_SPRITES:
+        try:
+            # The cutter at the back of the tile: head and
+            # shoulders above the bench.
+            pale = dim((245, 240, 225), 2) if dimmed else (245, 240, 225)
+            pygame.draw.circle(screen, pale, (center[0], top + 7), 3)
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, (center[0], top + 7), 3, 1
+            )
+            pygame.draw.rect(
+                screen, dim(color, 2),
+                (center[0] - 4, top + 10, 8, 8),
+            )
+            # The bench across the lower tile.
+            bench_y = top + tile - 12
+            pygame.draw.rect(
+                screen, dim(color, 3),
+                (left + 4, bench_y, tile - 8, 5),
+            )
+            for leg_x in (left + 6, left + tile - 8):
+                pygame.draw.rect(screen, dim(color, 3), (leg_x, bench_y + 5, 2, 5))
+            # The gem on the bench: a faceted lozenge, bright
+            # while the bench is open; covered (a plain cloth
+            # block) once spent.
+            if jeweler.spent:
+                pygame.draw.rect(
+                    screen, dim(color, 3),
+                    (center[0] - 4, bench_y - 5, 8, 5),
+                )
+            else:
+                gem = [
+                    (center[0] - 5, bench_y - 3),
+                    (center[0] + 5, bench_y - 3),
+                    (center[0] + 2, bench_y - 6),
+                    (center[0] - 2, bench_y - 6),
+                    (center[0], bench_y + 1),
+                ]
+                pygame.draw.polygon(screen, color, gem)
+                pygame.draw.polygon(screen, COLOR_OUTLINE, gem, 1)
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    else:
+        # Shapes: gem backing — a wide table edge, a girdle
+        # kink, and a pavilion point, distinct from the
+        # beastmaster's beast-head and the alchemist's flask
+        # before the ◊ glyph is read.
+        body = [
+            (left + 5, top + 6),
+            (left + tile - 5, top + 6),
+            (left + tile - 8, top + 13),
+            (center[0], top + tile - 4),
+            (left + 8, top + 13),
+        ]
+        pygame.draw.polygon(screen, dim(color, 2), body)
+        pygame.draw.polygon(screen, color, body, 2)
+    glyph = font.render(jeweler.glyph, True, color)
     if mode == RENDERER_SPRITES:
         screen.blit(
             glyph,
