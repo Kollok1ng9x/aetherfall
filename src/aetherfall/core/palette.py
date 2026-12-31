@@ -159,6 +159,10 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     # draught's pale cyan and regeneration's sky blue (the kind
     # fallback it would otherwise share).
     "adrenaline_draught": (255, 80, 130),
+    # Briar olive: a darker, yellower green than the poison
+    # arrows' bright lime, kept clear of the sky-blue kind
+    # fallback it would otherwise share with regeneration.
+    "briar_draught": (120, 170, 30),
 
     # Bluish green: distinct from health vermillion, regen sky
     # blue, and elixir yellow; the vial + cross glyph carry the rest.
@@ -228,6 +232,8 @@ _COLORBLIND_STATUSES: dict[str, Color] = {
     # where hue does not.
     "adrenaline": (255, 80, 130),
     "fatigue": (150, 110, 120),
+    # The draught's olive, so the status pip matches its source.
+    "thorns": (120, 170, 30),
 }
 
 # High contrast: maximum-luminance saturated colors on black. Every
@@ -278,6 +284,7 @@ _HIGH_CONTRAST_ITEMS: dict[str, Color] = {
     "ward_charm": (200, 200, 255),
     "hearty_feast": (255, 165, 0),
     "adrenaline_draught": (255, 80, 130),
+    "briar_draught": (100, 255, 120),
 
     "sunblood_tonic": (0, 255, 170),
     "tempest_bomb": (140, 220, 255),
@@ -320,6 +327,7 @@ _HIGH_CONTRAST_STATUSES: dict[str, Color] = {
     "frozen": (173, 216, 255),
     "adrenaline": (255, 80, 130),
     "fatigue": (190, 130, 140),
+    "thorns": (100, 255, 120),
 }
 
 # Front-end semantic colors that are not tied to a data entry. The
@@ -374,6 +382,13 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # hammer minimap marker carry the meaning.
         "tinker": (215, 155, 95),
         "minimap_tinker": (215, 155, 95),
+
+        # Sage green for the cartographer, a mapmaker's ink-pot
+        # green worn by no other board feature; the drafting
+        # table silhouette, ¤ glyph, and compass minimap marker
+        # carry the meaning.
+        "cartographer": (140, 195, 110),
+        "minimap_cartographer": (140, 195, 110),
 
 
         # Teal for the portal pair: no other board feature
@@ -462,6 +477,13 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "tinker": _BLUE,
         "minimap_tinker": _BLUE,
 
+        # Bluish green for the cartographer: distinct from the
+        # merchant/forge oranges and the tinker's deeper blue;
+        # the drafting table silhouette, ¤ glyph, and compass
+        # marker carry the rest.
+        "cartographer": _BLUISH_GREEN,
+        "minimap_cartographer": _BLUISH_GREEN,
+
 
         # Sky blue for the portal pair; the Θ glyph and the
         # hourglass minimap silhouette (nothing like the ward
@@ -544,6 +566,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # ¶ glyph, and hammer marker carry the meaning.
         "tinker": (100, 200, 255),
         "minimap_tinker": (100, 200, 255),
+
+        # Bright chartreuse for the cartographer; the drafting
+        # table silhouette, ¤ glyph, and compass marker carry
+        # the meaning.
+        "cartographer": (170, 255, 90),
+        "minimap_cartographer": (170, 255, 90),
 
 
         # Cyan for the portal pair; the Θ glyph and hourglass

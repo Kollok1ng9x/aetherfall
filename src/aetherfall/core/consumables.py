@@ -1,6 +1,6 @@
 """Item wave 2: six tradeoff consumables (haste, stone skin, reveal,
-poison arrows, ward, feast) — plus the wave-3 Adrenaline Draught
-and the Scroll of Mapping.
+poison arrows, ward, feast) — plus the wave-3 Adrenaline Draught,
+the Scroll of Mapping, and the wave-5 Briar Draught.
 
 Pure rules only: the catalog, the numbers, the spawn rotation, and
 the attack/defense modifier math. The game layer owns the counters
@@ -50,6 +50,18 @@ the item is described so the trade is never a silent number change:
   There is no counter for it — the status itself is the timer, so
   it shows in the status pips and saves like any other status; the
   game layer owns the phase parity and the expiry crash.
+* **Briar Draught** — the wave-5 entry, and the second
+  status-driven consumable: drinking applies the ``thorns``
+  status (``data/status_effects.json``) for ``THORNS_TURNS``
+  turns — every melee attacker takes ``THORNS_REFLECT`` flat
+  damage back, resolved in the combat funnel beside the affix
+  thorns (defense and shields do not blunt it; ranged shots,
+  poison, and traps never trigger it; reflected damage is not
+  an attack, so it cannot chain). It is the Briar Amulet's
+  reflect as a drinkable status, and the two stack, as gear
+  reflects already stack with each other. There is no counter
+  and no crash afterwards — the status itself is the timer, so
+  it shows in the status pips and saves like any other status.
 * **Throwing Knives** — the wave-4 entry, and the one weapon in
   the catalog: a stack of balanced blades spent one throw at a
   time. Using the stack from the overlay opens targeting (free,
@@ -76,9 +88,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Catalog order is the use-item overlay's numbering (1-9); it is
-# stable so muscle memory survives balance tweaks. New entries
-# append at the end so existing numbers never move.
+# Catalog order is the use-item overlay's numbering (the usable
+# entries take digits 1-9 in order); it is stable so muscle memory
+# survives balance tweaks. New entries append at the end so
+# existing numbers never move.
 CONSUMABLE_ORDER = (
     "haste_draught",
     "stone_skin_elixir",
@@ -89,6 +102,7 @@ CONSUMABLE_ORDER = (
     "adrenaline_draught",
     "mapping_scroll",
     "throwing_knives",
+    "briar_draught",
 )
 
 # Items used from the overlay. Poison arrows are ammunition: they
@@ -124,6 +138,12 @@ FATIGUE_DEFENSE_PENALTY = 2
 KNIFE_DAMAGE = 6
 KNIFE_RANGE = 5
 KNIFE_BUNDLE = 3
+# Briar Draught: duration and reflect mirror data/status_effects.json
+# (the status template is authoritative at runtime); the numbers are
+# repeated here so the spec summary and log lines can state the
+# effect up front, exactly as the adrenaline constants do.
+THORNS_TURNS = 5
+THORNS_REFLECT = 2
 
 # Counter attribute names on the game object, by item key. Reveal
 # and poison arrows have no counter (instant / ammunition), and
@@ -251,6 +271,16 @@ CONSUMABLES: dict[str, ConsumableSpec] = {
         summary=(
             f"throw one for {KNIFE_DAMAGE} damage, range "
             f"{KNIFE_RANGE}; no bow needed"
+        ),
+    ),
+    "briar_draught": ConsumableSpec(
+        key="briar_draught",
+        name="Briar Draught",
+        kind="consumable",
+        effect="thorns",
+        summary=(
+            f"melee attackers take {THORNS_REFLECT} reflected "
+            f"damage for {THORNS_TURNS} turns"
         ),
     ),
 }

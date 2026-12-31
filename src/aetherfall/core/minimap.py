@@ -111,6 +111,7 @@ MARKER_SHAPES: dict[str, str] = {
     "bounty": "crosshair",
     "tinker": "hammer_outline",
     "portal": "hourglass_outline",
+    "cartographer": "compass_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -125,9 +126,9 @@ MARKER_SHAPES: dict[str, str] = {
 MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
     "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker,",
-    "ring = merchant, circle = wanderer, hollow diamond = secret, octagon = offering.",
+    "ring = merchant, circle = wanderer, compass = cartographer, octagon = offering.",
     "Triangles: heal up, ward down; pentagon = god shrine, basin = font, kite = campfire,",
-    "hexagon = forge, anvil = forge shrine, hourglass = portal; gray = spent.",
+    "hexagon = forge, anvil = forge shrine, hourglass = portal, hollow diamond = secret; gray = spent.",
 )
 
 # Short biome tags for the panel label ("MAP·EMBER"): the full
@@ -580,6 +581,22 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx + r, cy - r),
             (cx - r, cy + r),
             (cx + r, cy + r),
+        )
+    if kind == "cartographer":
+        # Compass outline: a four-point rose — long cardinal
+        # points with concave waists between them, the
+        # mapmaker's star, distinct from the boss's eight-point
+        # star (rounder, hollow) and the hero's plain diamond.
+        waist = max(1, round(r * 0.3))
+        return (
+            (cx, cy - r),
+            (cx + waist, cy - waist),
+            (cx + r, cy),
+            (cx + waist, cy + waist),
+            (cx, cy + r),
+            (cx - waist, cy + waist),
+            (cx - r, cy),
+            (cx - waist, cy - waist),
         )
     if kind == "trap_spent":
         return ((cx, cy),)

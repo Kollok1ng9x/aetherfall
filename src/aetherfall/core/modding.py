@@ -313,11 +313,14 @@ def _validate_statuses(report, statuses: dict) -> None:
             or (_is_number(entry.get("defense_delta"))
                 and entry["defense_delta"] != 0)
             or entry.get("foes_half_pace")
+            or (_is_number(entry.get("reflect_damage"))
+                and entry["reflect_damage"] > 0)
         ):
             report.errors.append(
                 f"{where}: status needs 'damage_per_turn', "
                 "'healing_per_turn', 'skips_turn': true, a nonzero "
-                "'defense_delta', or 'foes_half_pace': true"
+                "'defense_delta', 'foes_half_pace': true, or a "
+                "positive 'reflect_damage'"
             )
 
 

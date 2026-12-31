@@ -66,6 +66,7 @@ DEFAULT_STOCK: tuple[tuple[str, int, int, int], ...] = (
     ("frost_bomb", 30, 1, 3),
     ("mapping_scroll", 30, 1, 3),
     ("adrenaline_draught", 40, 1, 3),
+    ("briar_draught", 35, 1, 3),
     ("regeneration_potion", 45, 1, 4),
     ("blink_scroll", 40, 1, 4),
     ("greater_health_potion", 55, 1, 5),

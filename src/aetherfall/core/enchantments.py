@@ -49,6 +49,20 @@ new power curve):
   the frost roll), so saving and reloading can never re-roll a
   hit. Unlike Frostbrand there is no boss modifier: the arc is
   flat damage, and bosses take it like anyone else.
+* ``venombrand`` (weapons) is the third proc trait: each melee
+  hit through the same bump/reach funnel has a ``venom_chance``
+  (30%) to apply the existing ``poison`` status
+  (data/status_effects.json: 1 damage per turn for 3 turns,
+  ignoring defense) to a surviving target. The application goes
+  through the status system (``apply_status``), so a ward turns
+  it aside like any other status, and reapplying follows the
+  status system's own rule — refresh, never stack: the longer
+  remaining duration and the stronger damage-per-turn win. Like
+  Stormbrand there is no boss modifier: poison is the status
+  system's flat tick, and bosses take it like anyone else. The
+  roll rides its own seeded stream (level seed +
+  :data:`VENOM_STREAM_OFFSET`, mixed like the frost and storm
+  rolls), so saving and reloading can never re-roll a hit.
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -88,6 +102,11 @@ FROST_STREAM_OFFSET = 39
 # takes 42.
 STORM_STREAM_OFFSET = 42
 
+# Own RNG stream offset for the Venombrand proc roll: 42 is
+# shared by the storm roll and the mimic chest roll, so the
+# brand takes the next free offset, 43.
+VENOM_STREAM_OFFSET = 43
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -104,6 +123,7 @@ class Enchantment:
     storm_chance: float = 0.0
     storm_damage: int = 0
     storm_range: int = 0
+    venom_chance: float = 0.0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -180,6 +200,16 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
             "damage to a nearby foe"
         ),
     ),
+    Enchantment(
+        key="venombrand",
+        prefix="Venombrand",
+        kinds=("melee_weapon",),
+        venom_chance=0.30,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description="30% chance to poison on a melee hit",
+    ),
 )
 
 DEFAULT_DROP_SETTINGS = EnchantDropSettings()
@@ -254,6 +284,9 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                 ),
                 storm_range=min(
                     6, _int(template, "storm_range", fallback.storm_range, 0)
+                ),
+                venom_chance=_chance(
+                    template, "venom_chance", fallback.venom_chance
                 ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
@@ -351,6 +384,7 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.storm_chance = enchantment.storm_chance
     item.storm_damage = enchantment.storm_damage
     item.storm_range = enchantment.storm_range
+    item.venom_chance = enchantment.venom_chance
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -411,5 +445,16 @@ def roll_storm_proc(rng: random.Random, chance: float) -> bool:
     No boss modifier: unlike the freeze, the arc is flat damage,
     and every target — boss included — takes it the same way.
     The chance clamps to 0..1 exactly like the frost roll's.
+    """
+    return rng.random() < min(1.0, max(0.0, chance))
+
+
+def roll_venom_proc(rng: random.Random, chance: float) -> bool:
+    """Roll one Venombrand proc on ``rng`` (the caller's stream).
+
+    No boss modifier: unlike the freeze, the poison is the status
+    system's own flat tick, and every target — boss included —
+    takes it the same way. The chance clamps to 0..1 exactly like
+    the frost and storm rolls'.
     """
     return rng.random() < min(1.0, max(0.0, chance))

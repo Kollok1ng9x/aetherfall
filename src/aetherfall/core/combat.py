@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from aetherfall.core.status import StatusEffect, apply_status, break_on_damage
+from aetherfall.core.status import (
+    StatusEffect,
+    apply_status,
+    break_on_damage,
+    status_reflect_damage,
+)
 
 
 @dataclass
@@ -206,6 +211,10 @@ class Fighter:
     weapon_storm_chance: float = 0.0
     weapon_storm_damage: int = 0
     weapon_storm_range: int = 0
+    # Venombrand (enchantment): chance (0..1) that a melee hit
+    # through the bump/reach funnel poisons a surviving target
+    # (the existing ``poison`` status, via the status system).
+    weapon_venom_chance: float = 0.0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste
@@ -358,6 +367,27 @@ def resolve_attack(
         message += (
             f" Thorns bite {attacker.name} "
             f"for {defender.affix_thorns_damage} damage."
+        )
+        if not attacker.is_alive:
+            message += f" {attacker.name} is defeated!"
+    # Thorns status (core/status.py): the general version of the
+    # affix above — any fighter carrying the status reflects its
+    # flat ``reflect_damage`` to a melee attacker, under the same
+    # rules: melee only, bites even on the killing blow, and the
+    # subtraction is direct HP loss, so the attacker's defense and
+    # shield pool do not blunt it (the flat-reflect rule the Briar
+    # Amulet, thorned armor, and thorn relics all follow in the
+    # game layer). Gear reflects are separate sources and stack
+    # with the status; the status never stacks with itself. And
+    # because reflected damage is subtracted here rather than
+    # resolved as an attack, it can never trigger the attacker's
+    # own thorns (or barbs) in return: reflection cannot chain.
+    thorns_reflect = status_reflect_damage(defender)
+    if thorns_reflect > 0 and damage_value is None and attacker.is_alive:
+        attacker.hp = max(0, attacker.hp - thorns_reflect)
+        message += (
+            f" {defender.name}'s thorns bite {attacker.name} "
+            f"for {thorns_reflect} damage."
         )
         if not attacker.is_alive:
             message += f" {attacker.name} is defeated!"

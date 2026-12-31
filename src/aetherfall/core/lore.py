@@ -195,6 +195,7 @@ LORE: dict[str, dict[str, str]] = {
         "item.smoke_bomb": "Smells of wet leaves and bad decisions.",
         "item.haste_draught": "Your heartbeat files a complaint.",
         "item.adrenaline_draught": "Five turns of thunder, then the bill.",
+        "item.briar_draught": "Hug the cactus back.",
         "item.stone_skin_elixir": "Tastes of quarry dust and patience.",
         "item.reveal_scroll": "Every secret, announced at full volume.",
         "item.mapping_scroll": "It charts every hall, but keeps their secrets.",
@@ -372,6 +373,7 @@ LORE: dict[str, dict[str, str]] = {
         "item.smoke_bomb": "Cheira a folhas molhadas e más decisões.",
         "item.haste_draught": "Seu coração registra uma reclamação.",
         "item.adrenaline_draught": "Cinco turnos de trovão, depois a conta.",
+        "item.briar_draught": "Abrace o cacto de volta.",
         "item.stone_skin_elixir": "Tem gosto de poeira de pedreira e paciência.",
         "item.reveal_scroll": "Cada segredo, anunciado em volume máximo.",
         "item.mapping_scroll": "Ele mapeia cada corredor, mas guarda os segredos deles.",
@@ -535,6 +537,7 @@ LORE: dict[str, dict[str, str]] = {
         ),
         "item.haste_draught": "Tu corazón presenta una queja formal.",
         "item.adrenaline_draught": "Cinco turnos de trueno; luego, la factura.",
+        "item.briar_draught": "Abraza el cactus de vuelta.",
         "item.hearty_feast": "Aún caliente. Nadie pregunta cómo.",
         "item.poison_arrows": (
             "Agárralas por las plumas. Solo por las plumas."

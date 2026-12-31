@@ -307,6 +307,15 @@ STRINGS: dict[str, dict[str, str]] = {
             "A reroll never returns the enchantment it replaces; "
             "declining costs nothing."
         ),
+        "help_cartographer": (
+            "The Cartographer ({glyph}) charts the whole floor's "
+            "layout for gold, once — geometry only, like a Scroll "
+            "of Mapping."
+        ),
+        "help_cartographer_ready": (
+            "A charted floor shows walls and halls on the map, "
+            "but no markers; declining costs nothing."
+        ),
         "help_poison": (
             "Poison ticks each turn; regeneration heals first. "
             "Health potions cure poison."
@@ -732,6 +741,43 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "tinker_left": (
             "You step back from the Tinker's bench. He stays ready."
+        ),
+        # The Cartographer (floor-charting choice overlay and log)
+        "cartographer_title": "The Cartographer — chart this floor",
+        "cartographer_arrive": (
+            "A Cartographer (¤) bends over his drafting table! "
+            "He can chart this whole floor — for gold."
+        ),
+        "cartographer_offer": (
+            "1. Pay {cost} gold to chart this floor: walls and "
+            "halls on your map, no markers, and no foe the "
+            "wiser. You have {gold}."
+        ),
+        "cartographer_charted": (
+            "This floor is already fully charted — the "
+            "Cartographer has nothing left to draw. Nothing "
+            "is spent."
+        ),
+        "cartographer_decline": (
+            "Esc declines — nothing is spent and the "
+            "Cartographer stays ready."
+        ),
+        "cartographer_spent": (
+            "The Cartographer's chart is rolled away; he has "
+            "done his work on this floor."
+        ),
+        "cartographer_done": (
+            "The Cartographer charts the floor for {cost} gold "
+            "— walls and halls only, and no foe is the wiser. "
+            "His table goes quiet."
+        ),
+        "cartographer_poor": (
+            "The Cartographer wants {cost} gold; you have "
+            "{gold}. Nothing is spent."
+        ),
+        "cartographer_left": (
+            "You step back from the Cartographer's table. "
+            "He stays ready."
         ),
         # Merchant buy-back (sell mode)
         "shop_switch_to_sell": (
@@ -1168,6 +1214,15 @@ STRINGS: dict[str, dict[str, str]] = {
             "Uma troca nunca devolve o encantamento substituído; "
             "recusar não custa nada."
         ),
+        "help_cartographer": (
+            "O Cartógrafo ({glyph}) mapeia o layout de todo o "
+            "andar por ouro, uma vez — só a geometria, como o "
+            "pergaminho de mapeamento."
+        ),
+        "help_cartographer_ready": (
+            "Um andar mapeado mostra paredes e corredores no "
+            "mapa, mas nenhum marcador; recusar não custa nada."
+        ),
         "help_poison": (
             "Veneno machuca a cada turno; regeneração cura antes. "
             "Poções de cura limpam veneno."
@@ -1593,6 +1648,42 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "tinker_left": (
             "Você se afasta da bancada do Funileiro. Ele continua pronto."
+        ),
+        # O Cartógrafo (escolha de mapear o andar e registro)
+        "cartographer_title": "O Cartógrafo — mapeie este andar",
+        "cartographer_arrive": (
+            "Um Cartógrafo (¤) se debruça sobre sua mesa de "
+            "desenho! Ele pode mapear todo este andar — por ouro."
+        ),
+        "cartographer_offer": (
+            "1. Pague {cost} de ouro para mapear este andar: "
+            "paredes e corredores no seu mapa, sem marcadores, "
+            "e nenhum inimigo percebe. Você tem {gold}."
+        ),
+        "cartographer_charted": (
+            "Este andar já está totalmente mapeado — o "
+            "Cartógrafo não tem mais nada para desenhar. "
+            "Nada é gasto."
+        ),
+        "cartographer_decline": (
+            "Esc recusa — nada é gasto e o Cartógrafo "
+            "continua pronto."
+        ),
+        "cartographer_spent": (
+            "O mapa do Cartógrafo está enrolado; ele já fez "
+            "seu trabalho neste andar."
+        ),
+        "cartographer_done": (
+            "O Cartógrafo mapeia o andar por {cost} de ouro — "
+            "só paredes e corredores, e nenhum inimigo percebe. "
+            "Sua mesa silencia."
+        ),
+        "cartographer_poor": (
+            "O Cartógrafo quer {cost} de ouro; você tem {gold}. "
+            "Nada é gasto."
+        ),
+        "cartographer_left": (
+            "Você se afasta da mesa do Cartógrafo. Ele continua pronto."
         ),
         # Recompra do mercador (modo de venda)
         "shop_switch_to_sell": (
@@ -2065,6 +2156,15 @@ STRINGS: dict[str, dict[str, str]] = {
             "Un cambio nunca devuelve el encantamiento sustituido; "
             "rechazar no cuesta nada."
         ),
+        "help_cartographer": (
+            "El Cartógrafo ({glyph}) dibuja el plano de todo el "
+            "piso por oro, una vez: solo la geometría, como el "
+            "pergamino de mapeo."
+        ),
+        "help_cartographer_ready": (
+            "Un piso dibujado muestra muros y pasillos en el "
+            "mapa, pero ningún marcador; rechazar no cuesta nada."
+        ),
         "help_poison": (
             "El veneno daña cada turno; la regeneración cura primero. "
             "Las pociones de salud curan el veneno."
@@ -2498,6 +2598,42 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "tinker_left": (
             "Te apartas del banco del Remendón. Sigue listo."
+        ),
+        # El Cartógrafo (elección de dibujar el piso y registro)
+        "cartographer_title": "El Cartógrafo — dibuja este piso",
+        "cartographer_arrive": (
+            "¡Un Cartógrafo (¤) se inclina sobre su mesa de "
+            "dibujo! Puede dibujar todo este piso — por oro."
+        ),
+        "cartographer_offer": (
+            "1. Paga {cost} de oro para dibujar este piso: "
+            "muros y pasillos en tu mapa, sin marcadores, y "
+            "ningún enemigo se entera. Tienes {gold}."
+        ),
+        "cartographer_charted": (
+            "Este piso ya está dibujado por completo: el "
+            "Cartógrafo no tiene nada más que trazar. No se "
+            "gasta nada."
+        ),
+        "cartographer_decline": (
+            "Esc rechaza — no se gasta nada y el Cartógrafo "
+            "sigue listo."
+        ),
+        "cartographer_spent": (
+            "El mapa del Cartógrafo está enrollado; ya hizo "
+            "su trabajo en este piso."
+        ),
+        "cartographer_done": (
+            "El Cartógrafo dibuja el piso por {cost} de oro: "
+            "solo muros y pasillos, y ningún enemigo se entera. "
+            "Su mesa queda en silencio."
+        ),
+        "cartographer_poor": (
+            "El Cartógrafo quiere {cost} de oro; tienes "
+            "{gold}. No se gasta nada."
+        ),
+        "cartographer_left": (
+            "Te apartas de la mesa del Cartógrafo. Sigue listo."
         ),
         # Recompra del mercader (modo de venta)
         "shop_switch_to_sell": (
