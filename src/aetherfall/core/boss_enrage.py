@@ -55,11 +55,15 @@ ENRAGE_DEFENSE_BONUS = 1
 def telegraph_in_flight(fighter: Fighter) -> bool:
     """Whether a promised attack is already wound up.
 
-    A wound-up slam/charge, laid gloom marks, or a held ranged aim
-    all resolve with the stats the boss had when they were readied.
+    A wound-up slam/charge, laid gloom marks, kindled ember
+    zones, or a held ranged aim all resolve with the stats the
+    boss had when they were readied.
     """
     return bool(
-        fighter.boss_telegraph_kind or fighter.herald_marks or fighter.aiming
+        fighter.boss_telegraph_kind
+        or fighter.herald_marks
+        or fighter.ember_marks
+        or fighter.aiming
     )
 
 

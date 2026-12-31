@@ -434,6 +434,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "knife.none_left": (
             "You have no {name} left."
         ),
+        # Portal pairs (step-through travel, blocked exit)
+        "portal.enter": (
+            "You step into the portal — and out of its twin, "
+            "across the floor."
+        ),
+        "portal.blocked": (
+            "The portal's twin is blocked — something stands "
+            "where you would step out."
+        ),
         # Secret rooms (draft hint, reveal, door, chest)
         "secret.hint": (
             "A cold draft slips from a crack in a nearby wall..."
@@ -796,6 +805,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "class.pyromancer": "Pyromancer",
         "class.pyromancer.desc": "Fragile ember archer; deeper pack.",
         "class.pyromancer.trait": "ember arrows +{bonus} bow damage",
+        "class.ranger": "Ranger",
+        "class.ranger.desc": "Bow specialist; deadeye aim.",
+        "class.ranger.trait": "deadeye: +1 bow damage, +1 bow range",
         "class.shadow": "Shadow",
         "class.shadow.desc": "Frail assassin; blink start, first strike.",
         "class.shadow.trait": "first strike +3 melee once per floor",
@@ -1274,6 +1286,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "knife.none_left": (
             "Você não tem mais {name}."
         ),
+        # Pares de portais (travessia, saída bloqueada)
+        "portal.enter": (
+            "Você entra no portal — e sai do seu gêmeo, "
+            "do outro lado do andar."
+        ),
+        "portal.blocked": (
+            "O gêmeo do portal está bloqueado — algo está "
+            "onde você sairia."
+        ),
         # Salas secretas (pista da corrente de ar, revelação, porta, baú)
         "secret.hint": (
             "Uma corrente de ar frio escapa de uma fenda "
@@ -1639,6 +1660,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "class.pyromancer": "Piromante",
         "class.pyromancer.desc": "Arqueiro de brasas frágil; mochila maior.",
         "class.pyromancer.trait": "flechas de brasa +{bonus} de dano de arco",
+        "class.ranger": "Patrulheiro",
+        "class.ranger.desc": (
+            "Especialista em arco; mira certeira, longo alcance."
+        ),
+        "class.ranger.trait": (
+            "mira certeira: +1 de dano de arco, +1 de alcance de arco"
+        ),
         "class.shadow": "Sombra",
         "class.shadow.desc": (
             "Assassino frágil; teleporte inicial, primeiro golpe."
@@ -2151,6 +2179,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "knife.none_left": (
             "No tienes más {name}."
         ),
+        # Pares de portales (paso a través, salida bloqueada)
+        "portal.enter": (
+            "Entras en el portal — y sales de su gemelo, "
+            "al otro lado del piso."
+        ),
+        "portal.blocked": (
+            "El gemelo del portal está bloqueado: algo está "
+            "donde saldrías."
+        ),
         # Salas secretas (pista de la corriente, revelación, puerta, cofre)
         "secret.hint": (
             "Una corriente de aire frío se escapa de una grieta "
@@ -2518,6 +2555,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "class.pyromancer": "Piromante",
         "class.pyromancer.desc": "Arquero de brasas frágil; mochila más profunda.",
         "class.pyromancer.trait": "flechas de brasa +{bonus} de daño de arco",
+        "class.ranger": "Explorador",
+        "class.ranger.desc": (
+            "Especialista en arco; puntería certera, largo alcance."
+        ),
+        "class.ranger.trait": (
+            "puntería certera: +1 de daño de arco, +1 de alcance de arco"
+        ),
         "class.shadow": "Sombra",
         "class.shadow.desc": "Asesino frágil; inicio con parpadeo, primer golpe.",
         "class.shadow.trait": "primer golpe +3 cuerpo a cuerpo una vez por piso",

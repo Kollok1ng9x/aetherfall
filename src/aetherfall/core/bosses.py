@@ -1,8 +1,10 @@
 """Boss-specific mechanics beyond the shared stair-ward rules.
 
-The four fifth-level bosses rotate by data ``boss_cycle`` (Aether
+The five fifth-level bosses rotate by ``boss_cycle`` (Aether
 Warden, Pyre Tyrant, Rime Revenant, Gloom Herald — the Herald's
-gloom marks live in core/gloom_herald.py). The Warden poisons from range
+gloom marks live in core/gloom_herald.py — and the Embermancer,
+defined in code in core/embermancer.py, whose ember zones live
+there too). The Warden poisons from range
 and the Tyrant stuns up close; the Revenant is the long-range freezer
 (range 7, lighter shot) with one extra, fully telegraphed trick:
 

@@ -64,6 +64,7 @@ from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
 from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
 from aetherfall.core.combat import Fighter
 from aetherfall.core.doors import LockedDoor
+from aetherfall.core.embermancer import MAX_ZONES as EMBER_MAX_ZONES
 from aetherfall.core.enemy_ai import AI_STATES, BEHAVIORS
 from aetherfall.core.enemy_wave2 import BEHAVIORS as WAVE2_BEHAVIORS
 from aetherfall.core.forge import FORGE_CHOICES, FORGE_MAX_TIER, Forge
@@ -84,6 +85,7 @@ from aetherfall.core.npcs import (
     Npc,
     NpcQuest,
 )
+from aetherfall.core.portals import PortalPair
 from aetherfall.core.sealed_vault import SealedVault
 from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
@@ -178,6 +180,7 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "boss_enrage_triggered": fighter.boss_enrage_triggered,
         "boss_enrage_pending": fighter.boss_enrage_pending,
         "herald_marks": [list(tile) for tile in fighter.herald_marks],
+        "ember_marks": [list(tile) for tile in fighter.ember_marks],
         "is_elite": fighter.is_elite,
         "elite_drop": fighter.elite_drop,
         "elite_drop_claimed": fighter.elite_drop_claimed,
@@ -680,6 +683,34 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         is_boss or not herald_marks,
         f"Save field '{field}' has gloom marks but is not a boss.",
     )
+    # Embermancer zones are additive: older saves load with no
+    # zones pending. Only a boss may carry them.
+    raw_zones = data.get("ember_marks", [])  # type: ignore[union-attr]
+    _require(
+        isinstance(raw_zones, list) and len(raw_zones) <= EMBER_MAX_ZONES,
+        f"Save field '{field}.ember_marks' must be a short list.",
+    )
+    ember_marks: list[tuple[int, int]] = []
+    for entry in raw_zones:  # type: ignore[union-attr]
+        _require(
+            isinstance(entry, list)
+            and len(entry) == 2
+            and all(
+                isinstance(value, int) and not isinstance(value, bool)
+                and -1 <= value <= MAX_GRID_DIMENSION
+                for value in entry
+            ),
+            f"Save field '{field}.ember_marks' must hold [x, y] tiles.",
+        )
+        ember_marks.append((entry[0], entry[1]))
+    _require(
+        len(set(ember_marks)) == len(ember_marks),
+        f"Save field '{field}.ember_marks' has duplicate tiles.",
+    )
+    _require(
+        is_boss or not ember_marks,
+        f"Save field '{field}' has ember zones but is not a boss.",
+    )
     # Champion fields are additive: older saves load with no
     # champions. A champion is never also boss or elite.
     is_champion = _as_bool(data.get("is_champion", False), f"{field}.is_champion")  # type: ignore[union-attr]
@@ -910,6 +941,7 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         boss_enrage_triggered=boss_enrage_triggered,
         boss_enrage_pending=boss_enrage_pending,
         herald_marks=tuple(herald_marks),
+        ember_marks=tuple(ember_marks),
         is_elite=is_elite,
         elite_drop=elite_drop,
         elite_drop_claimed=_as_bool(
@@ -1516,6 +1548,47 @@ def gamblers_chest_from_dict(
         glyph=glyph,  # type: ignore[arg-type]
         color=_as_color(data.get("color", [190, 90, 230]), f"{field}.color"),  # type: ignore[union-attr]
         played=_as_bool(data.get("played", False), f"{field}.played"),  # type: ignore[union-attr]
+    )
+
+
+def portal_pair_to_dict(pair: PortalPair) -> JsonObject:
+    return {
+        "first": list(pair.first),
+        "second": list(pair.second),
+        "name": pair.name,
+        "glyph": pair.glyph,
+        "color": list(pair.color),
+    }
+
+
+def portal_pair_from_dict(
+    data: JsonObject | None, field: str = "portals"
+) -> PortalPair | None:
+    """This floor's portal pair, or None (additive field).
+
+    The two gates must be distinct tiles, so a hand-edited save
+    cannot fold the pair into a single self-linked gate.
+    """
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    glyph = data.get("glyph", "Θ")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    first = _as_position(data.get("first"), f"{field}.first")  # type: ignore[union-attr]
+    second = _as_position(data.get("second"), f"{field}.second")  # type: ignore[union-attr]
+    _require(
+        first != second,
+        f"Save field '{field}' must name two distinct tiles.",
+    )
+    return PortalPair(
+        first=first,  # type: ignore[arg-type]
+        second=second,  # type: ignore[arg-type]
+        name=_as_str(data.get("name", "Portal"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [64, 224, 208]), f"{field}.color"),  # type: ignore[union-attr]
     )
 
 

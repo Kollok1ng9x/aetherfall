@@ -116,6 +116,10 @@ _COLORBLIND_ENEMIES: dict[str, Color] = {
     # violet and the warden's reddish purple; the hooded silhouette,
     # G glyph, and BOSS label carry the rest.
     "gloom_herald": (130, 120, 215),
+    # Burnt amber: darker and browner than the imp's Okabe–Ito
+    # orange and the tyrant's deep vermillion; the brazier-crowned
+    # silhouette, E glyph, and BOSS label carry the rest.
+    "embermancer": (200, 120, 20),
 
     # Amber-brown: the chest it pretends to be; fangs and the M
     # glyph carry the rest.
@@ -244,6 +248,7 @@ _HIGH_CONTRAST_ENEMIES: dict[str, Color] = {
     "pyre_tyrant": (255, 0, 0),
     "frost_revenant": (0, 255, 255),
     "gloom_herald": (150, 130, 255),
+    "embermancer": (255, 140, 0),
     "null_sovereign": (255, 255, 128),
 
     "thornback_beetle": (255, 215, 0),
@@ -371,6 +376,13 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_tinker": (215, 155, 95),
 
 
+        # Teal for the portal pair: no other board feature
+        # wears it, and the Θ glyph + ring silhouette carry
+        # the rest. Both gates share the one color — the pair
+        # reads as a pair.
+        "portal": (64, 224, 208),
+        "minimap_portal": (64, 224, 208),
+
         "campfire": (255, 150, 60),
         "minimap_campfire": (255, 150, 60),
 
@@ -451,6 +463,13 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_tinker": _BLUE,
 
 
+        # Sky blue for the portal pair; the Θ glyph and the
+        # hourglass minimap silhouette (nothing like the ward
+        # shrine's triangle) carry the meaning. Both gates
+        # share the one color — the pair reads as a pair.
+        "portal": _SKY_BLUE,
+        "minimap_portal": _SKY_BLUE,
+
         # Orange: warm like fire, distinct from shrine green/blue;
         # flame silhouette + c glyph + pentagon marker carry it too.
         "campfire": _ORANGE,
@@ -526,6 +545,11 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "tinker": (100, 200, 255),
         "minimap_tinker": (100, 200, 255),
 
+
+        # Cyan for the portal pair; the Θ glyph and hourglass
+        # marker carry the meaning. Both gates share it.
+        "portal": (0, 255, 255),
+        "minimap_portal": (0, 255, 255),
 
         "campfire": (255, 140, 0),
         "minimap_campfire": (255, 140, 0),

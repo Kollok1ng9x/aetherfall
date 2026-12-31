@@ -1,4 +1,4 @@
-"""Hero classes: five conservative run-start trade-offs.
+"""Hero classes: six conservative run-start trade-offs.
 
 The Wanderer is deliberately identical to the pre-class hero
 (40 HP, attack 8, defense 2, speed 10, one health potion, a short
@@ -19,6 +19,11 @@ visible weakness rather than being strict upgrades:
   the nearest other enemy within 2 tiles for half the hit's
   damage (round down, minimum 1), once per kill, never chaining
   further (see ``core/chain_lightning.py``).
+* Ranger — the bow specialist: a fast, thin-skinned archer with
+  the deepest quiver and a soft melee hit, whose Deadeye trait
+  adds +1 bow damage and +1 bow range to every shot (the same
+  ``bow_damage_bonus`` the Pyromancer carries, plus a range
+  bonus applied where the Longshot talent adds its own).
 
 Classes never change dungeon generation, enemy scaling, item
 placement, or difficulty numbers. The same seed and difficulty
@@ -49,6 +54,10 @@ class HeroClass:
     armor_bonus: int = 0
     # Added to the short bow's damage value on a legal shot.
     bow_damage_bonus: int = 0
+    # Added to the carried bow's range wherever a legal shot is
+    # judged (applied in ``Game.bow`` beside the Longshot talent,
+    # so target lists and target cycling agree).
+    bow_range_bonus: int = 0
     # Added to the difficulty's descend healing.
     descend_heal_bonus: int = 0
     # Added to the first bump-attack melee hit on each floor
@@ -85,6 +94,11 @@ class HeroClass:
             )
         if self.key == "stormcaller":
             return "kills arc half damage within 2 tiles"
+        if self.key == "ranger":
+            return (
+                f"deadeye: +{self.bow_damage_bonus} bow damage, "
+                f"+{self.bow_range_bonus} bow range"
+            )
         return "balanced, no trait bonus"
 
 
@@ -179,12 +193,34 @@ HERO_CLASSES: dict[str, HeroClass] = {
         ),
         chain_arc_divisor=2,
     ),
+    "ranger": HeroClass(
+        key="ranger",
+        label="Ranger",
+        description="Bow specialist; deadeye aim.",
+        # The signature is paid for like the other specialists:
+        # defense 1 and 36 HP (Pyromancer/Stormcaller fragility),
+        # a soft melee attack of 7, traded for duelist speed 11,
+        # the deepest quiver (20 arrows), and Deadeye — +1 bow
+        # damage and +1 bow range on every shot.
+        max_hp=36,
+        attack=7,
+        defense=1,
+        speed=11,
+        starting_items=(
+            ("health_potion", 1),
+            ("short_bow", 1),
+            ("arrows", 20),
+        ),
+        bow_damage_bonus=1,
+        bow_range_bonus=1,
+    ),
 }
 
 DEFAULT_HERO_CLASS = "wanderer"
-# Menu order for the run-start selection (keys 4/5/6/7/8).
+# Menu order for the run-start selection (keys 4/5/6/7/8/9).
 HERO_CLASS_ORDER = (
-    "wanderer", "warden", "pyromancer", "shadow", "stormcaller"
+    "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
+    "ranger",
 )
 
 

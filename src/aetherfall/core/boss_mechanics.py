@@ -65,6 +65,10 @@ ADD_KEYS: dict[tuple[str, int], tuple[str, str]] = {
     # with, then its chanting cultists and a bone usher.
     ("gloom_herald", 2): ("cave_bat", "cultist"),
     ("gloom_herald", 3): ("cultist", "skeleton_archer"),
+    # The Embermancer's kindling: its own imps first, then an imp
+    # and a cultist to chant over the pyre.
+    ("embermancer", 2): ("ember_imp", "ember_imp"),
+    ("embermancer", 3): ("ember_imp", "cultist"),
 }
 FALLBACK_ADDS = ("goblin_skirmisher", "goblin_skirmisher")
 # Never flood the floor: phase adds are skipped while this many

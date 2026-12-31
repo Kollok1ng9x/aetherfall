@@ -68,6 +68,12 @@ class Fighter:
     # start of its next turn. Empty when nothing is pending; only
     # the Herald ever carries marks. Saved additively.
     herald_marks: tuple[tuple[int, int], ...] = ()
+    # Embermancer zones (core/embermancer.py): the cross of floor
+    # tiles the Embermancer has kindled around the hero, erupting
+    # at the start of its next turn. Empty when nothing is
+    # pending; only the Embermancer ever carries zones. Saved
+    # additively.
+    ember_marks: tuple[tuple[int, int], ...] = ()
     # Elite variant (see core/elites.py): scaled stats, prefixed name,
     # star marker, and a guaranteed drop. ``elite_drop`` names the item
     # key dropped on death; ``elite_drop_claimed`` makes the drop

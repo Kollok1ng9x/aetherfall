@@ -141,6 +141,16 @@ LORE: dict[str, dict[str, str]] = {
             "\"Then ring it yourself,\" the Herald sighs, "
             "\"when your turn comes.\""
         ),
+        "boss.embermancer.arrival": (
+            "The Embermancer raises its brazier high: "
+            "\"Stand still, little moth. "
+            "The floor is already burning.\""
+        ),
+        "boss.embermancer.defeat": (
+            "The brazier tips and gutters out. "
+            "\"Cold,\" the Embermancer whispers. "
+            "\"So cold, so soon.\""
+        ),
         "boss.null_sovereign.arrival": (
             "The Null Sovereign inclines its crown: "
             "\"Twenty floors. How persistent. How brief.\""
@@ -308,6 +318,16 @@ LORE: dict[str, dict[str, str]] = {
             "\"Então toque você mesmo\", suspira o Arauto, "
             "\"quando chegar a sua vez.\""
         ),
+        "boss.embermancer.arrival": (
+            "O Mago das Brasas ergue seu braseiro bem alto: "
+            "\"Fique parado, mariposinha. "
+            "O chão já está queimando.\""
+        ),
+        "boss.embermancer.defeat": (
+            "O braseiro tomba e se apaga. "
+            "\"Frio\", sussurra o Mago das Brasas. "
+            "\"Tão frio, tão cedo.\""
+        ),
         "boss.null_sovereign.arrival": (
             "O Soberano Nulo inclina a coroa: "
             "\"Vinte andares. Que persistência. Que brevidade.\""
@@ -474,6 +494,16 @@ LORE: dict[str, dict[str, str]] = {
             "La campana se apaga a mitad del tañido. "
             "\"Tócala tú, entonces\", suspira el Heraldo, "
             "\"cuando llegue tu turno.\""
+        ),
+        "boss.embermancer.arrival": (
+            "El Mago de las Brasas alza su brasero bien alto: "
+            "\"Quédate quieto, polillita. "
+            "El suelo ya está ardiendo.\""
+        ),
+        "boss.embermancer.defeat": (
+            "El brasero se vuelca y se apaga. "
+            "\"Frío\", susurra el Mago de las Brasas. "
+            "\"Tan frío, tan pronto.\""
         ),
         "boss.null_sovereign.arrival": (
             "El Soberano Nulo inclina su corona: "
