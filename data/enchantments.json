@@ -45,6 +45,18 @@
       "suffix": "+1",
       "weight": 3
     },
+    "riftbrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "20% chance on a melee hit to rift the foe to a random tile within 5 (bosses are too heavy to move)",
+      "min_level": 4,
+      "prefix": "Riftbrand",
+      "rift_chance": 0.2,
+      "rift_range": 5,
+      "score_bonus": 1,
+      "weight": 2
+    },
     "stormbrand": {
       "applies_to": [
         "melee_weapon"
