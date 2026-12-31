@@ -33,6 +33,19 @@
       "suffix": "+1",
       "weight": 3
     },
+    "stormbrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "20% chance on a melee hit to arc 4 lightning damage to a nearby foe",
+      "min_level": 4,
+      "prefix": "Stormbrand",
+      "score_bonus": 1,
+      "storm_chance": 0.2,
+      "storm_damage": 4,
+      "storm_range": 3,
+      "weight": 2
+    },
     "thorns": {
       "applies_to": [
         "armor"
