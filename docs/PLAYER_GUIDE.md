@@ -21,7 +21,15 @@ seed are recorded so the run can be shared or retried.
 The dungeon is seeded: the same seed and difficulty always produce
 the same floors. Press **S** on the menu to enter a seed, or **D**
 for the daily seed (today's date as `YYYYMMDD`, the same dungeon for
-everyone that day).
+everyone that day). "Today" is your local date: no clock is
+consulted anywhere else, so players in other time zones may be on
+a different daily than you. Each date also carries one rotating
+challenge modifier (half max HP, no healing potions, double elite
+chance, or an extra enemy per room), the same for everyone that
+day. A finished daily's end-of-run summary names it a daily run
+with its date, and the records screen shows today's daily status —
+not attempted yet, your best depth, or a victory — alongside the
+best daily result per past date.
 
 ## How a turn works
 
@@ -155,9 +163,11 @@ From level 3, any non-boss enemy can spawn **elite** (star marker,
 `Elite` name prefix): much tougher, always drops a health potion,
 and rolls one affix — Vampiric (heals for half the damage it deals),
 Thorned (melee attackers take 1 thorn damage), Swift (an extra
-movement tile, never an extra attack), Armored (+2 defense), or
+movement tile, never an extra attack), Armored (+2 defense),
 Explosive (its corpse bursts on the marked tiles 2 turns after
-death — move clear). Inspect (L) explains the affix in game.
+death — move clear), or Barbed (half the damage it takes from melee
+hits is reflected back at you, blunted by your armor, max 5 per
+hit — shoot it from range instead). Inspect (L) explains the affix in game.
 
 ## Items
 

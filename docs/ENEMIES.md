@@ -25,8 +25,11 @@ How to read the columns:
   guaranteed health-potion drop. Each elite also rolls one **affix**
   — Vampiric (heals for half the damage it deals), Thorned (melee
   attackers take 1 thorn damage), Swift (an extra movement tile per
-  turn, never an extra attack), Armored (+2 defense), or Explosive
-  (its corpse bursts on the marked tiles 2 turns after death) —
+  turn, never an extra attack), Armored (+2 defense), Explosive
+  (its corpse bursts on the marked tiles 2 turns after death), or
+  Barbed (half the damage it takes from melee hits is reflected
+  back at the attacker, blunted by their armor, max 5 per hit —
+  ranged attacks are safe) —
   named in its name (`Vampiric Elite Goblin Skirmisher`), shown by a
   shape badge on its ring, and explained in the inspect overlay. In
   exchange, an affixed elite keeps only part of the plain elite
