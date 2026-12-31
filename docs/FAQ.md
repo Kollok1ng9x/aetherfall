@@ -124,8 +124,9 @@ remapped, so a remap can never lock run start.
   **F4** cycles effects intensity (100/50/0).
 - **C** cycles palettes (default, colorblind-friendly, high contrast);
   **T** toggles the large-text HUD; **F10** cycles animation speed.
-- **F12** exports the log as plain text, handy for screen readers and
-  bug reports.
+- **Menu** exports the log as plain text, handy for screen readers and
+  bug reports; **F12** saves a screenshot of the current frame as a
+  PNG in `~/.aetherfall/screenshots/`.
 - `AETHERFALL_RENDERER=shapes` switches to the flat shapes-and-glyphs
   renderer; rules and readability signals are the same.
 
@@ -180,7 +181,7 @@ each of these and how to test visual and balance changes.
 Use the bug report template and include the seed and difficulty if you
 know them — generation is deterministic, so the seed reproduces the
 exact dungeon. The version (`aetherfall --version`), what you expected,
-what happened, and a log export (**F12**) or screenshot all help.
+what happened, and a log export (**Menu**) or an **F12** screenshot all help.
 
 ### What license is the game under?
 

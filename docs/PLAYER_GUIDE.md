@@ -72,7 +72,7 @@ shows your active bindings.
 | F7 / PrintScreen | Lore page / codex (Tab flips codex pages) |
 | C / T / M | Palette / large text / mute |
 | F2 / F3 / F4 / F6 | Lighting / reduced motion / effects / brightness |
-| F10 / F11 / F12 | Animation speed / fullscreen / export log |
+| F10 / F11 / F12 | Animation speed / fullscreen / screenshot (PNG to `~/.aetherfall/screenshots/`) |
 | F5 / F9 | Save / load |
 | R | Restart (back to the menu) |
 | Esc | Cancel targeting/dash, close overlays |
@@ -182,6 +182,7 @@ automatically and drop what they replaced.
 | Regeneration Potion | +2 HP/turn for 5 turns (E) |
 | Short Bow + Arrows | 5 damage, range 6, poison-tipped; 1 arrow per shot (Tab/F) |
 | Dagger / Sword / Axe | +1 / +2 / +3 melee attack when equipped |
+| Short Spear / Spear / War Spear | +1 / +1 / +2 melee attack, **Reach 2**: bump toward an enemy two tiles away in a straight (non-diagonal) line to strike it without moving; the tile between must be clear. Reach counts toward a weapon's equip value, so a spear and its band's classic weapon are sidegrades — damage versus reach |
 | Leather Armor / Chainmail / Plate Armor | +1 / +2 / +3 defense when equipped |
 | Stun Bomb | Range 6; victim loses its next action (G) |
 | Frost Bomb | Range 6; freezes for 2 actions, shatters on damage (X) |
