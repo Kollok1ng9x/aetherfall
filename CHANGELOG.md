@@ -6,6 +6,47 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-31
+
+### Added
+
+- **Regenerating elite affix** — a seventh affix joins the pool
+  on the same terms as its peers (equal weight, the conservative
+  affixed stat trade, a distinct cross badge on the elite ring).
+  The elite mends 2 HP at the start of each of its turns, never
+  above max HP and never on the turn it spawns. Poison or venom
+  in its veins holds the mending shut while the dose lasts — the
+  poison-tipped bow is the natural counter. A mend that actually
+  restores HP shows as a heal floater and a log line; a bearer at
+  full HP stays silent. Saves are additive: older saves load
+  with no regen parameters.
+- **Secret rooms, counted and translated**: secret rooms (level
+  2+, hidden behind a fake wall since they were introduced) now
+  feed the run stats — discovering one, by inspecting beside the
+  wall or by bumping it open, increments a counter the
+  end-of-run summary shows as "Secret rooms found". Their log
+  lines (the cold-draft hint, the inspect reveal, the door
+  grinding open, the treasure cache, and the mimic) are
+  localized in English, Portuguese, and Spanish, and the player
+  guide's dungeon section documents them. The rooms themselves
+  are unchanged: the same seeds hide the same secrets, found
+  the same ways, and older saves load as before.
+- **Scroll of Mapping** — a quiet counterpart to the Scroll of
+  Reveal. Reading it (from the use-item overlay, costing the
+  usual turn) charts the whole floor's layout on the minimap —
+  walls and halls only. The chart lives in its own per-floor
+  memory, separate from explored memory, so nothing else
+  surfaces with it: no stairs, door, shrine, chest, or merchant
+  markers, hidden traps stay hidden, no foe is alerted, and the
+  main board's dimmed memory, click-to-move, and companion
+  hints are untouched. A floor already fully charted refuses
+  the scroll and keeps it. It joins the wave-2 consumable
+  rotation on floors from level 2, the merchant stocks it from
+  level 3 at 30 gold, and the codex and item flavor cover it in
+  English, Portuguese, and Spanish. Saves are additive: the
+  chart is saved as `mapped_tiles`, so a mid-floor save keeps
+  it, and older saves load uncharted.
+
 ## [0.47.0] - 2026-12-31
 
 ### Added
