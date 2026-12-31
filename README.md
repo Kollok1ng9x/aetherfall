@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.57.0). Descend floor by floor, fight what
+> Status: early development (v0.58.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -573,10 +573,12 @@ actively looked after:
   validated by the deterministic simulation in
   `tools/balance_sim.py`. The HUD shows the difficulty and saves
   preserve it
-- **Hero classes:** six run-start classes — Wanderer (the classic
-  hero), Warden, Pyromancer, Shadow, Stormcaller, and the Ranger,
+- **Hero classes:** seven run-start classes — Wanderer (the classic
+  hero), Warden, Pyromancer, Shadow, Stormcaller, the Ranger,
   a bow specialist whose Deadeye trait adds +1 bow damage and
-  +1 bow range — each a trade-off rather than a strict upgrade,
+  +1 bow range, and the Paladin, a shielded guardian whose Aegis
+  renews a damage-absorbing shield pool every floor — each a
+  trade-off rather than a strict upgrade,
   with per-class best-run records; the same seed builds the same
   dungeon for every class
 - **Minimap:** the HUD corner maps explored tiles (visible ones

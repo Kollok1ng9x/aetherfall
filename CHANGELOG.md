@@ -6,6 +6,74 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-31
+
+### Added
+
+- **Reaperbrand** — a seventh proc weapon enchantment, peer to
+  Frostbrand, Stormbrand, Venombrand, Voidbrand, Dawnbrand, and
+  Riftbrand: from level 4, elite/boss/vault drops, the Forge
+  Shrine, and the Tinker's reroll pool can all carry it (it
+  joins both pools through the shared `choose_enchantment`
+  pick, like every enchantment). Where the other brands hurt,
+  mark, heal from, or move the struck foe, Reaperbrand finishes
+  it: each melee hit through the bump/reach funnel that leaves
+  its target alive but at or under 20% of its max HP has a 50%
+  chance to execute it. Above the line the roll is never
+  consulted and the target is safe whatever it would have
+  drawn; a killing hit needs no execution. An execution is not
+  a removal — the target's HP is set to zero inside the funnel,
+  ahead of the other per-hit brands (an executed foe takes no
+  freeze, poison, weaken, or rift with it), and the funnel's
+  ordinary kill handling does the rest: kill counting, XP,
+  drops, the codex, and the boss-defeat check all fire exactly
+  as for a damage kill, and the on-kill brands (lifesteal,
+  Dawnbrand) and the Stormcaller's chain lightning treat the
+  fall the same way. Bosses are executed like anyone else, at
+  the same chance: boss death already flows through this one
+  path, the phase and enrage checks only ever look at a living
+  boss (so neither can trigger post-mortem), and the defeat
+  check clears any pending telegraph — gloom and ember marks
+  included — before it can erupt. The roll rides its own
+  seeded stream (level seed + 49, mixed with turn count and
+  target tile like the other brand rolls), so save/reload can
+  never re-roll a hit. Item, fighter, and save fields are
+  additive; older saves load unenchanted. The Tinker's weapon
+  write-back and the Forge Shrine imbue snapshot the reaper
+  chance and threshold too, so a strip or reroll never leaves
+  a stale proc behind.
+- **Wishing Well** — a new floor feature (level 3+, 25% of
+  non-boss floors, own RNG stream at level seed + 49, so no
+  seed's layout or spawns move): a stone ring of still water
+  (`°` glyph, droplet marker on the minimap, gray once dry).
+  Stepping onto it offers a wish for 25 + 5 gold per depth,
+  or walking away free — the well stays ready. The blessing
+  is drawn when the floor is generated and saved with the
+  well, so reloading can never re-roll it: one of healing
+  (a health potion's 15 HP), the Regeneration, Adrenaline,
+  or Thorns statuses at their data values, a bundle of 8
+  arrows, or a charting of the whole floor (the Scroll of
+  Mapping's mechanism) — every entry an effect the game
+  already had, applied through its real system. One wish
+  per well, then it runs dry. Unlike the Gambler's Chest,
+  the well is not a gamble: the gold always buys a
+  blessing, and only the blessing's kind is unknown. Wishes
+  are counted on the end-of-run summary.
+- **Seventh hero class: the Paladin** — the shielded guardian
+  (HP 44, attack 7, defense 3, speed 8; potion, short bow, 8
+  arrows, ward charm). Its passive **Aegis** begins every floor
+  by setting the hero's shield pool — the ordinary Fighter
+  shield that absorbs melee and arc damage — to 5, +1 per 5
+  depths; a new floor refreshes to the formula value and never
+  stacks. Full sprite identity (great helm, sun emblem, war
+  banner, blessed longsword, sunburst cloak, cross badge)
+  across all three palettes, en/pt/es strings, class records,
+  and save round-trip of the mid-floor shield. Every digit key
+  is a fixed menu key, so the Paladin is the seventh class row
+  ("10. Paladin"), picked with the arrow keys or a tap; 4-9
+  still pick the first six classes and `--class paladin` works
+  as before.
+
 ## [0.57.0] - 2026-12-31
 
 ### Added
