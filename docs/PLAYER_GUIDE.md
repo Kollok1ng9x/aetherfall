@@ -144,6 +144,35 @@ Both abilities are shared by every class (only the names change):
 
 Difficulty scales numbers only; the rules are identical.
 
+## Ascension
+
+Ascension is an opt-in ladder above your chosen difficulty,
+picked with **+** / **-** on the run-start menu (or the
+`--ascension` launch flag). Tier 0 is the classic game; each
+higher tier adds one more modifier on top of all the tiers below
+it, and tiers unlock as your best recorded depth grows (tier 1
+at depth 5, then one every 5 depths). Best runs are recorded per
+difficulty *and* per tier. The dungeon itself never changes —
+the same seed builds the same floors at every tier; only the
+numbers move.
+
+1. **Thick Hides** (depth 5) — enemies have +2 HP.
+2. **Scarce Mercy** (depth 10) — descending heals 1 less; one
+   fewer guaranteed healing potion.
+3. **Elite Surge** (depth 15) — elites are more common (+8%).
+4. **Heavy Blows** (depth 20) — enemies and bosses hit for +1
+   damage.
+5. **Sovereign Deep** (depth 25) — bosses have +20% HP; extra
+   spawns start a level earlier.
+6. **Bitter Draughts** (depth 30) — healing potions restore 20%
+   less.
+7. **Fading Light** (depth 35) — your vision radius is 1 less.
+   The lost sight is taken after the darkness caps, so it stacks
+   with the Darkness event, the Gloom curse, and Eternal Night
+   weeks (a darkness floor is seen at radius 4, not 5) — but your
+   sight never drops below a radius of 2, and the Aether Lens
+   still reaches past it.
+
 ## Bosses
 
 Every fifth floor (5, 10, 15, …) a boss seals the stairs. The
@@ -319,8 +348,14 @@ automatically and drop what they replaced.
   or walk away free and leave it ready. The roll is fixed when
   the floor is made: it can pay back triple, half again, or your
   stake — or keep your gold, and the worst roll also curses you
-  (Fatigue: -2 defense for 4 turns). It is never a mimic; mimics
-  only ever guard secret-room caches.
+  (Fatigue: -2 defense for 4 turns). It is never a mimic.
+- **Mimic chests** (level 5+): a boss chest or a cursed floor's
+  extra chest can be a mimic in disguise (about 1 in 12). It
+  looks exactly like a real chest until you step onto it — then
+  it sprouts teeth, knocks you back a tile, and fights for the
+  loot inside. Kill it and the real chest remains where it
+  fell, holding everything it would have paid. Its bite grows
+  with depth, so a deep mimic is a real fight, never a boss.
 - **Portals** (level 3+, some non-boss floors): a linked pair of
   gates (`Θ`) stands in two different rooms. Step onto one gate
   and you step out of its twin in the same move — the turn is
@@ -352,6 +387,12 @@ automatically and drop what they replaced.
   turns. Bosses resist at half chance, hitting a frozen foe
   shatters the ice, and a thawed foe always gets a turn before
   it can freeze again, so a freeze is a breather, never a lock.
+  Another offer is **Stormbrand** (weapons, level 4+): a 20%
+  chance on each melee hit — spear reach included — to arc 4
+  lightning damage to the nearest other foe within 3 tiles of
+  the one you struck. The damage is flat (armor does not reduce
+  it, though a shield-bearer's shield absorbs it), and against
+  a lone foe nothing arcs at all.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
