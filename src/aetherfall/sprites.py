@@ -58,8 +58,8 @@ pauldrons, scale diamonds) and items carry glints and material
 shading; every shade derives from the palette color, so silhouettes
 and the colorblind remap are unchanged and shapes mode is untouched.
 Per-class hero sprites (math/table in ``core/class_sprites.py``):
-Wanderer/Warden/Pyromancer/Shadow/Stormcaller/Ranger each get
-their own cloak tint and
+Wanderer/Warden/Pyromancer/Shadow/Stormcaller/Ranger/Paladin each
+get their own cloak tint and
 pattern, body silhouette, headwear, emblem, off-hand prop, signature
 weapon, and class-styled dagger/sword/axe tiers; shapes mode keeps
 the ``H`` glyph and adds a shape-coded class badge.
@@ -195,6 +195,7 @@ from aetherfall.core.visuals import (
     torch_flicker,
     wall_faces,
 )
+from aetherfall.core.wishing_well import WishingWell
 
 RENDERER_SPRITES = "sprites"
 RENDERER_SHAPES = "shapes"
@@ -3035,6 +3036,72 @@ def draw_gamblers_chest(
     )
 
 
+def draw_wishing_well(
+    screen: pygame.Surface,
+    well: WishingWell,
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """The Wishing Well: a stone ring of water that grants a wish.
+
+    A squat circular well — a gray stone rim around bright
+    water (the ``wishing_well`` semantic color) with a single
+    sparkle on the surface. Once a wish is made the water is
+    gone: the ring stands dim around a dark, dry bottom, so
+    ready vs spent never depends on color alone. ``°`` glyph
+    in shapes mode. Only explored wells are ever passed here.
+    """
+    center = _center(well.position, tile)
+    base = semantic_color(palette, "wishing_well")
+    color = dim(base, 2) if dimmed or well.spent else base
+    stone = dim(color, 2)
+    if mode == RENDERER_SPRITES:
+        try:
+            # Stone rim: a thick ring; the inside is water
+            # while the well is ready, dry dark once spent.
+            pygame.draw.circle(screen, stone, center, tile // 2 - 2)
+            pygame.draw.circle(
+                screen, COLOR_OUTLINE, center, tile // 2 - 2, 1
+            )
+            if well.spent:
+                pygame.draw.circle(
+                    screen, COLOR_OUTLINE, center, tile // 2 - 7
+                )
+                # A crack across the dry bottom.
+                pygame.draw.line(
+                    screen, stone,
+                    (center[0] - 4, center[1] - 3),
+                    (center[0] + 3, center[1] + 4), 1,
+                )
+            else:
+                pygame.draw.circle(screen, color, center, tile // 2 - 7)
+                pygame.draw.circle(
+                    screen, _lit(color, 1.4), center, tile // 2 - 7, 1
+                )
+                # One sparkle riding the water's surface.
+                pygame.draw.circle(
+                    screen, _lit(color, 1.6),
+                    (center[0] - 3, center[1] - 3), 1,
+                )
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.circle(screen, dim(color, 2), center, tile // 2 - 2)
+    pygame.draw.circle(screen, color, center, tile // 2 - 2, 2)
+    if not well.spent:
+        pygame.draw.circle(screen, color, center, tile // 2 - 7, 1)
+    glyph = font.render(well.glyph, True, color)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2,
+         center[1] - glyph.get_height() // 2),
+    )
+
+
 def draw_portal(
     screen: pygame.Surface,
     pair: PortalPair,
@@ -5056,6 +5123,15 @@ def _hero_body_points(profile, x: int, y: int):
             (x - 6, y - 4), (x + 6, y - 3), (x + 8, y + 9),
             (x + 1, y + 11), (x - 4, y + 8), (x - 8, y + 10),
         ]
+    if profile.key == "paladin":
+        # Tall squared bulwark: high straight shoulders and a
+        # notched hem — a wall standing upright, where the Warden
+        # is a trapezoid that leans into the blow.
+        return [
+            (x - 8, y - 4), (x + 8, y - 4), (x + 9, y + 10),
+            (x + 3, y + 10), (x, y + 8), (x - 3, y + 10),
+            (x - 9, y + 10),
+        ]
     return [(x, y - 4), (x + 8, y + 10), (x - 8, y + 10)]
 
 
@@ -5107,6 +5183,17 @@ def _draw_cloak_pattern(screen, profile, colors, x: int, y: int) -> None:
                     (x + dash_x + 2, y + row_y), (x + dash_x, y + row_y + 2),
                     1,
                 )
+    elif profile.cloak_pattern == "sunburst":
+        # Rays fanning from the chest to the hem: the aegis sun
+        # worn down the whole fall of the cloak.
+        for tip_x, tip_y in ((-7, 10), (-3, 11), (0, 11), (3, 11), (7, 10)):
+            pygame.draw.line(
+                screen, colors.accent,
+                (x, y + 2), (x + tip_x, y + tip_y), 1,
+            )
+        pygame.draw.line(
+            screen, colors.trim, (x - 5, y + 6), (x + 5, y + 6), 1
+        )
     else:  # Wanderer chevrons.
         pygame.draw.lines(
             screen, colors.trim, False,
@@ -5158,6 +5245,20 @@ def _draw_class_emblem(screen, emblem: str, center, colors, cutout) -> None:
         pygame.draw.polygon(screen, COLOR_OUTLINE, head, 1)
         pygame.draw.line(screen, colors.accent, (x - 4, y + 1), (x - 1, y + 2), 1)
         pygame.draw.line(screen, colors.accent, (x - 1, y + 4), (x - 2, y + 1), 1)
+    elif emblem == "sun":
+        # A radiant sun: bright core and eight short rays, the
+        # aegis mark — reads as a starburst, never as the Warden's
+        # shield outline.
+        pygame.draw.circle(screen, colors.accent, (x, y), 2)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x, y), 2, 1)
+        for dx, dy in (
+            (0, -4), (3, -3), (4, 0), (3, 3),
+            (0, 4), (-3, 3), (-4, 0), (-3, -3),
+        ):
+            pygame.draw.line(
+                screen, colors.trim,
+                (x + dx * 3 // 4, y + dy * 3 // 4), (x + dx, y + dy), 1,
+            )
     else:  # Compass rose.
         pygame.draw.circle(screen, colors.trim, (x, y), 3, 1)
         pygame.draw.line(screen, colors.accent, (x, y - 3), (x, y + 3), 1)
@@ -5245,6 +5346,24 @@ def _draw_hero_offhand(screen, profile, colors, x: int, y: int) -> None:
                 screen, colors.accent,
                 (x + shaft_x + 1, y + top + 2), (x + shaft_x, y + top), 1,
             )
+    elif profile.offhand == "banner":
+        # A war banner on a tall pole at the back: dark pole, a
+        # cloak-colored pennon with a trim cross near the top.
+        pygame.draw.line(
+            screen, COLOR_WOOD, (x - 11, y - 12), (x - 11, y + 11), 2
+        )
+        pennon = [
+            (x - 11, y - 12), (x - 4, y - 10), (x - 11, y - 7),
+        ]
+        pygame.draw.polygon(screen, colors.cloak, pennon)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, pennon, 1)
+        pygame.draw.line(
+            screen, colors.trim, (x - 9, y - 11), (x - 9, y - 8), 1
+        )
+        pygame.draw.line(
+            screen, colors.trim, (x - 10, y - 10), (x - 7, y - 10), 1
+        )
+        pygame.draw.circle(screen, colors.accent, (x - 11, y - 13), 1)
 
 
 def _draw_hero_head(screen, profile, colors, hero_color, x: int, y: int) -> None:
@@ -5350,6 +5469,31 @@ def _draw_hero_head(screen, profile, colors, hero_color, x: int, y: int) -> None
         pygame.draw.line(screen, colors.trim, (x + 2, y - 11), (x + 7, y - 16), 2)
         pygame.draw.line(screen, colors.accent, (x + 3, y - 12), (x + 8, y - 15), 1)
         pygame.draw.line(screen, colors.accent, (x + 4, y - 10), (x + 8, y - 13), 1)
+    elif profile.headwear == "great_helm":
+        # A tall great helm: flat-topped steel crown down to the
+        # chin, read by its cross-shaped sight slit — taller and
+        # boxier than the Warden's flat cap and cheek guards.
+        pygame.draw.polygon(
+            screen, COLOR_STEEL,
+            [(x - 6, y - 3), (x - 6, y - 13), (x + 6, y - 13),
+             (x + 6, y - 3)],
+        )
+        pygame.draw.line(
+            screen, _lit(COLOR_STEEL, 1.2), (x - 6, y - 13), (x + 6, y - 13), 2
+        )
+        pygame.draw.line(
+            screen, COLOR_OUTLINE, (x, y - 12), (x, y - 6), 2
+        )
+        pygame.draw.line(
+            screen, COLOR_OUTLINE, (x - 3, y - 9), (x + 3, y - 9), 2
+        )
+        pygame.draw.line(
+            screen, colors.trim, (x, y - 15), (x, y - 13), 2
+        )
+        pygame.draw.polygon(screen, COLOR_OUTLINE, [
+            (x - 6, y - 3), (x - 6, y - 13), (x + 6, y - 13),
+            (x + 6, y - 3),
+        ], 1)
 
 
 def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
@@ -5412,6 +5556,21 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
                 screen, colors.accent, (x + spark[0], y + spark[1]), 1
             )
         _glint(screen, (x + 12, y - 11))
+        return
+    if variant.kind == "longsword":
+        # The blessed longsword: a longer blade than any tier
+        # sword, a wide trim crossguard, and a bright pommel.
+        pygame.draw.line(screen, edge, (x + 6, y + 4), (x + 15, y - 11), 3)
+        pygame.draw.line(
+            screen, _lit(edge, 1.25), (x + 7, y + 3), (x + 15, y - 10), 1
+        )
+        pygame.draw.line(
+            screen, colors.trim, (x + 3, y + 1), (x + 9, y + 7), 3
+        )
+        pygame.draw.line(screen, COLOR_WOOD, (x + 4, y + 6), (x + 7, y + 3), 2)
+        pygame.draw.circle(screen, colors.accent, (x + 3, y + 7), 2)
+        pygame.draw.circle(screen, COLOR_OUTLINE, (x + 3, y + 7), 2, 1)
+        _glint(screen, (x + 14, y - 10))
         return
     if variant.kind == "bow":
         # The hunting bow: a tall curved limb, a taut string, and
@@ -5578,6 +5737,18 @@ def _draw_class_badge(screen, profile, colors, center, hero_color) -> None:
         pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
         pygame.draw.line(screen, colors.trim, (x, y - 5), (x, y - 1), 2)
         pygame.draw.line(screen, colors.trim, (x - 3, y - 5), (x + 3, y - 5), 1)
+        return
+    elif profile.badge == "cross":
+        # A plain cross: vertical bar over a shorter crossbar.
+        points = [
+            (x - 1, y - 5), (x + 1, y - 5), (x + 1, y - 1),
+            (x + 4, y - 1), (x + 4, y + 1), (x + 1, y + 1),
+            (x + 1, y + 5), (x - 1, y + 5), (x - 1, y + 1),
+            (x - 4, y + 1), (x - 4, y - 1), (x - 1, y - 1),
+        ]
+        pygame.draw.polygon(screen, colors.cloak, points)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+        pygame.draw.circle(screen, colors.trim, (x, y), 1)
         return
     else:  # Diamond.
         points = [(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)]
@@ -7460,6 +7631,30 @@ def draw_minimap(
             pygame.draw.line(
                 screen, claw_color,
                 claw_points[index], claw_points[index + 1], claw_width,
+            )
+
+    wishing_well = markers.get("wishing_well")
+    if wishing_well is not None:
+        position, spent = wishing_well
+        center = marker_center(position)
+        # Droplet outline: the wishing well. Bright and
+        # larger while its water still holds a wish,
+        # gray/smaller/thinner once the well is dry — the
+        # shrine ready/spent language, in the droplet
+        # silhouette.
+        if spent:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_shrine_spent"),
+                marker_points("wishing_well", center, 3),
+                1,
+            )
+        else:
+            pygame.draw.polygon(
+                screen,
+                semantic_color(palette, "minimap_wishing_well"),
+                marker_points("wishing_well", center, 5),
+                2,
             )
 
     for position in markers.get("portals", []):

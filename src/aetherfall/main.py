@@ -355,6 +355,7 @@ from aetherfall.core.embermancer import ZONE_COOLDOWN as EMBER_ZONE_COOLDOWN
 from aetherfall.core.enchantments import (
     DAWN_STREAM_OFFSET,
     FROST_STREAM_OFFSET,
+    REAPER_STREAM_OFFSET,
     RIFT_STREAM_OFFSET,
     STORM_STREAM_OFFSET,
     VENOM_STREAM_OFFSET,
@@ -368,8 +369,10 @@ from aetherfall.core.enchantments import (
     enchantment_label,
     enchantments_from_templates,
     gear_base_key,
+    reaper_can_execute,
     roll_dawn_proc,
     roll_frost_proc,
+    roll_reaper_proc,
     roll_rift_proc,
     roll_storm_proc,
     roll_venom_proc,
@@ -459,6 +462,7 @@ from aetherfall.core.hero_classes import (
     DEFAULT_HERO_CLASS,
     HERO_CLASS_ORDER,
     HERO_CLASSES,
+    aegis_shield_amount,
     hero_class_settings,
     normalize_hero_class,
 )
@@ -866,6 +870,8 @@ from aetherfall.core.savegame import (
     tinker_to_dict,
     trap_from_dict,
     trap_to_dict,
+    wishing_well_from_dict,
+    wishing_well_to_dict,
 )
 from aetherfall.core.screenshot import (
     default_screenshots_dir,
@@ -1055,6 +1061,15 @@ from aetherfall.core.wild_magic import (
     surge_percent,
     wild_warning,
 )
+from aetherfall.core.wishing_well import (
+    BLESSING_STATUS_KEYS,
+    WELL_ARROWS,
+    WELL_HEAL,
+    WISHING_WELL_STREAM_OFFSET,
+    WishingWell,
+    place_wishing_well,
+    wishing_well_at,
+)
 from aetherfall.crit_pop_render import draw_crit_floater
 from aetherfall.elite_aura_render import draw_elite_auras
 from aetherfall.entity_shadows_render import draw_entity_shadow
@@ -1161,6 +1176,7 @@ from aetherfall.sprites import (
     draw_vault_trim,
     draw_vignette,
     draw_wall_torch,
+    draw_wishing_well,
     draw_xp_bar,
     minimap_rect,
     resolve_renderer,
@@ -2813,6 +2829,11 @@ class Game:
         # saved additively; its wager outcome is fixed at
         # placement, so a reload can never re-roll it.
         self.gamblers_chest: GamblersChest | None = None
+        # Wishing Well (core/wishing_well.py): at most one per
+        # floor, rolled in _generate_level on its own stream,
+        # saved additively; its blessing is fixed at placement,
+        # so a reload can never re-roll it.
+        self.wishing_well: WishingWell | None = None
         self.portals: PortalPair | None = None
         # Floor layout (core/map_gen.py): classic rooms, cavern,
         # ring arena, or corridor maze; rolled in _generate_level
@@ -3936,6 +3957,35 @@ class Game:
             self.run_perk, self.class_settings.starting_inventory
         )
 
+    def _apply_aegis(self) -> None:
+        """Paladin Aegis: refresh the shield pool at a floor's start.
+
+        Called at the tail of ``_generate_level`` (beside the
+        Shadow's first-strike reset), so run start, every descend,
+        and loop descents all grant it; the tutorial room and the
+        arena delegate before that point and keep their own rules.
+        The pool is the Fighter's ordinary ``shield_hp`` /
+        ``shield_max`` (core/combat.py) — the same pool a
+        shield-bearer carries — so it absorbs melee and arc damage
+        through the existing paths and saves with the fighter. The
+        grant SETS the pool to the class formula for this depth
+        (``aegis_shield_amount``), never adds to it: a shield that
+        survived the last floor is replaced, not stacked. Classes
+        without Aegis are untouched.
+        """
+        for index, hero in enumerate(self.heroes):
+            if index >= len(self.hero_classes):
+                break
+            amount = aegis_shield_amount(
+                hero_class_settings(self.hero_classes[index]), self.level
+            )
+            if amount <= 0:
+                continue
+            hero.shield_hp = amount
+            hero.shield_max = amount
+            if index == 0:
+                self.log.append(self.t("aegis_shield", amount=amount))
+
     def choose_meta_perk(self, key: str | None) -> bool:
         """Select the starting perk for the next run (profile screen).
 
@@ -4090,6 +4140,10 @@ class Game:
         self, hero_class: str, player_index: int = 0
     ) -> bool:
         """Pick a hero class from the start menu (4/5/6/7/8/9, P2: 7/8/9).
+
+        The Paladin, the seventh row, has no digit shortcut —
+        every digit is a fixed menu key — so it is picked with
+        the arrow-key cursor or a tap like any other row.
 
         Only valid while the menu is open, so class can never be
         changed mid-run. The floor is not regenerated: generation
@@ -4670,6 +4724,8 @@ class Game:
             claimed.add(self.aether_font.position)
         if self.gamblers_chest is not None:
             claimed.add(self.gamblers_chest.position)
+        if self.wishing_well is not None:
+            claimed.add(self.wishing_well.position)
         if self.portals is not None:
             claimed.update(self.portals.positions())
         return claimed
@@ -6130,6 +6186,8 @@ class Game:
             return self.forge_shrine_lines()
         if self.overlay == "gamblers_chest":
             return self.gamblers_chest_lines()
+        if self.overlay == "wishing_well":
+            return self.wishing_well_lines()
         if self.overlay == "tinker":
             return self.tinker_lines()
         if self.overlay == "cartographer":
@@ -8392,6 +8450,7 @@ class Game:
             "imbues": self.t("summary_imbues"),
             "secrets": self.t("summary_secrets"),
             "gambles": self.t("summary_gambles"),
+            "wishes": self.t("summary_wishes"),
             "loop": self.t("summary_loop"),
             "score": self.t("summary_score"),
             "seed": self.t("summary_seed"),
@@ -8418,6 +8477,7 @@ class Game:
                 forge_imbues=stats.forge_imbues,
                 secrets_found=stats.secrets_found,
                 gambles_played=stats.gambles_played,
+                wishes_made=stats.wishes_made,
                 loop_count=self.loop_count,
                 hero_level_line=self.t(
                     "summary_hero_level",
@@ -9197,7 +9257,8 @@ class Game:
         rows are the step/section headings (drawn bold), and the
         selected row is the one the arrow-key cursor rests on (the
         seed-entry line while typing a seed). Keys 4/5/6/7/8/9 still pick
-        the class and 1/2/3 still start at once; both selections
+        the first six classes and 1/2/3 still start at once; the
+        Paladin row is picked with the cursor or a tap. Both selections
         carry a ``[selected]`` marker in text, never color alone.
         """
         lines: list[str] = []
@@ -9575,6 +9636,12 @@ class Game:
             "gamblers_chest": (
                 gamblers_chest_to_dict(self.gamblers_chest)
                 if self.gamblers_chest is not None
+                else None
+            ),
+            # Additive: older saves omit it and load with no well.
+            "wishing_well": (
+                wishing_well_to_dict(self.wishing_well)
+                if self.wishing_well is not None
                 else None
             ),
             # Additive: older saves omit it and load with no pair.
@@ -10802,6 +10869,56 @@ class Game:
                         "Save has a portal on an impossible tile."
                     )
 
+        # Wishing Well is additive: older saves load with none.
+        # Placement guarantees the tile is plain room floor
+        # nothing else claimed, so overlap with the stairs, a
+        # trap, a door/alcove, a shrine, a secret room, the
+        # sealed vault, the font, the gambler's chest, or a
+        # portal gate means a corrupt save. (Sharing with the
+        # hero, an enemy, or an item is reachable in play.)
+        game.wishing_well = wishing_well_from_dict(
+            data.get("wishing_well"), "wishing_well"
+        )
+        if game.wishing_well is not None:
+            well = game.wishing_well
+            require_floor(
+                game.grid, well.position, "wishing_well.position"
+            )
+            vault_tiles = (
+                set(game.sealed_vault.tiles)
+                if game.sealed_vault is not None
+                else set()
+            )
+            portal_tiles = (
+                set(game.portals.positions())
+                if game.portals is not None
+                else set()
+            )
+            if (
+                well.position == game.stairs
+                or well.position in trap_positions
+                or well.position in door_tiles
+                or well.position in shrine_positions
+                or well.position in secret_tiles
+                or well.position in vault_tiles
+                or well.position in portal_tiles
+                or (
+                    game.sealed_vault is not None
+                    and well.position == game.sealed_vault.door
+                )
+                or (
+                    game.aether_font is not None
+                    and well.position == game.aether_font.position
+                )
+                or (
+                    game.gamblers_chest is not None
+                    and well.position == game.gamblers_chest.position
+                )
+            ):
+                raise SaveError(
+                    "Save has a wishing well on an impossible tile."
+                )
+
         # Merchant is an additive field: older saves load with none.
         # Placement guarantees the tile is never the stairs, a trap,
         # a door/alcove, or a shrine, so overlap means a corrupt
@@ -11851,6 +11968,7 @@ class Game:
         self.floor_curse = None
         self.cursed_chest = None
         self.gamblers_chest = None
+        self.wishing_well = None
         self.portals = None
         self.floor_layout = LAYOUT_CLASSIC
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
@@ -12085,6 +12203,7 @@ class Game:
         self.floor_curse = None
         self.cursed_chest = None
         self.gamblers_chest = None
+        self.wishing_well = None
         self.portals = None
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
@@ -12210,6 +12329,7 @@ class Game:
             )
         self.cursed_chest = None
         self.gamblers_chest = None
+        self.wishing_well = None
         self.portals = None
         if event_yields_to_curse(
             self.floor_event, cursed=self.floor_curse is not None
@@ -12618,6 +12738,25 @@ class Game:
             boss_floor=self.level % 5 == 0,
         )
 
+        # Wishing Well (own stream, level seed + 49), placed
+        # after the portals on a tile nothing else claimed, so
+        # it never moves a seed's layout or spawns either. Its
+        # blessing is drawn now, at placement, and saved with
+        # the well. Unlike the gambler's chest it may share a
+        # cursed floor: the well has its own minimap marker and
+        # never competes for the chest slot.
+        well_occupied = set(portal_occupied)
+        if self.portals is not None:
+            well_occupied.update(self.portals.positions())
+        self.wishing_well = place_wishing_well(
+            self.grid,
+            self.rooms,
+            seed=self._level_seed() + WISHING_WELL_STREAM_OFFSET,
+            level=self.level,
+            occupied=well_occupied,
+            boss_floor=self.level % 5 == 0,
+        )
+
         if self.coop:
             self._place_partner()
         self._sync_active_hero()
@@ -12652,6 +12791,7 @@ class Game:
         if self.quest is not None and self.quest.kind == "bounty":
             self._mark_bounty_target()
         self.first_strike_ready = True
+        self._apply_aegis()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
         self.boss_chest = None
@@ -14132,6 +14272,57 @@ class Game:
         )
         self.visual_effects.queue_burst("hit", destination)
 
+    def _reaperbrand_proc(self, enemy: Fighter) -> None:
+        """Roll the equipped weapon's Reaperbrand execution on a hit.
+
+        Called from the bump/reach melee funnel for a surviving
+        target, ahead of the other per-hit brands (bow, knives,
+        and whirlwind never reach this funnel). The execution
+        only threatens a target the hit left at or under the
+        brand's health line (``weapon_reaper_threshold`` of its
+        max HP): above the line the roll is never consulted and
+        the target is safe whatever it would have drawn. The roll
+        rides its own seeded stream — level seed +
+        REAPER_STREAM_OFFSET, mixed with the turn count and the
+        target tile like the other brand rolls — so saving and
+        reloading before a hit can never re-roll it.
+
+        An execution is not a removal: the target's HP is set to
+        zero and the funnel's ordinary kill handling does the
+        rest — ``_check_boss_defeat`` runs at the end of the same
+        attack (kill counting via ``_record_kills``, XP, drops,
+        codex, the boss reward), and the on-kill brands
+        (lifesteal, Dawnbrand) and the Stormcaller's chain
+        lightning treat the fall exactly like a damage kill.
+        Bosses are executed like anyone else, at the same chance:
+        boss death already flows through this one path, the
+        phase and enrage checks only ever look at a *living*
+        boss (so neither can trigger post-mortem), and the
+        defeat check clears any pending telegraph — gloom and
+        ember marks included — before it can erupt.
+        """
+        if not enemy.is_alive:
+            return
+        if not reaper_can_execute(
+            enemy.hp, enemy.max_hp, self.player.weapon_reaper_threshold
+        ):
+            return
+        rng = random.Random(
+            self._level_seed()
+            + REAPER_STREAM_OFFSET
+            + self.turn_count * 131
+            + enemy.position[0] * 17
+            + enemy.position[1]
+        )
+        if not roll_reaper_proc(rng, self.player.weapon_reaper_chance):
+            return
+        enemy.hp = 0
+        self.log.append(
+            f"Your {self.player.weapon_name} reaps the "
+            f"{enemy.name}!"
+        )
+        self.visual_effects.queue_burst("hit", enemy.position)
+
     def _chain_lightning(self, victim: Fighter, hit_damage: int) -> None:
         """Stormcaller signature: a hero kill arcs to a nearby foe.
 
@@ -15562,6 +15753,8 @@ class Game:
         self.player.weapon_dawn_heal = imbued.dawn_heal
         self.player.weapon_rift_chance = imbued.rift_chance
         self.player.weapon_rift_range = imbued.rift_range
+        self.player.weapon_reaper_chance = imbued.reaper_chance
+        self.player.weapon_reaper_threshold = imbued.reaper_threshold
         shrine.spent = True
         self.run_stats.forge_imbues += 1
         self.overlay = None
@@ -15754,6 +15947,124 @@ class Game:
         self.log.append(self.t("gamblers_chest_left"))
         return True
 
+    # -- the wishing well (core/wishing_well.py) ------------------
+
+    def _offer_wishing_well(self) -> None:
+        """Offer the wish when the hero stands on the well.
+
+        The move that stepped here is the turn, so enemies act
+        before the choice is answered; dying in that phase clears
+        the overlay (see ``_announce_death``). Choosing is free.
+        A dry well is spent scenery and never re-offers.
+        """
+        well = wishing_well_at(self.wishing_well, self.player.position)
+        if (
+            well is None
+            or well.spent
+            or not self.player.is_alive
+            or self.overlay is not None
+        ):
+            return
+        self.overlay = "wishing_well"
+        self.log.append(self.t("wishing_well_arrive"))
+        self._play("shrine")
+
+    def wishing_well_lines(self) -> list[str]:
+        """Wishing Well wish overlay text (free to read)."""
+        well = self.wishing_well
+        lines = [self.t("wishing_well_title")]
+        if well is None or well.spent:
+            lines.append(self.t("wishing_well_decline"))
+            return lines
+        lines.append(
+            self.t(
+                "wishing_well_offer",
+                cost=well.cost,
+                gold=self.gold,
+            )
+        )
+        lines.append(
+            self.t("wishing_well_wish", cost=well.cost)
+        )
+        lines.append(self.t("wishing_well_decline"))
+        return lines
+
+    def choose_wishing_well(self) -> bool:
+        """Toss the coin and take the blessing (key 1); free.
+
+        Pays the price snapshotted at placement and grants the
+        blessing drawn at placement — healing through the
+        potion path's amount, a status through the normal
+        status path, arrows into the quiver, or a charting of
+        the floor through the Scroll of Mapping's mechanism.
+        The well is dry either way and the wish is counted. A
+        hero who cannot afford the price is refused and spends
+        nothing; the well stays ready.
+        """
+        well = self.wishing_well
+        if (
+            self.overlay != "wishing_well"
+            or well is None
+            or well.spent
+            or not self.player.is_alive
+        ):
+            return False
+        if self.gold < well.cost:
+            self.log.append(
+                self.t(
+                    "wishing_well_poor",
+                    cost=well.cost,
+                    gold=self.gold,
+                )
+            )
+            return False
+        self.gold -= well.cost
+        well.spent = True
+        self.run_stats.wishes_made += 1
+        self.overlay = None
+        blessing = well.blessing
+        if blessing == "healing":
+            healed = min(
+                WELL_HEAL, self.player.max_hp - self.player.hp
+            )
+            healed = max(0, healed)
+            self.player.hp += healed
+            self.log.append(
+                self.t("wishing_well_blessing_healing", healed=healed)
+            )
+        elif blessing in BLESSING_STATUS_KEYS:
+            self.log.append(
+                self.t(f"wishing_well_blessing_{blessing}")
+            )
+            template = status_template(BLESSING_STATUS_KEYS[blessing])
+            if template is not None:
+                message = apply_status(self.player, template)
+                if message:
+                    self.log.append(message)
+        elif blessing == "arrows":
+            self.inventory["arrows"] = (
+                self.inventory.get("arrows", 0) + WELL_ARROWS
+            )
+            self.log.append(
+                self.t(
+                    "wishing_well_blessing_arrows", arrows=WELL_ARROWS
+                )
+            )
+        elif blessing == "charting":
+            self._chart_floor()
+            self.log.append(self.t("wishing_well_blessing_charting"))
+        self.visual_effects.queue_burst("pickup", self.player.position)
+        self._play("pickup")
+        return True
+
+    def decline_wishing_well(self) -> bool:
+        """Close the choice; the well stays ready. Free."""
+        if self.overlay != "wishing_well":
+            return False
+        self.overlay = None
+        self.log.append(self.t("wishing_well_left"))
+        return True
+
     # -- the tinker (core/tinker.py) --------------------------------
 
     def tinker_adjacent(self) -> bool:
@@ -15913,6 +16224,8 @@ class Game:
         self.player.weapon_dawn_heal = rebuilt.dawn_heal
         self.player.weapon_rift_chance = rebuilt.rift_chance
         self.player.weapon_rift_range = rebuilt.rift_range
+        self.player.weapon_reaper_chance = rebuilt.reaper_chance
+        self.player.weapon_reaper_threshold = rebuilt.reaper_threshold
         return True
 
     def choose_tinker_remove(self) -> bool:
@@ -19540,6 +19853,16 @@ class Game:
             self.log.append(message)
             self._note_attack(self.player, enemy, attacker_is_hero=True)
             self._play("enemy_death" if not enemy.is_alive else "hit")
+            if enemy.is_alive and self.player.weapon_reaper_chance > 0:
+                # Reaperbrand (enchanted melee weapon): a surviving
+                # target left at or under the brand's health line
+                # may be executed outright — checked ahead of the
+                # other per-hit brands, since an executed foe takes
+                # no freeze, poison, weaken, or rift with it, and
+                # the kill handling below (chain lightning,
+                # lifesteal, Dawnbrand, the boss-defeat check)
+                # treats the fall as the melee kill it is.
+                self._reaperbrand_proc(enemy)
             if enemy.is_alive and self.player.weapon_frost_chance > 0:
                 # Frostbrand (enchanted melee weapon): a surviving
                 # target may freeze — adjacent and reach strikes
@@ -20036,6 +20359,10 @@ class Game:
         # it offers the wager (a free choice overlay); walking
         # away leaves it ready.
         self._offer_gamblers_chest()
+        # Same for the Wishing Well: stepping onto it offers
+        # the wish (a free choice overlay); walking away
+        # leaves it ready.
+        self._offer_wishing_well()
         # Same for the sealed vault's chest: the guardian is a
         # threat, not a lock, so stepping on the chest claims it
         # even with the guardian still standing.
@@ -21074,6 +21401,7 @@ class Game:
             "god",
             "forge_shrine",
             "gamblers_chest",
+            "wishing_well",
             "tinker",
             "cartographer",
             "alchemist",
@@ -22343,6 +22671,15 @@ class Game:
                 (self.jeweler.position, self.jeweler.spent)
                 if self.jeweler is not None
                 and self.jeweler.position in self.explored
+                else None
+            ),
+            # Explored wishing well only, with its spent
+            # state: bright droplet while a wish waits, gray
+            # once the well is dry; never hinted at before seen.
+            "wishing_well": (
+                (self.wishing_well.position, self.wishing_well.spent)
+                if self.wishing_well is not None
+                and self.wishing_well.position in self.explored
                 else None
             ),
             # Portal gates mark once explored, each end on its
@@ -24706,6 +25043,20 @@ def draw(
                 palette=palette,
             ),
         ))
+    if (
+        game.wishing_well is not None
+        and game.wishing_well.position in game.explored
+    ):
+        wishing_well = game.wishing_well
+        entities.append((
+            wishing_well.position[1], wishing_well.position[0], 1,
+            functools.partial(
+                draw_wishing_well,
+                board, wishing_well, font, tile=TILE_SIZE, mode=mode,
+                dimmed=wishing_well.position not in game.visible,
+                palette=palette,
+            ),
+        ))
 
     if game.portals is not None:
         # Both gates draw once explored (dimmed from memory, like
@@ -26456,6 +26807,17 @@ def handle_key(
             game.choose_gamblers_chest()
         elif key == pygame.K_ESCAPE or gambler_action == "cancel":
             game.decline_gamblers_chest()
+    if game.overlay == "wishing_well":
+        # Wish choice: 1 (or numpad 1) tosses the coin and
+        # takes the blessing, Esc/cancel walks away free
+        # (well stays ready), F11 already handled above,
+        # every other key waits.
+        well_action = action_for_key(game.keybindings, key)
+        if key in (pygame.K_1, pygame.K_KP1):
+            game.choose_wishing_well()
+        elif key == pygame.K_ESCAPE or well_action == "cancel":
+            game.decline_wishing_well()
+        return game
     if game.overlay == "tinker":
         # Bench choice: 1 strips, 2 rerolls (or numpad), Esc/cancel
         # declines free (tinker stays ready), F11 already handled
@@ -28007,11 +28369,12 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "hero class selected on the run-start menu (wanderer, "
-            "warden, pyromancer, shadow, stormcaller, or ranger). "
-            "Pressing "
+            "warden, pyromancer, shadow, stormcaller, ranger, or "
+            "paladin). Pressing "
             "4/5/6/7/8/9 on "
             "the menu "
-            "changes it before the run starts."
+            "changes it before the run starts; the paladin is "
+            "picked with the arrow keys or a tap."
         ),
     )
     sync = parser.add_mutually_exclusive_group()
