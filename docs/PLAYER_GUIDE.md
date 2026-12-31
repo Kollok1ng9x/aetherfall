@@ -216,8 +216,13 @@ automatically and drop what they replaced.
   then deeper still. The log names each biome as you descend.
 - **Depth events**: from level 2, some non-boss floors roll a
   modifier — Darkness (shorter sight), Rich Veins (extra loot),
-  Haunted (elites likelier, from level 2), or Quiet (about a third
-  fewer enemies). The descend log and HUD announce it.
+  Haunted (elites likelier, from level 2), Quiet (about a third
+  fewer enemies), or Blood Moon (from level 3: foes gain an extra
+  move every other turn, and slain foes drop gold and supplies
+  more often). Telegraphed attacks stay fair under a Blood Moon —
+  an aim, slam, or mark raised on your turn never lands until
+  you have had a full turn to answer it. The descend log and HUD
+  announce it.
 - **Cursed floors**: from level 4, some non-boss floors are
   cursed with exactly one curse — Gloom (your light shrinks,
   like Darkness), Frailty (-1 defense while on the floor), or
@@ -225,7 +230,8 @@ automatically and drop what they replaced.
   log, and the HUD name the curse the moment you enter. In
   exchange, a cursed floor holds one extra chest (step onto it
   to claim gear, consumables, and arrows) and its enemies drop
-  gold more often. The curse ends when you descend.
+  gold more often. The curse ends when you descend. A curse also
+  banishes a Blood Moon — the two never share a floor.
 - **Locked doors** (level 2+) guard a loot alcove; a brass key is
   guaranteed somewhere reachable on the floor. The stairs never
   need the key.
