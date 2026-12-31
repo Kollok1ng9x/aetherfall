@@ -6,6 +6,59 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-30
+
+### Added
+
+- End-of-run summary screen: when a run finishes — a death, or
+  finishing at the depth-15 win screen — a summary panel now
+  covers the end screen with the run's full report: class and
+  difficulty, outcome, depth reached, turns and time, kills,
+  damage dealt and taken, gold earned, items used, bosses
+  defeated, relics collected, hero level and rank, score (scored
+  runs) and seed, plus Aether Fonts channeled, Sealed Vaults
+  opened and cursed floors survived when the run met them. It is
+  a layer over the existing end screen, not a new mode: the
+  first key, pad press or tap dismisses it and is then handled
+  exactly as the banner underneath would handle it, so restart,
+  records and stats keep their usual keys, and the leaderboard
+  name prompt still comes first when a run qualifies. The gold,
+  boss, relic, font, vault and cursed-floor tallies are new
+  run-event counters on the run statistics, incremented at each
+  event and saved additively (older saves load them as zero);
+  all summary wording ships in English, Portuguese and Spanish
+  through the UI string table.
+- Blood Moon, a fifth depth event (from level 3, non-boss
+  floors): both edges sharp. Foes gain a bonus phase every other
+  hero turn — the inverse of haste's halving, through the same
+  enemy-phase funnel — while slain normal enemies pay gold at
+  the cursed floors' boosted chance (35% → 50%) and may also
+  drop a health potion or an arrow bundle (20%). Telegraph
+  fairness is structural: a telegraph raised during a hero turn
+  (an archer's aim, a boss's wound-up slam/charge, the Gloom
+  Herald's marks) is held through the bonus phase and never
+  resolves in it, so the hero always gets a full turn to answer.
+  Announced in the descend log and tagged in the HUD like the
+  other events, with en/pt/es names and announcements. One
+  precedence: a floor curse outranks the moon — when both roll,
+  the curse wins and the Blood Moon does not rise, so its
+  cadence never compounds with a second floor-wide modifier.
+  Saves are additive (`blood_moon_parity` beside the
+  haste/adrenaline parities; the event itself rides the existing
+  `floor_event` key), and descending leaves the moon behind.
+- Gamepad remapping: the `"gamepad"` section of
+  `keybindings.json` rebinds any pad button (confirm, cancel,
+  target, bow, wait, inventory, potion, help, pause) by name
+  (`"a"`, `"lb"`, `"left_bumper"`, `"start"`, ...) or number,
+  with the keyboard table's rules — overrides apply in a fixed
+  order, unknown actions/buttons and duplicate buttons are
+  reported and ignored, and the result is always a complete
+  one-button-per-action layout, so confirm and cancel can never
+  share a button and targeting stays select-then-confirm on any
+  layout. Config files without the section load the 0.39.0
+  default layout unchanged; pad movement (D-pad/left stick) is
+  not remappable. The help overlay names the bound buttons.
+
 ## [0.41.0] - 2026-12-30
 
 ### Added

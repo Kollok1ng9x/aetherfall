@@ -9,7 +9,7 @@ built in Python with [pygame-ce](https://pyga.me/). Enemies and items live
 in JSON data files, so contributors can add content without touching
 engine code.
 
-> Status: early development (v0.41.0). Descend floor by floor, fight what
+> Status: early development (v0.42.0). Descend floor by floor, fight what
 > lives in the dark, and see how deep you get before you fall.
 
 ![Aetherfall gameplay: the hero in a torch-lit room with cave bats, a venom viper, and wall torches, explored corridors dimmed behind, HUD and minimap below](docs/images/aetherfall.png)
@@ -525,7 +525,9 @@ actively looked after:
   e.g. `{"shoot": "j", "heal": ["u", "h"]}`. Unknown actions/keys
   and duplicates are reported in the log and ignored — defaults stay
   in place, so a bad config can never leave you unbound. The HUD
-  always shows the active bindings
+  always shows the active bindings. Gamepad buttons remap in the
+  same file's `"gamepad"` section (button names or numbers; pad
+  movement stays fixed)
 - **Difficulty settings:** pick Story, Normal, or Hard at run start
   (keys **1/2/3**; Enter/Esc starts Normal; **S** enters a seed).
   The menu also shows your best run on each difficulty. Difficulty scales enemy
@@ -646,10 +648,21 @@ fixed so a remap can never lock run start. While an overlay is open,
 other keys wait until it is closed (Esc or the same key; the inspect
 key cycles visible enemies instead of closing).
 
-The gamepad layout is fixed (the SDL standard layout in the table
-above) and is not covered by `keybindings.json`, so a pad behaves
-the same on every machine. Connecting or removing a pad mid-run
-just works; with no pad connected, nothing changes.
+The gamepad buttons in the table above are the default layout;
+they can be remapped in the same `keybindings.json`, under a
+`"gamepad"` section that maps pad actions to button names or
+numbers, e.g. `{"gamepad": {"potion": "r3", "pause": 9}}` (actions:
+`confirm`, `cancel`, `target`, `bow`, `wait`, `inventory`,
+`potion`, `help`, `pause`; values like `"a"`, `"lb"`,
+`"left_bumper"`, `"start"`, or a button number 0–15). The same
+rules as the keyboard table apply: unknown actions/buttons and
+duplicates are reported in the log and ignored, so every action
+keeps exactly one button and confirm/cancel can never share one —
+targeting stays a separate select-then-confirm on any layout.
+Pad movement (D-pad and left stick) is not remappable. The help
+overlay always names the buttons your layout actually uses.
+Connecting or removing a pad mid-run just works; with no pad
+connected, nothing changes.
 
 Survive as deep as you can: each level's enemies hit harder and have
 more HP, but stronger potions, armor, and weapons start appearing too.
