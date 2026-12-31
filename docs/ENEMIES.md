@@ -46,6 +46,7 @@ How to read the columns:
 | `aether_warden` | Aether Warden | 3 | 48 | 8 | 1 | 7 | range 6, attack 7 | poison | yes |
 | `bulwark_knight` | Bulwark Knight | 3 | 24 | 6 | 2 | 6 | — | — | — |
 | `frost_wraith` | Frost Wraith | 3 | 18 | 6 | 1 | 9 | range 5, attack 5 | frozen | — |
+| `gloom_herald` | Gloom Herald | 3 | 50 | 7 | 2 | 7 | range 6, attack 6 | — | yes |
 | `null_sovereign` | Null Sovereign | 3 | 56 | 10 | 2 | 7 | range 6, attack 8 | frozen | yes |
 | `obsidian_golem` | Obsidian Golem | 3 | 30 | 7 | 3 | 6 | — | — | — |
 | `pyre_tyrant` | Pyre Tyrant | 3 | 44 | 9 | 2 | 6 | range 5, attack 6 | stun | yes |
@@ -82,8 +83,8 @@ How to read the columns:
 - **Venom Viper** — fast, fragile melee poison striker. It must close
   to bite and dies in two hits, but letting it tag you starts the
   poison clock.
-- **Aether Warden** — the first boss in the rotation (levels 5, 20,
-  35, …). It guards the stairs and seals them until defeated,
+- **Aether Warden** — the first boss in the rotation (levels 5, 30,
+  55, …). It guards the stairs and seals them until defeated,
   combining telegraphed ranged attacks with poison. Beating it drops
   a reward bundle.
 - **Frost Wraith** — tier-3 ranged freezer; its shots (and melee)
@@ -91,16 +92,26 @@ How to read the columns:
   freeze immunity.
 - **Obsidian Golem** — slow, heavily armored, and very hard to kill.
   Bring a real weapon; chip damage barely dents it.
-- **Pyre Tyrant** — the second boss in the rotation (levels 10, 25,
-  40, …). Slower and harder-hitting
+- **Pyre Tyrant** — the second boss in the rotation (levels 10, 35,
+  65, …). Slower and harder-hitting
   than the Warden, better armored, and its attacks stun instead of
   poison; the stairs stay sealed until it falls.
 - **Rime Revenant** — the third boss in the rotation (levels 15,
-  30, 45, …). The longest-ranged boss: its telegraphed frost lance
+  45, 70, …). The longest-ranged boss: its telegraphed frost lance
   freezes, so break line of sight during the aim turn. At half HP
   its gravefrost shell shatters once — poison is shed, it steadies
   against stun/freeze, any held aim breaks, and its attacks rise
   by 2 — so do not spend your last stun bomb crossing the threshold.
+- **Gloom Herald** — the fourth boss in the rotation (levels 25,
+  50, 75, …). A hooded bell-ringer whose threat is the floor
+  itself: every few turns it tolls and marks a few tiles around
+  you — your own tile and up to two neighbours — and at the start
+  of its next turn the marked tiles erupt. It always leaves one
+  tile beside you unmarked, so the answer is simply to move;
+  stunning it (or pushing it into a new phase) cancels pending
+  marks, like any telegraphed special. The final boss floors
+  (20, 40, …) interrupt the rotation without consuming a slot,
+  which is why the cycle runs 5, 10, 15, 25, 30, …
 
 - **Bulwark Knight** — slow and armored behind a 10-point shield
   that absorbs damage before HP and blocks status effects until it

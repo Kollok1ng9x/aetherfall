@@ -118,6 +118,11 @@ bosses rotate:
 - **Rime Revenant** — a frost boss whose telegraphed shots freeze;
   any damage shatters the ice, so it locks you down only if you let
   the shot land. Base HP 46, attack 7, defense 1.
+- **Gloom Herald** — a hooded bell-ringer (first met at depth 25)
+  whose threat is the floor itself: every few turns it marks a few
+  tiles around you, and the marked tiles erupt at the start of its
+  next turn. One tile beside you is always left unmarked — step
+  there. Base HP 50, attack 7, defense 2.
 - **Null Sovereign** — the final boss waiting at depth 20 (and
   every 20 floors after): the toughest crown in the deep, ranged
   and freezing. Base HP 56, attack 10, defense 2.
@@ -177,6 +182,7 @@ automatically and drop what they replaced.
 | Stone Skin Elixir | +3 defense for 8 turns; -2 melee attack (U) |
 | Ward Charm | Clear and block all statuses for 10 turns (U) |
 | Hearty Feast | Heal 18 HP and cure poison; drowsy (-1 attack/defense) for 6 turns (U) |
+| Adrenaline Draught | Foes act every other turn for 5 turns; then fatigue (-2 defense) for 4 turns (U) |
 | Sunblood Tonic | Heal 20 HP, cure poison, and regenerate (E) |
 | Scroll of Reveal | Map the whole floor; every foe is alerted for 8 turns (U) |
 | Vanishing Scroll | Blink plus smoke: no enemy aim for 3 turns (B) |
@@ -191,6 +197,12 @@ automatically and drop what they replaced.
 - **Stun** — lose your next action; held aim is dropped.
 - **Frozen** — skip two actions, but any damage shatters the ice
   early.
+- **Adrenaline** — from an Adrenaline Draught: foes act only every
+  other turn for 5 turns. No defense cost while it lasts — the
+  cost comes after.
+- **Fatigue** — the adrenaline crash: when Adrenaline wears off,
+  Fatigue sets in at -2 defense for 4 turns. It is a status like
+  any other, so it shows its remaining turns and rides your save.
 - Recovering from stun/freeze steadies you against the next one, so
   neither can lock you out of the game. The HUD names every active
   effect and its remaining turns.
