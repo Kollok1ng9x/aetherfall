@@ -128,6 +128,11 @@ class Item:
     # Voidbrand proc chance (0..1) copied from the enchantment;
     # 0 for every unenchanted or non-voidbrand item.
     void_chance: float = 0.0
+    # Dawnbrand on-kill proc (copied from the enchantment): chance
+    # (0..1) per melee kill and the flat HP it restores; both 0
+    # for unenchanted or non-dawnbrand items.
+    dawn_chance: float = 0.0
+    dawn_heal: int = 0
 
     # Consumable buff duration in hero turns; 0 for other kinds.
     duration: int = 0
@@ -321,6 +326,8 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_storm_range = item.storm_range
     fighter.weapon_venom_chance = item.venom_chance
     fighter.weapon_void_chance = item.void_chance
+    fighter.weapon_dawn_chance = item.dawn_chance
+    fighter.weapon_dawn_heal = item.dawn_heal
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."

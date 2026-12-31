@@ -113,6 +113,7 @@ MARKER_SHAPES: dict[str, str] = {
     "portal": "hourglass_outline",
     "cartographer": "compass_outline",
     "alchemist": "flask_outline",
+    "beastmaster": "claw_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -126,8 +127,8 @@ MARKER_SHAPES: dict[str, str] = {
 # ``MARKER_SHAPES`` so the legend cannot drift from the renderer.
 MINIMAP_LEGEND_LINES = (
     "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
-    "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker,",
-    "ring = merchant, circle = wanderer, compass = cartographer, octagon = offering, flask = alchemist.",
+    "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker, ring = merchant,",
+    "circle = wanderer, compass = cartographer, octagon = offering, flask = alchemist, claw = beastmaster.",
     "Triangles: heal up, ward down; pentagon = god shrine, basin = font, kite = campfire,",
     "hexagon = forge, anvil = forge shrine, hourglass = portal, hollow diamond = secret; gray = spent.",
 )
@@ -616,6 +617,18 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx - r, cy + r),
             (cx - neck, cy - r + shoulder),
         )
+    if kind == "beastmaster":
+        # Claw slashes: three parallel diagonal strokes — a
+        # beast's scratch, returned as three segments' endpoints
+        # (six points, drawn pairwise like the trap's X), distinct
+        # from every polygon silhouette on the map.
+        slant = max(1, r // 3)
+        half = max(1, round(r * 0.6))
+        slashes: list[Point] = []
+        for dx in (-(r - slant), 0, r - slant):
+            slashes.append((cx + dx - slant, cy - half))
+            slashes.append((cx + dx + slant, cy + half))
+        return tuple(slashes)
     if kind == "bounty":
         # Crosshair: four inward ticks at the cardinal points,
         # returned as four segments' endpoints (eight points,

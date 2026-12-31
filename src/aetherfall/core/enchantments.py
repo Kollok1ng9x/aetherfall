@@ -78,6 +78,28 @@ new power curve):
   (level seed + :data:`VOID_STREAM_OFFSET`, mixed like the
   other brand rolls), so saving and reloading can never re-roll
   a hit.
+* ``dawnbrand`` (weapons) is the fifth proc trait and the only
+  on-kill one: where the other brands roll per hit, Dawnbrand
+  rolls per *kill* through the same bump/reach funnel — the
+  hook lifesteal hangs on, except lifesteal heals on every kill
+  and Dawnbrand heals ``dawn_heal`` (2 HP, flat — it never
+  scales) only when its ``dawn_chance`` (35%) roll lands. The
+  heal caps at max HP exactly like lifesteal's, and a kill at
+  full HP heals nothing and logs nothing — no wasted proc line.
+  Only funnel kills feed it: bow, throwing-knife, whirlwind,
+  status-tick, and thorns-reflect kills never proc it, the same
+  boundary lifesteal keeps. There is no boss modifier: a boss
+  kill is a kill. The roll rides its own seeded stream (level
+  seed + :data:`DAWN_STREAM_OFFSET`, mixed like the other
+  brand rolls), so saving and reloading can never re-roll a
+  kill. The offset base (45) is shared with the Alchemist's
+  transmutation draw, but that is a different consumer — the
+  alchemist seeds a bare ``Random(seed + 45)`` fresh at the
+  moment of service and takes its first draw, while the brand
+  mixes turn count and slain tile into its seed — and each
+  builds its own ``Random``, so neither sequence can shift the
+  other (the same sharing the frost/gambler, storm/mimic, and
+  venom/cartographer offsets already live with).
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -127,6 +149,16 @@ VENOM_STREAM_OFFSET = 43
 # the brand takes the next free offset, 44.
 VOID_STREAM_OFFSET = 44
 
+# Own RNG stream offset for the Dawnbrand proc roll: 44 is
+# shared by the void roll and the alchemist's placement stream,
+# so the brand takes the next free offset, 45. The alchemist's
+# transmutation draw also seeds from level seed + 45, but it is
+# a different consumer (a bare Random(seed + 45) drawn once at
+# the moment of service, against this roll's turn/tile-mixed
+# seed, each on its own Random instance), so the two sequences
+# never interact — the same sharing the other offsets live with.
+DAWN_STREAM_OFFSET = 45
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -145,6 +177,8 @@ class Enchantment:
     storm_range: int = 0
     venom_chance: float = 0.0
     void_chance: float = 0.0
+    dawn_chance: float = 0.0
+    dawn_heal: int = 0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -244,6 +278,17 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
             "(-2 attack for 3 turns)"
         ),
     ),
+    Enchantment(
+        key="dawnbrand",
+        prefix="Dawnbrand",
+        kinds=("melee_weapon",),
+        dawn_chance=0.35,
+        dawn_heal=2,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description="35% chance on a melee kill to restore 2 HP",
+    ),
 )
 
 DEFAULT_DROP_SETTINGS = EnchantDropSettings()
@@ -324,6 +369,12 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                 ),
                 void_chance=_chance(
                     template, "void_chance", fallback.void_chance
+                ),
+                dawn_chance=_chance(
+                    template, "dawn_chance", fallback.dawn_chance
+                ),
+                dawn_heal=min(
+                    4, _int(template, "dawn_heal", fallback.dawn_heal, 0)
                 ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
@@ -423,6 +474,8 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.storm_range = enchantment.storm_range
     item.venom_chance = enchantment.venom_chance
     item.void_chance = enchantment.void_chance
+    item.dawn_chance = enchantment.dawn_chance
+    item.dawn_heal = enchantment.dawn_heal
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -505,5 +558,16 @@ def roll_void_proc(rng: random.Random, chance: float) -> bool:
     system's own flat delta, and every target — boss included —
     takes it the same way. The chance clamps to 0..1 exactly like
     the frost, storm, and venom rolls'.
+    """
+    return rng.random() < min(1.0, max(0.0, chance))
+
+
+def roll_dawn_proc(rng: random.Random, chance: float) -> bool:
+    """Roll one Dawnbrand proc on ``rng`` (the caller's stream).
+
+    Rolled once per melee kill (not per hit — Dawnbrand is the
+    on-kill brand), with no boss modifier: a boss kill is a kill,
+    and the heal it buys is the data's flat amount. The chance
+    clamps to 0..1 exactly like the other brand rolls'.
     """
     return rng.random() < min(1.0, max(0.0, chance))

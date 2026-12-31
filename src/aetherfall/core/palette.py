@@ -399,6 +399,13 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "alchemist": (178, 120, 230),
         "minimap_alchemist": (178, 120, 230),
 
+        # Russet for the beastmaster, a beast-tamer's worn
+        # leather brown-orange worn by no other board feature;
+        # the camp silhouette, Þ glyph, and claw minimap marker
+        # carry the meaning.
+        "beastmaster": (198, 102, 55),
+        "minimap_beastmaster": (198, 102, 55),
+
 
         # Teal for the portal pair: no other board feature
         # wears it, and the Θ glyph + ring silhouette carry
@@ -499,6 +506,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "alchemist": _REDDISH_PURPLE,
         "minimap_alchemist": _REDDISH_PURPLE,
 
+        # Vermillion for the beastmaster (the Okabe-Ito
+        # orange-red): the camp silhouette, Þ glyph, and claw
+        # marker carry the rest.
+        "beastmaster": _VERMILLION,
+        "minimap_beastmaster": _VERMILLION,
+
 
         # Sky blue for the portal pair; the Θ glyph and the
         # hourglass minimap silhouette (nothing like the ward
@@ -593,6 +606,12 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # meaning.
         "alchemist": (255, 110, 255),
         "minimap_alchemist": (255, 110, 255),
+
+        # Bright amber for the beastmaster; the camp
+        # silhouette, Þ glyph, and claw marker carry the
+        # meaning.
+        "beastmaster": (255, 170, 60),
+        "minimap_beastmaster": (255, 170, 60),
 
 
         # Cyan for the portal pair; the Θ glyph and hourglass

@@ -220,6 +220,11 @@ class Fighter:
     # through the bump/reach funnel weakens a surviving target
     # (the ``weakened`` status, via the status system).
     weapon_void_chance: float = 0.0
+    # Dawnbrand (enchantment): chance (0..1) that a melee kill
+    # through the bump/reach funnel restores ``weapon_dawn_heal``
+    # HP to the wielder (the on-kill counterpart to lifesteal).
+    weapon_dawn_chance: float = 0.0
+    weapon_dawn_heal: int = 0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste

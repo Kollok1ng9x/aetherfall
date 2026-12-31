@@ -13,6 +13,16 @@ room geometry, wave composition numbers, score values, choice
 amounts, and load/update of the arena best (loading never raises,
 writes are atomic, exactly like ``core/records.py``). ``main.Game``
 owns spawning, combat, and the choice overlay.
+
+Endless Arena is the arena's open-ended variant: a separate
+launch (menu **F** or ``--arena-endless``) whose waves run until
+the hero falls. Its first ten waves use the fixed arena's exact
+formulas; past wave 10 the endless formulas below keep growing
+composition and stat scaling where the fixed ones level off.
+The endless best lives in the same ``arena.json`` file, in its
+own ``endless_best`` section beside ``best``; the two sections
+never overwrite each other and the fixed arena's rules and best
+are untouched.
 """
 
 from __future__ import annotations
@@ -100,6 +110,47 @@ def wave_scaling_level(wave: int) -> int:
     return 1 + (max(1, wave) - 1) // 2
 
 
+# -- endless arena wave rules -----------------------------------------
+#
+# Waves 1..ENDLESS_FORMULA_WAVE are the fixed arena's waves,
+# formula for formula, so an endless attempt opens exactly like a
+# fixed one. Past that wave the fixed formulas level off (count
+# capped at 12, scaling every two waves); the endless ones keep
+# growing so the mode stays endless in pressure, not just in name.
+
+ENDLESS_FORMULA_WAVE = 10
+
+
+def endless_wave_enemy_count(wave: int) -> int:
+    """Regular enemies in endless ``wave`` (boss extra, as usual).
+
+    Waves 1-10 match ``wave_enemy_count`` exactly. Beyond that,
+    regular waves keep the +1-per-wave growth the fixed arena
+    stops at 12, up to 15 (the sixteen spawn gates still leave a
+    tile for the boss), and boss waves keep their +1-per-boss-wave
+    growth past the fixed cap of 6, up to 10.
+    """
+    wave = max(1, wave)
+    if wave <= ENDLESS_FORMULA_WAVE:
+        return wave_enemy_count(wave)
+    if wave_is_boss(wave):
+        return min(2 + wave // 5, 10)
+    return min(2 + wave, 15)
+
+
+def endless_wave_scaling_level(wave: int) -> int:
+    """Dungeon level whose difficulty bonuses an endless wave uses.
+
+    Waves 1-10 match ``wave_scaling_level`` exactly (wave 10 uses
+    level 5). Beyond that, scaling advances every wave instead of
+    every two: level ``wave - 5``.
+    """
+    wave = max(1, wave)
+    if wave <= ENDLESS_FORMULA_WAVE:
+        return wave_scaling_level(wave)
+    return wave - 5
+
+
 def kill_score(tier: int, *, is_elite: bool = False,
                is_boss: bool = False) -> int:
     """Points for one defeated enemy, by tier with elite/boss bonus."""
@@ -136,13 +187,15 @@ def arena_summary_line(
     kills: int,
     turns: int,
     hero_class_label: str | None = None,
+    mode_label: str = "Arena",
 ) -> str:
     """Copy-friendly one-line arena summary, mirroring the run line."""
     kill_word = "kill" if kills == 1 else "kills"
     turn_word = "turn" if turns == 1 else "turns"
     class_text = f" {hero_class_label}" if hero_class_label else ""
     return (
-        f"Aetherfall {version} | Arena | {difficulty_label}{class_text} | "
+        f"Aetherfall {version} | {mode_label} | "
+        f"{difficulty_label}{class_text} | "
         f"seed {seed} | wave {wave} | score {score} | "
         f"{kills} {kill_word} | {turns} {turn_word} | fallen"
     )
@@ -242,33 +295,115 @@ def _best_from_data(data: object) -> ArenaBest | None:
     )
 
 
+def _read_arena_file(path: Path) -> dict | None:
+    """The arena file's parsed top-level object, or ``None``."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def load_arena_best(path: Path | None = None) -> ArenaBest | None:
     """Stored arena best; missing/corrupt data yields ``None``."""
     target = path if path is not None else default_arena_records_path()
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
+    data = _read_arena_file(target)
+    if data is None:
         return None
-    if isinstance(data, dict) and "best" in data:
-        data = data.get("best")
+    if "best" in data:
+        data = data.get("best")  # type: ignore[assignment]
     return _best_from_data(data)
+
+
+def load_arena_endless_best(path: Path | None = None) -> ArenaBest | None:
+    """Stored endless-arena best (the ``endless_best`` section).
+
+    Same ``ArenaBest`` shape and score/wave/kills ordering as the
+    fixed arena's best, kept in its own section of the same file;
+    a file written before the endless mode existed simply has no
+    section and yields ``None``.
+    """
+    target = path if path is not None else default_arena_records_path()
+    data = _read_arena_file(target)
+    if data is None:
+        return None
+    return _best_from_data(data.get("endless_best"))
+
+
+def _best_to_section(best: ArenaBest) -> dict:
+    return {
+        "score": best.score,
+        "wave": best.wave,
+        "kills": best.kills,
+        "turns": best.turns,
+        "seed": best.seed,
+        "difficulty": best.difficulty,
+        "hero_class": best.hero_class,
+        "date": best.date,
+    }
 
 
 def arena_best_to_data(best: ArenaBest) -> dict:
     return {
         "format": ARENA_FORMAT,
         "version": ARENA_VERSION,
-        "best": {
-            "score": best.score,
-            "wave": best.wave,
-            "kills": best.kills,
-            "turns": best.turns,
-            "seed": best.seed,
-            "difficulty": best.difficulty,
-            "hero_class": best.hero_class,
-            "date": best.date,
-        },
+        "best": _best_to_section(best),
     }
+
+
+def _write_arena_file(
+    path: Path,
+    *,
+    best: ArenaBest | None,
+    endless_best: ArenaBest | None,
+) -> bool:
+    """Atomically write the arena file with the given sections.
+
+    Either section may be ``None`` (absent); the caller passes the
+    other mode's current best through so an update to one section
+    never erases the other.
+    """
+    data: dict = {"format": ARENA_FORMAT, "version": ARENA_VERSION}
+    if best is not None:
+        data["best"] = _best_to_section(best)
+    if endless_best is not None:
+        data["endless_best"] = _best_to_section(endless_best)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(data, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+    except OSError:
+        return False
+    return True
+
+
+def _make_best(
+    *,
+    score: int,
+    wave: int,
+    kills: int,
+    turns: int,
+    seed: int | None,
+    difficulty: str,
+    hero_class: str,
+    date: str | None,
+) -> ArenaBest:
+    return ArenaBest(
+        score=score,
+        wave=wave,
+        kills=kills,
+        turns=turns,
+        seed=seed,
+        difficulty=difficulty if difficulty in DIFFICULTIES else "normal",
+        hero_class=(
+            hero_class if hero_class in HERO_CLASSES else DEFAULT_HERO_CLASS
+        ),
+        date=date if date is not None else datetime.date.today().isoformat(),
+    )
 
 
 def update_arena_best(
@@ -287,19 +422,12 @@ def update_arena_best(
 
     Never raises: a corrupt existing file is treated as no best,
     and an unwritable target reports ``saved=False`` while the
-    caller can still celebrate the score in memory.
+    caller can still celebrate the score in memory. The endless
+    section, when present, is carried through untouched.
     """
-    current = ArenaBest(
-        score=score,
-        wave=wave,
-        kills=kills,
-        turns=turns,
-        seed=seed,
-        difficulty=difficulty if difficulty in DIFFICULTIES else "normal",
-        hero_class=(
-            hero_class if hero_class in HERO_CLASSES else DEFAULT_HERO_CLASS
-        ),
-        date=date if date is not None else datetime.date.today().isoformat(),
+    current = _make_best(
+        score=score, wave=wave, kills=kills, turns=turns, seed=seed,
+        difficulty=difficulty, hero_class=hero_class, date=date,
     )
     previous = load_arena_best(path)
     if not current.beats(previous):
@@ -307,19 +435,47 @@ def update_arena_best(
             is_new_best=False, previous=previous,
             current=current, saved=False,
         )
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(
-            json.dumps(arena_best_to_data(current), indent=2) + "\n",
-            encoding="utf-8",
-        )
-        temporary.replace(path)
-    except OSError:
+    saved = _write_arena_file(
+        path, best=current, endless_best=load_arena_endless_best(path)
+    )
+    return ArenaRecordUpdate(
+        is_new_best=True, previous=previous,
+        current=current, saved=saved,
+    )
+
+
+def update_arena_endless_best(
+    path: Path,
+    *,
+    score: int,
+    wave: int,
+    kills: int = 0,
+    turns: int = 0,
+    seed: int | None = None,
+    difficulty: str = "normal",
+    hero_class: str = DEFAULT_HERO_CLASS,
+    date: str | None = None,
+) -> ArenaRecordUpdate:
+    """Offer a finished endless attempt to the ``endless_best``.
+
+    The endless counterpart of ``update_arena_best``: same shape,
+    same ordering, same never-raises contract, and the fixed
+    arena's ``best`` section is carried through untouched.
+    """
+    current = _make_best(
+        score=score, wave=wave, kills=kills, turns=turns, seed=seed,
+        difficulty=difficulty, hero_class=hero_class, date=date,
+    )
+    previous = load_arena_endless_best(path)
+    if not current.beats(previous):
         return ArenaRecordUpdate(
-            is_new_best=True, previous=previous,
+            is_new_best=False, previous=previous,
             current=current, saved=False,
         )
+    saved = _write_arena_file(
+        path, best=load_arena_best(path), endless_best=current
+    )
     return ArenaRecordUpdate(
-        is_new_best=True, previous=previous, current=current, saved=True
+        is_new_best=True, previous=previous,
+        current=current, saved=saved,
     )

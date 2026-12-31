@@ -35,6 +35,14 @@ do once they have followed:
   (a well-stocked hero is never spammed). The choice is the
   pure ``fetch_supply`` rule below: no RNG anywhere.
 
+A **beastmaster** (see ``core/beastmaster.py``) can train the
+travelling companion for the rest of the run: the training is
+recorded per kind in ``CompanionState.empowered_kind`` — a
+trained sprite's zap deals ``ZAP_DAMAGE + ZAP_EMPOWER_BONUS``,
+and a trained pup's fetch also restores ``FETCH_HEAL`` of the
+hero's health on delivery. The field is saved additively;
+older saves load untrained.
+
 The companion is on by default and toggleable (a persisted
 preference, like lighting); toggling off dismisses it entirely
 — no zap, no hint, no fetch, no drawing — so a run with it off
@@ -68,6 +76,9 @@ PUP_GLYPH = "&"
 COMPANION_KINDS = ("sprite", "pup")
 DEFAULT_COMPANION_KIND = "sprite"
 ZAP_DAMAGE = 1
+# A beastmaster-trained sprite zaps harder: its zap deals
+# ZAP_DAMAGE + ZAP_EMPOWER_BONUS for the rest of the run.
+ZAP_EMPOWER_BONUS = 1
 ZAP_RANGE = 4  # Manhattan tiles from the sprite
 ZAP_COOLDOWN = 6  # hero turns between zaps/hints/fetches
 # The pup fetches a health potion when the hero carries fewer
@@ -77,6 +88,9 @@ ZAP_COOLDOWN = 6  # hero turns between zaps/hints/fetches
 FETCH_POTION_THRESHOLD = 2
 FETCH_ARROW_THRESHOLD = 8
 FETCH_ARROW_BUNDLE = 6
+# A beastmaster-trained pup's fetch also restores this much of
+# the hero's health on delivery (never above max HP).
+FETCH_HEAL = 3
 # Beyond this Manhattan distance (or with no floor path) the sprite
 # stops pathing and reappears beside the hero instead.
 TELEPORT_DISTANCE = 9
@@ -186,6 +200,11 @@ class CompanionState:
     # Floor level of the pup's last fetch (0 = never); the pup
     # fetches at most once per floor. Sprite runs never set it.
     fetch_level: int = 0
+    # The companion kind the beastmaster has trained this run
+    # ("" = none trained). The boost is per kind: a trained
+    # sprite zaps harder, a trained pup's fetch also heals;
+    # swapping to the other kind leaves it untrained.
+    empowered_kind: str = ""
 
     def tick_cooldown(self) -> bool:
         """Advance one hero turn; True when the sprite may act."""
@@ -212,6 +231,11 @@ def companion_to_dict(state: CompanionState) -> dict:
     # has fetched, so a sprite run's save keeps its old shape.
     if state.fetch_level > 0:
         data["fetch_level"] = state.fetch_level
+    # Additive: the beastmaster's training is written only once
+    # a companion has been trained, so an untrained run's save
+    # keeps its old shape.
+    if state.empowered_kind:
+        data["empowered_kind"] = state.empowered_kind
     return data
 
 
@@ -265,10 +289,16 @@ def companion_from_dict(data: object) -> CompanionState:
         raise ValueError(
             "companion fetch_level must be a non-negative integer"
         )
+    empowered_kind = data.get("empowered_kind", "")
+    if empowered_kind not in ("", *COMPANION_KINDS):
+        raise ValueError(
+            "companion empowered_kind must be a companion kind or empty"
+        )
     return CompanionState(
         position=position,
         cooldown=min(cooldown, ZAP_COOLDOWN),
         hint_level=hint_level,
         hint_position=hint_position,
         fetch_level=fetch_level,
+        empowered_kind=empowered_kind,
     )

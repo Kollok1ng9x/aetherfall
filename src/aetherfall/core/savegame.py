@@ -28,6 +28,7 @@ Layout (version 2; version 1 saves are upgraded by
       "tinker": null,   // additive; older saves load with none
       "cartographer": null,   // additive; older saves load with none
       "alchemist": null,   // additive; older saves load with none
+      "beastmaster": null,   // additive; older saves load with none
 
       "campfires": [ ...campfire... ], // additive; older saves load with none
 
@@ -64,6 +65,7 @@ from typing import Any, cast
 
 from aetherfall.core.aether_font import FONT_BOONS, AetherFont
 from aetherfall.core.alchemist import Alchemist
+from aetherfall.core.beastmaster import Beastmaster
 from aetherfall.core.boss_mechanics import ENRAGE_MAX_STACKS, TELEGRAPH_KINDS
 from aetherfall.core.campfire import CAMPFIRE_CHOICES, Campfire
 from aetherfall.core.cartographer import Cartographer
@@ -263,6 +265,8 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_storm_range": fighter.weapon_storm_range,
         "weapon_venom_chance": fighter.weapon_venom_chance,
         "weapon_void_chance": fighter.weapon_void_chance,
+        "weapon_dawn_chance": fighter.weapon_dawn_chance,
+        "weapon_dawn_heal": fighter.weapon_dawn_heal,
 
 
         # Additive (forge rooms); older saves omit both and load 0.
@@ -315,6 +319,8 @@ def item_to_dict(item: Item) -> JsonObject:
         "storm_range": item.storm_range,
         "venom_chance": item.venom_chance,
         "void_chance": item.void_chance,
+        "dawn_chance": item.dawn_chance,
+        "dawn_heal": item.dawn_heal,
 
         "duration": item.duration,
         "damage_delta": item.damage_delta,
@@ -456,6 +462,16 @@ def alchemist_to_dict(alchemist: Alchemist) -> JsonObject:
         "glyph": alchemist.glyph,
         "color": list(alchemist.color),
         "spent": alchemist.spent,
+    }
+
+
+def beastmaster_to_dict(beastmaster: Beastmaster) -> JsonObject:
+    return {
+        "name": beastmaster.name,
+        "position": list(beastmaster.position),
+        "glyph": beastmaster.glyph,
+        "color": list(beastmaster.color),
+        "spent": beastmaster.spent,
     }
 
 
@@ -1174,6 +1190,15 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             data.get("weapon_void_chance", 0.0),  # type: ignore[union-attr]
             f"{field}.weapon_void_chance",
         ),
+        weapon_dawn_chance=_as_chance(
+            data.get("weapon_dawn_chance", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_dawn_chance",
+        ),
+        weapon_dawn_heal=_as_int(
+            data.get("weapon_dawn_heal", 0),  # type: ignore[union-attr]
+            f"{field}.weapon_dawn_heal",
+            minimum=0,
+        ),
         forge_weapon_bonus=_as_forge_tier(
             data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
             f"{field}.forge_weapon_bonus",
@@ -1272,6 +1297,12 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         ),
         void_chance=_as_chance(
             data.get("void_chance", 0.0), f"{field}.void_chance"  # type: ignore[union-attr]
+        ),
+        dawn_chance=_as_chance(
+            data.get("dawn_chance", 0.0), f"{field}.dawn_chance"  # type: ignore[union-attr]
+        ),
+        dawn_heal=_as_int(
+            data.get("dawn_heal", 0), f"{field}.dawn_heal", minimum=0  # type: ignore[union-attr]
         ),
         # Additive (item wave 2): older saves load as 0/0.
         duration=_as_int(
@@ -1814,6 +1845,22 @@ def alchemist_from_dict(data: JsonObject, field: str) -> Alchemist:
         name=_as_str(data.get("name", "Alchemist"), f"{field}.name"),  # type: ignore[union-attr]
         glyph=glyph,  # type: ignore[arg-type]
         color=_as_color(data.get("color", [178, 120, 230]), f"{field}.color"),  # type: ignore[union-attr]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
+    )
+
+
+def beastmaster_from_dict(data: JsonObject, field: str) -> Beastmaster:
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    glyph = data.get("glyph", "Þ")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    return Beastmaster(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        name=_as_str(data.get("name", "Beastmaster"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [198, 102, 55]), f"{field}.color"),  # type: ignore[union-attr]
         spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
     )
 

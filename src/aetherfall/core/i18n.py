@@ -131,6 +131,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "pup_fetch_arrows": (
             "The Moss Pup bounds off and returns with {count} arrows."
         ),
+        "pup_fetch_heal": (
+            "Trained by the Beastmaster, the Moss Pup's return "
+            "also restores {amount} of your health."
+        ),
         # Difficulty menu
         "menu_choose": "Choose difficulty",
         "menu_step_hero": "STEP 1 — CHOOSE YOUR HERO",
@@ -336,6 +340,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_alchemist_ready": (
             "The brew is fixed for the floor, so there is "
             "nothing to fish for; declining costs nothing."
+        ),
+        "help_beastmaster": (
+            "The Beastmaster ({glyph}) trains your travelling "
+            "companion for gold — or recruits one if you travel "
+            "alone — once."
+        ),
+        "help_beastmaster_ready": (
+            "Training lasts the whole run; declining costs "
+            "nothing."
         ),
         "help_poison": (
             "Poison ticks each turn; regeneration heals first. "
@@ -564,6 +577,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_outcome_victory": "Victory — depth {depth} cleared",
         "summary_outcome_fallen": "Fallen at depth {depth}",
         "summary_outcome_arena": "Arena — fallen on wave {wave}",
+        "summary_outcome_arena_endless": (
+            "Endless Arena — fallen on wave {wave}"
+        ),
         "summary_depth": "Depth reached",
         "summary_wave": "Wave reached",
         "summary_turns": "Turns",
@@ -843,6 +859,65 @@ STRINGS: dict[str, dict[str, str]] = {
             "You step back from the Alchemist's bench. "
             "He stays ready."
         ),
+        # The Beastmaster (companion training/recruitment overlay and log)
+        "beastmaster_title": (
+            "The Beastmaster — train or recruit a companion"
+        ),
+        "beastmaster_arrive": (
+            "A Beastmaster (Þ) tends her camp! She can train "
+            "your companion — or recruit one if you travel "
+            "alone — for gold."
+        ),
+        "beastmaster_offer_empower": (
+            "For {cost} gold she will train your {companion} "
+            "for the rest of the run. You have {gold}."
+        ),
+        "beastmaster_train_option": "Train the {companion}.",
+        "beastmaster_boost_sprite": (
+            "Training: its zap will strike for 2 damage "
+            "instead of 1."
+        ),
+        "beastmaster_boost_pup": (
+            "Training: its fetches will also restore 3 of "
+            "your health on delivery."
+        ),
+        "beastmaster_trained": (
+            "Your {companion} already carries the "
+            "Beastmaster's training. Nothing more to teach."
+        ),
+        "beastmaster_offer_recruit": (
+            "You travel alone. For {cost} gold she will "
+            "recruit a companion to travel with you for the "
+            "rest of the run. You have {gold}."
+        ),
+        "beastmaster_recruit_sprite": "Recruit the Aether Sprite.",
+        "beastmaster_recruit_pup": "Recruit the Moss Pup.",
+        "beastmaster_decline": (
+            "Esc declines — nothing is spent and the "
+            "Beastmaster stays ready."
+        ),
+        "beastmaster_spent": (
+            "The Beastmaster's camp is quiet; she has done "
+            "her one service on this floor."
+        ),
+        "beastmaster_empowered": (
+            "The Beastmaster trains your {companion} for "
+            "{cost} gold — the training holds for the rest "
+            "of the run. Her camp goes quiet."
+        ),
+        "beastmaster_recruited": (
+            "The Beastmaster whistles — {companion} joins "
+            "you, recruited for {cost} gold! Her camp goes "
+            "quiet."
+        ),
+        "beastmaster_poor": (
+            "The Beastmaster wants {cost} gold for the work; "
+            "you have {gold}. Nothing is spent."
+        ),
+        "beastmaster_left": (
+            "You step back from the Beastmaster's camp. "
+            "She stays ready."
+        ),
         # Merchant buy-back (sell mode)
         "shop_switch_to_sell": (
             "Press {key} to sell your supplies instead."
@@ -1114,6 +1189,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "O Filhote de Musgo sai correndo e volta com {count} "
             "flechas."
         ),
+        "pup_fetch_heal": (
+            "Treinado pela Mestra de Feras, o retorno do Filhote "
+            "de Musgo também restaura {amount} da sua saúde."
+        ),
         "menu_choose": "Escolha a dificuldade",
         "menu_step_hero": "PASSO 1 — ESCOLHA SEU HERÓI",
         "menu_step_difficulty": "PASSO 2 — ESCOLHA A DIFICULDADE",
@@ -1307,6 +1386,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_alchemist_ready": (
             "A mistura é fixa para o andar, então não há o que "
             "pescar; recusar não custa nada."
+        ),
+        "help_beastmaster": (
+            "A Mestra de Feras ({glyph}) treina seu companheiro "
+            "de viagem por ouro — ou recruta um se você viaja "
+            "sozinho — uma vez."
+        ),
+        "help_beastmaster_ready": (
+            "O treinamento dura a jornada inteira; recusar não "
+            "custa nada."
         ),
         "help_poison": (
             "Veneno machuca a cada turno; regeneração cura antes. "
@@ -1532,6 +1620,9 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "summary_outcome_fallen": "Você caiu na profundidade {depth}",
         "summary_outcome_arena": "Arena — você caiu na onda {wave}",
+        "summary_outcome_arena_endless": (
+            "Arena Sem Fim — você caiu na onda {wave}"
+        ),
         "summary_depth": "Profundidade alcançada",
         "summary_wave": "Onda alcançada",
         "summary_turns": "Turnos",
@@ -1812,6 +1903,65 @@ STRINGS: dict[str, dict[str, str]] = {
         "alchemist_left": (
             "Você se afasta da bancada do Alquimista. Ele "
             "continua pronto."
+        ),
+        # A Mestra de Feras (treinamento/recrutamento de companheiro)
+        "beastmaster_title": (
+            "A Mestra de Feras — treine ou recrute um companheiro"
+        ),
+        "beastmaster_arrive": (
+            "Uma Mestra de Feras (Þ) cuida de seu acampamento! "
+            "Ela pode treinar seu companheiro — ou recrutar um "
+            "se você viaja sozinho — por ouro."
+        ),
+        "beastmaster_offer_empower": (
+            "Por {cost} de ouro ela treinará seu {companion} "
+            "pelo resto da jornada. Você tem {gold}."
+        ),
+        "beastmaster_train_option": "Treine o {companion}.",
+        "beastmaster_boost_sprite": (
+            "Treinamento: seu disparo causará 2 de dano em "
+            "vez de 1."
+        ),
+        "beastmaster_boost_pup": (
+            "Treinamento: suas buscas também restaurarão 3 da "
+            "sua saúde na entrega."
+        ),
+        "beastmaster_trained": (
+            "Seu {companion} já carrega o treinamento da "
+            "Mestra de Feras. Nada mais a ensinar."
+        ),
+        "beastmaster_offer_recruit": (
+            "Você viaja sozinho. Por {cost} de ouro ela "
+            "recrutará um companheiro para viajar com você "
+            "pelo resto da jornada. Você tem {gold}."
+        ),
+        "beastmaster_recruit_sprite": "Recrute o Espírito do Éter.",
+        "beastmaster_recruit_pup": "Recrute o Filhote de Musgo.",
+        "beastmaster_decline": (
+            "Esc recusa — nada é gasto e a Mestra de Feras "
+            "continua pronta."
+        ),
+        "beastmaster_spent": (
+            "O acampamento da Mestra de Feras está quieto; ela "
+            "já fez seu único serviço neste andar."
+        ),
+        "beastmaster_empowered": (
+            "A Mestra de Feras treina seu {companion} por "
+            "{cost} de ouro — o treinamento vale pelo resto da "
+            "jornada. Seu acampamento silencia."
+        ),
+        "beastmaster_recruited": (
+            "A Mestra de Feras assobia — um {companion} se "
+            "junta a você, recrutado por {cost} de ouro! Seu "
+            "acampamento silencia."
+        ),
+        "beastmaster_poor": (
+            "A Mestra de Feras quer {cost} de ouro pelo "
+            "trabalho; você tem {gold}. Nada é gasto."
+        ),
+        "beastmaster_left": (
+            "Você se afasta do acampamento da Mestra de Feras. "
+            "Ela continua pronta."
         ),
         # Recompra do mercador (modo de venda)
         "shop_switch_to_sell": (
@@ -2108,6 +2258,11 @@ STRINGS: dict[str, dict[str, str]] = {
             "El Cachorro de Musgo sale corriendo y vuelve con "
             "{count} flechas."
         ),
+        "pup_fetch_heal": (
+            "Entrenado por la Maestra de Bestias, el regreso "
+            "del Cachorro de Musgo también restaura {amount} "
+            "de tu salud."
+        ),
         # Difficulty menu
         "menu_choose": "Elige la dificultad",
         "menu_step_hero": "PASO 1 — ELIGE TU HÉROE",
@@ -2315,6 +2470,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "help_alchemist_ready": (
             "La mezcla es fija para el piso, así que no hay "
             "nada que pescar; rechazar no cuesta nada."
+        ),
+        "help_beastmaster": (
+            "La Maestra de Bestias ({glyph}) entrena a tu "
+            "compañero de viaje por oro — o recluta uno si "
+            "viajas solo — una vez."
+        ),
+        "help_beastmaster_ready": (
+            "El entrenamiento dura toda la partida; rechazar "
+            "no cuesta nada."
         ),
         "help_poison": (
             "El veneno daña cada turno; la regeneración cura primero. "
@@ -2547,6 +2711,9 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "summary_outcome_fallen": "Has caído en la profundidad {depth}",
         "summary_outcome_arena": "Arena — has caído en la oleada {wave}",
+        "summary_outcome_arena_endless": (
+            "Arena Infinita — has caído en la oleada {wave}"
+        ),
         "summary_depth": "Profundidad alcanzada",
         "summary_wave": "Oleada alcanzada",
         "summary_turns": "Turnos",
@@ -2827,6 +2994,65 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "alchemist_left": (
             "Te apartas del banco del Alquimista. Sigue listo."
+        ),
+        # La Maestra de Bestias (entrenamiento/reclutamiento)
+        "beastmaster_title": (
+            "La Maestra de Bestias — entrena o recluta un compañero"
+        ),
+        "beastmaster_arrive": (
+            "¡Una Maestra de Bestias (Þ) atiende su campamento! "
+            "Puede entrenar a tu compañero — o reclutar uno si "
+            "viajas solo — por oro."
+        ),
+        "beastmaster_offer_empower": (
+            "Por {cost} de oro entrenará a tu {companion} por "
+            "el resto de la partida. Tienes {gold}."
+        ),
+        "beastmaster_train_option": "Entrena al {companion}.",
+        "beastmaster_boost_sprite": (
+            "Entrenamiento: su descarga hará 2 de daño en "
+            "lugar de 1."
+        ),
+        "beastmaster_boost_pup": (
+            "Entrenamiento: sus entregas también restaurarán "
+            "3 de tu salud al llegar."
+        ),
+        "beastmaster_trained": (
+            "Tu {companion} ya lleva el entrenamiento de la "
+            "Maestra de Bestias. Nada más que enseñar."
+        ),
+        "beastmaster_offer_recruit": (
+            "Viajas solo. Por {cost} de oro reclutará un "
+            "compañero para que viaje contigo el resto de la "
+            "partida. Tienes {gold}."
+        ),
+        "beastmaster_recruit_sprite": "Recluta al Espíritu del Éter.",
+        "beastmaster_recruit_pup": "Recluta al Cachorro de Musgo.",
+        "beastmaster_decline": (
+            "Esc rechaza: no se gasta nada y la Maestra de "
+            "Bestias sigue lista."
+        ),
+        "beastmaster_spent": (
+            "El campamento de la Maestra de Bestias está en "
+            "silencio; ya hizo su único servicio en este piso."
+        ),
+        "beastmaster_empowered": (
+            "La Maestra de Bestias entrena a tu {companion} "
+            "por {cost} de oro: el entrenamiento vale por el "
+            "resto de la partida. Su campamento se apaga."
+        ),
+        "beastmaster_recruited": (
+            "La Maestra de Bestias silba: ¡un {companion} se "
+            "une a ti, reclutado por {cost} de oro! Su "
+            "campamento se apaga."
+        ),
+        "beastmaster_poor": (
+            "La Maestra de Bestias quiere {cost} de oro por "
+            "el trabajo; tienes {gold}. No se gasta nada."
+        ),
+        "beastmaster_left": (
+            "Te apartas del campamento de la Maestra de "
+            "Bestias. Sigue lista."
         ),
         # Recompra del mercader (modo de venta)
         "shop_switch_to_sell": (
