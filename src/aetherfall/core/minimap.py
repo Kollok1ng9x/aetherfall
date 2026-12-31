@@ -115,6 +115,7 @@ MARKER_SHAPES: dict[str, str] = {
     "alchemist": "flask_outline",
     "beastmaster": "claw_outline",
     "jeweler": "gem_outline",
+    "wishing_well": "droplet_outline",
 }
 
 # Help-overlay legend for the panel, ported from
@@ -127,7 +128,7 @@ MARKER_SHAPES: dict[str, str] = {
 # in every palette. A test pins each shape word against
 # ``MARKER_SHAPES`` so the legend cannot drift from the renderer.
 MINIMAP_LEGEND_LINES = (
-    "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty,",
+    "Map (explored only): diamond = you, > = stairs, star = boss, crosshair = bounty, drop = well,",
     "square = door, filled = chest, X = trap, dot = spent trap, hammer = tinker, ring = merchant,",
     "circle = wanderer, compass = cartographer, octagon = offering, flask = alchemist, claw = beastmaster,",
     "gem = jeweler. Triangles: heal up, ward down; pentagon = god shrine, basin = font, kite = campfire,",
@@ -644,6 +645,22 @@ def marker_points(kind: str, center: Point, radius: int) -> tuple[Point, ...]:
             (cx + r - kink, cy),
             (cx, cy + r),
             (cx - r + kink, cy),
+        )
+    if kind == "wishing_well":
+        # A water drop: a single point at the top swelling
+        # into a round belly — the well's water, distinct from
+        # the gem (point at the bottom, flat top) and every
+        # other silhouette.
+        half = max(1, r // 2)
+        third = max(1, r // 3)
+        return (
+            (cx, cy - r),
+            (cx + half, cy - third),
+            (cx + r, cy + third),
+            (cx + half, cy + r),
+            (cx - half, cy + r),
+            (cx - r, cy + third),
+            (cx - half, cy - third),
         )
     if kind == "bounty":
         # Crosshair: four inward ticks at the cardinal points,

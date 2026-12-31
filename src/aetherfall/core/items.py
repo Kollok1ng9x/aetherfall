@@ -138,6 +138,12 @@ class Item:
     # rifted across; both 0 for unenchanted or non-riftbrand items.
     rift_chance: float = 0.0
     rift_range: int = 0
+    # Reaperbrand proc (copied from the enchantment): chance
+    # (0..1) per melee hit to execute a surviving target left at
+    # or under ``reaper_threshold`` (a fraction of its max HP);
+    # both 0 for unenchanted or non-reaperbrand items.
+    reaper_chance: float = 0.0
+    reaper_threshold: float = 0.0
 
     # Consumable buff duration in hero turns; 0 for other kinds.
     duration: int = 0
@@ -335,6 +341,8 @@ def equip_weapon(fighter: Fighter, item: Item) -> tuple[bool, str, str]:
     fighter.weapon_dawn_heal = item.dawn_heal
     fighter.weapon_rift_chance = item.rift_chance
     fighter.weapon_rift_range = item.rift_range
+    fighter.weapon_reaper_chance = item.reaper_chance
+    fighter.weapon_reaper_threshold = item.reaper_threshold
     message = (
         f"You equip the {item.name} (+{item.attack_bonus} attack; "
         f"total attack {fighter.effective_attack})."

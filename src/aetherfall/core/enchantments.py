@@ -120,6 +120,30 @@ new power curve):
   target tile like the other brand rolls, the destination drawn
   from the same ``Random`` right after the roll), so saving and
   reloading before a hit can never re-roll either.
+* ``reaperbrand`` (weapons) is the seventh proc trait and the
+  only one that kills outright instead of hurting, marking, or
+  moving the target: each melee hit through the same bump/reach
+  funnel that leaves its target *alive but at or under*
+  ``reaper_threshold`` (20%) of its max HP has a
+  ``reaper_chance`` (50%) to execute it. Above the line the roll
+  is never consulted and the target is safe whatever it would
+  have drawn; a killing hit needs no execution (the foe is
+  already dead). An execution is not a removal: the target's HP
+  is set to zero inside the funnel, ahead of the other per-hit
+  brands (an executed foe takes no freeze, poison, weaken, or
+  rift with it), and the funnel's ordinary kill handling does
+  the rest — kill counting, XP, drops, and the boss-defeat check
+  all fire exactly as for a damage kill, and the on-kill brands
+  (lifesteal, Dawnbrand) and the Stormcaller's chain lightning
+  treat the fall the same way. Bosses are executed like anyone
+  else, at the same chance: boss death already flows through
+  this one path, the phase and enrage checks only ever look at
+  a *living* boss (so neither can trigger post-mortem), and the
+  defeat check clears any pending telegraph — marks included —
+  before it can erupt. The roll rides its own seeded stream
+  (level seed + :data:`REAPER_STREAM_OFFSET`, mixed like the
+  other brand rolls), so saving and reloading can never
+  re-roll a hit.
 * Enchanted gear never spawns as ordinary floor loot, so a seed's
   layout and guaranteed items are unchanged. It drops from elites
   (a chance roll on top of the guaranteed potion, from level 3),
@@ -184,6 +208,11 @@ DAWN_STREAM_OFFSET = 45
 # free offset, 47.
 RIFT_STREAM_OFFSET = 47
 
+# Own RNG stream offset for the Reaperbrand proc roll: 48 is
+# the jeweler's re-cut stream, so the brand takes the next
+# free offset, 49.
+REAPER_STREAM_OFFSET = 49
+
 
 @dataclass(frozen=True)
 class Enchantment:
@@ -206,6 +235,8 @@ class Enchantment:
     dawn_heal: int = 0
     rift_chance: float = 0.0
     rift_range: int = 0
+    reaper_chance: float = 0.0
+    reaper_threshold: float = 0.0
     score_bonus: int = 0
     weight: int = 1
     min_level: int = 1
@@ -330,6 +361,20 @@ DEFAULT_ENCHANTMENTS: tuple[Enchantment, ...] = (
             "random tile within 5 (bosses are too heavy to move)"
         ),
     ),
+    Enchantment(
+        key="reaperbrand",
+        prefix="Reaperbrand",
+        kinds=("melee_weapon",),
+        reaper_chance=0.50,
+        reaper_threshold=0.20,
+        score_bonus=1,
+        weight=2,
+        min_level=4,
+        description=(
+            "50% chance on a melee hit to execute a foe at or "
+            "under 20% health"
+        ),
+    ),
 )
 
 DEFAULT_DROP_SETTINGS = EnchantDropSettings()
@@ -422,6 +467,12 @@ def enchantments_from_templates(data: object) -> tuple[Enchantment, ...]:
                 ),
                 rift_range=min(
                     6, _int(template, "rift_range", fallback.rift_range, 0)
+                ),
+                reaper_chance=_chance(
+                    template, "reaper_chance", fallback.reaper_chance
+                ),
+                reaper_threshold=_chance(
+                    template, "reaper_threshold", fallback.reaper_threshold
                 ),
                 score_bonus=min(
                     2, _int(template, "score_bonus", fallback.score_bonus, 0)
@@ -525,6 +576,8 @@ def apply_enchantment(item: Item, enchantment: Enchantment) -> Item:
     item.dawn_heal = enchantment.dawn_heal
     item.rift_chance = enchantment.rift_chance
     item.rift_range = enchantment.rift_range
+    item.reaper_chance = enchantment.reaper_chance
+    item.reaper_threshold = enchantment.reaper_threshold
     if item.kind == "armor":
         item.defense_bonus += enchantment.bonus
     else:
@@ -644,3 +697,39 @@ def roll_rift_proc(
     :func:`rift_proc_chance`) and the roll can never land.
     """
     return rng.random() < rift_proc_chance(chance, is_boss=is_boss)
+
+
+def reaper_execute_line(max_hp: int, threshold: float) -> int:
+    """Highest HP at or under which Reaperbrand may execute.
+
+    The line is the data fraction of the target's max HP,
+    truncated: a 30 HP foe at the 20% threshold is executable at
+    6 HP and safe at 7, and a 33 HP foe at 6 (7 would be over
+    20%). The threshold clamps to 0..1 like the brand chances.
+    """
+    if max_hp <= 0:
+        return 0
+    return int(max_hp * min(1.0, max(0.0, threshold)))
+
+
+def reaper_can_execute(hp: int, max_hp: int, threshold: float) -> bool:
+    """True when a *surviving* fighter is at or under the line.
+
+    A fighter at 0 HP is already dead — never "executable" — and
+    a fighter above the line is never executed, whatever a roll
+    would draw: the caller consults the roll only when this is
+    true.
+    """
+    return 0 < hp <= reaper_execute_line(max_hp, threshold)
+
+
+def roll_reaper_proc(rng: random.Random, chance: float) -> bool:
+    """Roll one Reaperbrand execution on ``rng`` (the caller's stream).
+
+    No boss modifier: unlike the freeze (halved) and the rift
+    (refused), an execution kills through the same unified kill
+    path every death uses, so bosses take the data chance like
+    anyone else. The chance clamps to 0..1 exactly like the
+    other brand rolls'.
+    """
+    return rng.random() < min(1.0, max(0.0, chance))

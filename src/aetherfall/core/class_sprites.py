@@ -24,6 +24,8 @@ prop, cloak pattern, signature weapon, and shapes-fallback badge:
   emblem, crackling storm orb, storm spear, bolt badge.
 * Ranger — lean swept cloak, feathered hood, arrow emblem,
   quiver of arrows, hunting bow, arrow badge.
+* Paladin — tall squared bulwark cloak, great helm, sun emblem,
+  war banner, blessed longsword, sunburst cloak, cross badge.
 
 Equipped melee tiers remain readable (dagger/sword/axe by length
 and head shape) but are styled per class: heavy guards for the
@@ -51,7 +53,7 @@ DEFAULT_CLASS_SPRITE = "wanderer"
 # validation stays with ``core/hero_classes.py``.
 CLASS_SPRITE_ORDER = (
     "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
-    "ranger",
+    "ranger", "paladin",
 )
 
 
@@ -86,10 +88,11 @@ class HeroWeaponVariant:
     """Resolved held-weapon drawing choice.
 
     ``kind`` is the silhouette family (``sword``, ``mace``,
-    ``staff``, ``paired_daggers``, ``spear``, ``dagger``, or
-    ``axe``); ``style`` carries the class treatment (``balanced``,
-    ``heavy``, ``ember``, ``curved``, or ``charged``); ``tier`` is
-    the equipped
+    ``staff``, ``paired_daggers``, ``spear``, ``dagger``, ``bow``,
+    ``longsword``, or ``axe``); ``style`` carries the class
+    treatment (``balanced``, ``heavy``, ``ember``, ``curved``,
+    ``charged``, ``honed``, or ``guarded``); ``tier`` is the
+    equipped
     melee bonus the drawing represents (0 = signature weapon).
     """
 
@@ -172,6 +175,18 @@ _PROFILES: dict[str, HeroSpriteProfile] = {
         cloak_pattern="stitch",
         badge="arrow",
     ),
+    "paladin": HeroSpriteProfile(
+        key="paladin",
+        label="Paladin",
+        body_half_width=9,
+        headwear="great_helm",
+        emblem="sun",
+        offhand="banner",
+        signature_weapon="longsword",
+        weapon_style="guarded",
+        cloak_pattern="sunburst",
+        badge="cross",
+    ),
 }
 
 # Cloak/trim/accent/edge per palette. Wanderer values are the
@@ -218,6 +233,12 @@ _COLORS: dict[str, dict[str, HeroSpriteColors]] = {
             accent=(170, 230, 140),
             weapon_edge=(215, 225, 200),
         ),
+        "paladin": HeroSpriteColors(
+            cloak=(228, 222, 200),
+            trim=(206, 158, 44),
+            accent=(255, 232, 140),
+            weapon_edge=(238, 240, 244),
+        ),
     },
     PALETTE_COLORBLIND: {
         "wanderer": HeroSpriteColors(
@@ -252,6 +273,12 @@ _COLORS: dict[str, dict[str, HeroSpriteColors]] = {
         ),
         "ranger": HeroSpriteColors(
             cloak=(230, 159, 0),
+            trim=(0, 114, 178),
+            accent=(245, 245, 245),
+            weapon_edge=(245, 245, 245),
+        ),
+        "paladin": HeroSpriteColors(
+            cloak=(240, 228, 66),
             trim=(0, 114, 178),
             accent=(245, 245, 245),
             weapon_edge=(245, 245, 245),
@@ -294,6 +321,12 @@ _COLORS: dict[str, dict[str, HeroSpriteColors]] = {
             accent=(255, 255, 255),
             weapon_edge=(255, 255, 200),
         ),
+        "paladin": HeroSpriteColors(
+            cloak=(255, 255, 255),
+            trim=(255, 255, 0),
+            accent=(255, 170, 0),
+            weapon_edge=(255, 255, 255),
+        ),
     },
 }
 
@@ -304,6 +337,7 @@ _SIGNATURE_LABELS = {
     "paired_daggers": "paired curved daggers",
     "spear": "storm spear",
     "bow": "hunting bow",
+    "longsword": "blessed longsword",
 }
 _TIER_KINDS = {1: "dagger", 2: "sword", 3: "axe"}
 _TIER_LABELS = {
@@ -325,6 +359,9 @@ _TIER_LABELS = {
     ("honed", 1): "honed dagger",
     ("honed", 2): "honed sword",
     ("honed", 3): "honed axe",
+    ("guarded", 1): "guarded dagger",
+    ("guarded", 2): "guarded sword",
+    ("guarded", 3): "guarded axe",
 }
 # Exact data keys win over a stale/odd bonus value, so a hand-made
 # fighter carrying the axe key never draws a dagger silhouette.

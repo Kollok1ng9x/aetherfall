@@ -361,6 +361,10 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # Violet for the gambler's chest: no other board feature
         # wears it, and the coin emblem + ¢ glyph carry the rest.
         "gamblers_chest": (190, 90, 230),
+        # Water blue for the wishing well: the ° glyph and the
+        # stone ring carry the rest of its identity.
+        "wishing_well": (70, 170, 225),
+        "minimap_wishing_well": (70, 170, 225),
         "minimap_chest": (255, 200, 80),
         "xp": (170, 120, 255),
         "feature_moss": (90, 220, 120),
@@ -470,6 +474,8 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         # Reddish purple (the Okabe-Ito violet): distinct from
         # the orange chest; the coin emblem carries the rest.
         "gamblers_chest": _REDDISH_PURPLE,
+        "wishing_well": _BLUE,
+        "minimap_wishing_well": _BLUE,
         "minimap_chest": _YELLOW,
         "xp": _REDDISH_PURPLE,
         # Biome-mechanic terrain: Okabe-Ito hues, but the shapes
@@ -581,6 +587,8 @@ _SEMANTIC: dict[str, dict[str, Color]] = {
         "minimap_forge_shrine": (255, 128, 0),
         "chest": (255, 165, 0),
         "gamblers_chest": (255, 0, 255),
+        "wishing_well": (0, 191, 255),
+        "minimap_wishing_well": (0, 191, 255),
         "minimap_chest": (255, 215, 0),
         "xp": (255, 0, 255),
         "feature_moss": (0, 255, 128),

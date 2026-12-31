@@ -101,6 +101,7 @@ from aetherfall.core.shrines import Shrine
 from aetherfall.core.status import StatusEffect
 from aetherfall.core.tinker import Tinker
 from aetherfall.core.traps import Trap
+from aetherfall.core.wishing_well import BLESSINGS, WishingWell
 
 # A parsed JSON object: what every *_to_dict returns and every
 # *_from_dict consumes.  Values are Any on purpose -- the _as_*
@@ -271,6 +272,8 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "weapon_dawn_heal": fighter.weapon_dawn_heal,
         "weapon_rift_chance": fighter.weapon_rift_chance,
         "weapon_rift_range": fighter.weapon_rift_range,
+        "weapon_reaper_chance": fighter.weapon_reaper_chance,
+        "weapon_reaper_threshold": fighter.weapon_reaper_threshold,
 
 
         # Additive (forge rooms); older saves omit both and load 0.
@@ -327,6 +330,8 @@ def item_to_dict(item: Item) -> JsonObject:
         "dawn_heal": item.dawn_heal,
         "rift_chance": item.rift_chance,
         "rift_range": item.rift_range,
+        "reaper_chance": item.reaper_chance,
+        "reaper_threshold": item.reaper_threshold,
 
         "duration": item.duration,
         "damage_delta": item.damage_delta,
@@ -1224,6 +1229,14 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
             f"{field}.weapon_rift_range",
             minimum=0,
         ),
+        weapon_reaper_chance=_as_chance(
+            data.get("weapon_reaper_chance", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_reaper_chance",
+        ),
+        weapon_reaper_threshold=_as_chance(
+            data.get("weapon_reaper_threshold", 0.0),  # type: ignore[union-attr]
+            f"{field}.weapon_reaper_threshold",
+        ),
         forge_weapon_bonus=_as_forge_tier(
             data.get("forge_weapon_bonus", 0),  # type: ignore[union-attr]
             f"{field}.forge_weapon_bonus",
@@ -1334,6 +1347,12 @@ def item_from_dict(data: JsonObject, field: str) -> Item:
         ),
         rift_range=_as_int(
             data.get("rift_range", 0), f"{field}.rift_range", minimum=0  # type: ignore[union-attr]
+        ),
+        reaper_chance=_as_chance(
+            data.get("reaper_chance", 0.0), f"{field}.reaper_chance"  # type: ignore[union-attr]
+        ),
+        reaper_threshold=_as_chance(
+            data.get("reaper_threshold", 0.0), f"{field}.reaper_threshold"  # type: ignore[union-attr]
         ),
         # Additive (item wave 2): older saves load as 0/0.
         duration=_as_int(
@@ -1709,6 +1728,60 @@ def gamblers_chest_from_dict(
         glyph=glyph,  # type: ignore[arg-type]
         color=_as_color(data.get("color", [190, 90, 230]), f"{field}.color"),  # type: ignore[union-attr]
         played=_as_bool(data.get("played", False), f"{field}.played"),  # type: ignore[union-attr]
+    )
+
+
+def wishing_well_to_dict(well: WishingWell) -> JsonObject:
+    return {
+        "position": list(well.position),
+        "cost": well.cost,
+        "blessing": well.blessing,
+        "name": well.name,
+        "glyph": well.glyph,
+        "color": list(well.color),
+        "spent": well.spent,
+    }
+
+
+def wishing_well_from_dict(
+    data: JsonObject | None, field: str = "wishing_well"
+) -> WishingWell | None:
+    """This floor's Wishing Well, or None (additive field).
+
+    The blessing must be one of the fixed pool and the cost
+    in a sane range, so a hand-edited save cannot mint a
+    well with an unknown gift or a fortune-sized price.
+    """
+    if data is None:
+        return None
+    _require(isinstance(data, dict), f"Save field '{field}' must be an object.")
+    blessing = data.get("blessing")  # type: ignore[union-attr]
+    _require(
+        blessing in BLESSINGS,
+        f"Save field '{field}.blessing' is unknown: {blessing!r}.",
+    )
+    glyph = data.get("glyph", "°")  # type: ignore[union-attr]
+    _require(
+        isinstance(glyph, str) and len(glyph) == 1,
+        f"Save field '{field}.glyph' must be a single character.",
+    )
+    cost = data.get("cost", 0)  # type: ignore[union-attr]
+    if cost is not None:
+        _require(
+            isinstance(cost, int)
+            and not isinstance(cost, bool)
+            and cost <= 10000,
+            f"Save field '{field}.cost' must be an integer "
+            "no greater than 10000.",
+        )
+    return WishingWell(
+        position=_as_position(data.get("position"), f"{field}.position"),  # type: ignore[union-attr]
+        cost=_as_int(cost, f"{field}.cost", minimum=1),  # type: ignore[arg-type]
+        blessing=blessing,  # type: ignore[arg-type]
+        name=_as_str(data.get("name", "Wishing Well"), f"{field}.name"),  # type: ignore[union-attr]
+        glyph=glyph,  # type: ignore[arg-type]
+        color=_as_color(data.get("color", [70, 170, 225]), f"{field}.color"),  # type: ignore[union-attr]
+        spent=_as_bool(data.get("spent", False), f"{field}.spent"),  # type: ignore[union-attr]
     )
 
 

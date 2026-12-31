@@ -231,6 +231,12 @@ class Fighter:
     # (bosses are too heavy to move and are never rifted).
     weapon_rift_chance: float = 0.0
     weapon_rift_range: int = 0
+    # Reaperbrand (enchantment): chance (0..1) that a melee hit
+    # through the bump/reach funnel executes a surviving target
+    # left at or under ``weapon_reaper_threshold`` of its max HP,
+    # through the ordinary kill path (bosses included).
+    weapon_reaper_chance: float = 0.0
+    weapon_reaper_threshold: float = 0.0
 
 
     # Temporary consumable-buff deltas (core/consumables.py): haste

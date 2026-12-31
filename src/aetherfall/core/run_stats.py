@@ -37,6 +37,7 @@ EVENT_COUNTERS = (
     "forge_imbues",
     "secrets_found",
     "gambles_played",
+    "wishes_made",
 )
 
 
@@ -66,6 +67,7 @@ class RunStats:
     forge_imbues: int = 0
     secrets_found: int = 0
     gambles_played: int = 0
+    wishes_made: int = 0
     # Observer baselines (transient, never serialized).
     _hero_hp: int | None = field(default=None, repr=False)
     _enemy_hp: dict[int, int] = field(default_factory=dict, repr=False)

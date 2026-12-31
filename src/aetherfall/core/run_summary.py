@@ -59,6 +59,8 @@ class RunSummary:
     secrets_found: int = 0
     # Additive: gambler's chests played this run.
     gambles_played: int = 0
+    # Additive: wishes made at wishing wells this run.
+    wishes_made: int = 0
     # Additive: victory loop reached (core/victory_loop.py); the
     # loop row appears only for a run that descended into a loop.
     loop_count: int = 0
@@ -104,6 +106,8 @@ def run_summary_lines(
         lines.append(f"{labels['secrets']}: {summary.secrets_found}")
     if summary.gambles_played > 0:
         lines.append(f"{labels['gambles']}: {summary.gambles_played}")
+    if summary.wishes_made > 0:
+        lines.append(f"{labels['wishes']}: {summary.wishes_made}")
     if summary.loop_count > 0:
         lines.append(f"{labels['loop']}: {summary.loop_count}")
     lines.append(summary.hero_level_line)

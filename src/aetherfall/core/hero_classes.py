@@ -1,4 +1,4 @@
-"""Hero classes: six conservative run-start trade-offs.
+"""Hero classes: seven conservative run-start trade-offs.
 
 The Wanderer is deliberately identical to the pre-class hero
 (40 HP, attack 8, defense 2, speed 10, one health potion, a short
@@ -24,6 +24,12 @@ visible weakness rather than being strict upgrades:
   adds +1 bow damage and +1 bow range to every shot (the same
   ``bow_damage_bonus`` the Pyromancer carries, plus a range
   bonus applied where the Longshot talent adds its own).
+* Paladin — the shielded guardian: the slowest hero, with the
+  Warden's defense and near-Warden health, whose Aegis trait
+  grants the Fighter's ordinary shield pool (see
+  ``core/combat.py``) at every floor's start — a base pool plus
+  one per five depths, refreshed to the formula each floor and
+  never stacked across floors.
 
 Classes never change dungeon generation, enemy scaling, item
 placement, or difficulty numbers. The same seed and difficulty
@@ -69,6 +75,12 @@ class HeroClass:
     # down, minimum 1). 0 means the class has no arc. See
     # ``core/chain_lightning.py``.
     chain_arc_divisor: int = 0
+    # Aegis (Paladin): base shield pool granted at every floor's
+    # start, plus one per five depths (see ``aegis_shield_amount``).
+    # The grant SETS the Fighter's ``shield_hp``/``shield_max`` —
+    # the same pool a shield-bearer carries — so it refreshes each
+    # floor and never stacks. 0 means the class has no Aegis.
+    aegis_base: int = 0
     # Optional class quest flavor: ``quest_text`` names the goal
     # (``quest_goal`` first-strike kills for the Shadow); empty/0
     # means the class has no quest. Progress is run state in
@@ -98,6 +110,11 @@ class HeroClass:
             return (
                 f"deadeye: +{self.bow_damage_bonus} bow damage, "
                 f"+{self.bow_range_bonus} bow range"
+            )
+        if self.key == "paladin":
+            return (
+                f"aegis: {self.aegis_base} shield/floor, "
+                "+1 per 5 depths"
             )
         return "balanced, no trait bonus"
 
@@ -214,14 +231,55 @@ HERO_CLASSES: dict[str, HeroClass] = {
         bow_damage_bonus=1,
         bow_range_bonus=1,
     ),
+    "paladin": HeroClass(
+        key="paladin",
+        label="Paladin",
+        description="Shielded guardian; aegis per floor.",
+        # The tank is paid for in pace: the slowest hero (speed 8),
+        # the Warden's attack 7 and defense 3, and 44 HP — two
+        # short of the Warden, who also heals on every descend.
+        # The Paladin's sustain is front-loaded instead: Aegis
+        # raises a fresh shield pool on every floor, so a floor
+        # that goes well banks nothing and a bad one still starts
+        # guarded. The ward charm is the kit's shield-adjacent
+        # piece: one status refused, once.
+        max_hp=44,
+        attack=7,
+        defense=3,
+        speed=8,
+        starting_items=(
+            ("health_potion", 1),
+            ("short_bow", 1),
+            ("arrows", 8),
+            ("ward_charm", 1),
+        ),
+        aegis_base=5,
+    ),
 }
 
 DEFAULT_HERO_CLASS = "wanderer"
-# Menu order for the run-start selection (keys 4/5/6/7/8/9).
+# Menu order for the run-start selection. Keys 4/5/6/7/8/9 pick
+# the first six directly; every digit is a fixed menu key (0 is
+# the tutorial, 1/2/3 the difficulties), so the Paladin — the
+# seventh row — is picked with the arrow-key cursor or a tap,
+# the menu's primary flow.
 HERO_CLASS_ORDER = (
     "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
-    "ranger",
+    "ranger", "paladin",
 )
+
+
+def aegis_shield_amount(settings: HeroClass, level: int) -> int:
+    """Shield pool ``settings``' Aegis grants on entering a floor.
+
+    The class's ``aegis_base`` plus one per five depths (depths
+    1–5 grant the base, 6–10 base + 1, and so on). Classes without
+    Aegis grant 0. The grant SETS the pool to this amount, so a
+    shield that survived the previous floor never stacks.
+    """
+    if settings.aegis_base <= 0:
+        return 0
+    return settings.aegis_base + max(0, level - 1) // 5
 
 
 def hero_class_settings(key: str | None) -> HeroClass:

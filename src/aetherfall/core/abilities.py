@@ -84,6 +84,7 @@ ABILITIES: dict[str, Ability] = {
             ("shadow", "Shadow Step"),
             ("stormcaller", "Storm Step"),
             ("ranger", "Fleet Dash"),
+            ("paladin", "Aegis Rush"),
         ),
     ),
     "whirlwind": Ability(
@@ -97,6 +98,7 @@ ABILITIES: dict[str, Ability] = {
             ("shadow", "Umbral Cyclone"),
             ("stormcaller", "Tempest Cyclone"),
             ("ranger", "Thorn Cyclone"),
+            ("paladin", "Radiant Sweep"),
         ),
     ),
 }

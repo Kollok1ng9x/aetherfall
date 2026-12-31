@@ -28,6 +28,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "on_f": "on",
         "off_f": "off",
         "or_word": "or",
+        "aegis_shield": "Aegis: a holy shield ({amount}) guards you.",
         "motion_reduced": "reduced",
         "motion_full": "full",
         "palette_default": "Default",
@@ -644,6 +645,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_imbues": "Forge Shrine imbues",
         "summary_secrets": "Secret rooms found",
         "summary_gambles": "Gambler's chests played",
+        "summary_wishes": "Wishes made",
         # Forge Shrine (imbue choice overlay and log)
         "forge_shrine_title": "Forge Shrine — imbue your weapon",
         "forge_shrine_arrive": (
@@ -734,6 +736,56 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "gamblers_chest_left": (
             "You walk away from the Gambler's Chest. It stays ready."
+        ),
+        # Wishing Well (wish choice overlay and log)
+        "wishing_well_title": "Wishing Well — one sure blessing",
+        "wishing_well_arrive": (
+            "A Wishing Well (°) glimmers with still water. "
+            "It offers a blessing."
+        ),
+        "wishing_well_offer": (
+            "Toss {cost} gold into the well: a blessing is "
+            "certain — healing, vigor, thorns, arrows, or a "
+            "charted floor — but its kind is the well's secret. "
+            "You have {gold}."
+        ),
+        "wishing_well_wish": (
+            "1. Toss {cost} gold and wish."
+        ),
+        "wishing_well_decline": (
+            "Esc walks away — nothing is spent and the well "
+            "stays ready."
+        ),
+        "wishing_well_poor": (
+            "The well wants a {cost} gold coin; you have "
+            "{gold}. Nothing is spent."
+        ),
+        "wishing_well_left": (
+            "You walk away from the Wishing Well. It stays ready."
+        ),
+        "wishing_well_blessing_healing": (
+            "Your coin sinks. Warmth climbs your arm: the well "
+            "restores {healed} health. The well runs dry."
+        ),
+        "wishing_well_blessing_regeneration": (
+            "Your coin sinks. A green shimmer settles on your "
+            "skin: the well grants regeneration. The well runs dry."
+        ),
+        "wishing_well_blessing_adrenaline": (
+            "Your coin sinks. Your heart hammers and the world "
+            "slows: the well grants adrenaline. The well runs dry."
+        ),
+        "wishing_well_blessing_thorns": (
+            "Your coin sinks. Briars curl around your gear: "
+            "the well grants thorns. The well runs dry."
+        ),
+        "wishing_well_blessing_arrows": (
+            "Your coin sinks. A bundle of {arrows} arrows rises "
+            "on the water, dry as bone. The well runs dry."
+        ),
+        "wishing_well_blessing_charting": (
+            "Your coin sinks. The water flattens into a map of "
+            "this floor, every hall drawn clear. The well runs dry."
         ),
         # The Tinker (enchantment strip/reroll choice overlay and log)
         "tinker_title": "The Tinker — rework your weapon's enchantment",
@@ -1056,6 +1108,9 @@ STRINGS: dict[str, dict[str, str]] = {
             "stay sealed until the boss falls."
         ),
         "class.choose": "Choose class",
+        "class.paladin": "Paladin",
+        "class.paladin.desc": "Shielded guardian; aegis per floor.",
+        "class.paladin.trait": "aegis: 5 shield/floor, +1 per 5 depths",
         "class.pyromancer": "Pyromancer",
         "class.pyromancer.desc": "Fragile ember archer; deeper pack.",
         "class.pyromancer.trait": "ember arrows +{bonus} bow damage",
@@ -1141,6 +1196,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "on_f": "ligada",
         "off_f": "desligada",
         "or_word": "ou",
+        "aegis_shield": "Égide: um escudo sagrado ({amount}) protege você.",
         "motion_reduced": "reduzido",
         "motion_full": "total",
         "palette_default": "Padrão",
@@ -1751,6 +1807,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_imbues": "Imbuições do Santuário da Forja",
         "summary_secrets": "Salas secretas encontradas",
         "summary_gambles": "Baús do Apostador jogados",
+        "summary_wishes": "Desejos feitos",
         # Santuário da Forja (escolha de imbuição e registro)
         "forge_shrine_title": "Santuário da Forja — imbua sua arma",
         "forge_shrine_arrive": (
@@ -1841,6 +1898,56 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "gamblers_chest_left": (
             "Você vai embora do Baú do Apostador. Ele continua pronto."
+        ),
+        # Poço dos Desejos (escolha do desejo e registro)
+        "wishing_well_title": "Poço dos Desejos — uma bênção certa",
+        "wishing_well_arrive": (
+            "Um Poço dos Desejos (°) brilha com água parada. "
+            "Ele oferece uma bênção."
+        ),
+        "wishing_well_offer": (
+            "Jogue {cost} de ouro no poço: uma bênção é certa "
+            "— cura, vigor, espinhos, flechas ou um andar "
+            "mapeado — mas o tipo é segredo do poço. "
+            "Você tem {gold}."
+        ),
+        "wishing_well_wish": (
+            "1. Jogue {cost} de ouro e faça um desejo."
+        ),
+        "wishing_well_decline": (
+            "Esc vai embora — nada é gasto e o poço "
+            "continua pronto."
+        ),
+        "wishing_well_poor": (
+            "O poço quer uma moeda de {cost} de ouro; você "
+            "tem {gold}. Nada é gasto."
+        ),
+        "wishing_well_left": (
+            "Você vai embora do Poço dos Desejos. Ele continua pronto."
+        ),
+        "wishing_well_blessing_healing": (
+            "Sua moeda afunda. Um calor sobe pelo seu braço: "
+            "o poço restaura {healed} de vida. O poço seca."
+        ),
+        "wishing_well_blessing_regeneration": (
+            "Sua moeda afunda. Um brilho verde pousa na sua "
+            "pele: o poço concede regeneração. O poço seca."
+        ),
+        "wishing_well_blessing_adrenaline": (
+            "Sua moeda afunda. Seu coração martela e o mundo "
+            "desacelera: o poço concede adrenalina. O poço seca."
+        ),
+        "wishing_well_blessing_thorns": (
+            "Sua moeda afunda. Espinhos se enrolam no seu "
+            "equipamento: o poço concede espinhos. O poço seca."
+        ),
+        "wishing_well_blessing_arrows": (
+            "Sua moeda afunda. Um feixe de {arrows} flechas "
+            "sobe na água, seco como osso. O poço seca."
+        ),
+        "wishing_well_blessing_charting": (
+            "Sua moeda afunda. A água se achata num mapa "
+            "deste andar, cada corredor desenhado. O poço seca."
         ),
         # O Funileiro (escolha de remover/trocar encantamento e registro)
         "tinker_title": "O Funileiro — retrabalhe o encantamento da sua arma",
@@ -2165,6 +2272,11 @@ STRINGS: dict[str, dict[str, str]] = {
             "selada até o chefe cair."
         ),
         "class.choose": "Escolha a classe",
+        "class.paladin": "Paladino",
+        "class.paladin.desc": "Guardião blindado; égide por andar.",
+        "class.paladin.trait": (
+            "égide: 5 de escudo/andar, +1 a cada 5 profundidades"
+        ),
         "class.pyromancer": "Piromante",
         "class.pyromancer.desc": "Arqueiro de brasas frágil; mochila maior.",
         "class.pyromancer.trait": "flechas de brasa +{bonus} de dano de arco",
@@ -2272,6 +2384,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "on_f": "activada",
         "off_f": "desactivada",
         "or_word": "o",
+        "aegis_shield": "Égida: un escudo sagrado ({amount}) te protege.",
         "motion_reduced": "reducido",
         "motion_full": "completo",
         "palette_default": "Predeterminada",
@@ -2903,6 +3016,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "summary_imbues": "Imbuidas del Santuario de la Forja",
         "summary_secrets": "Salas secretas encontradas",
         "summary_gambles": "Cofres del Apostador jugados",
+        "summary_wishes": "Deseos pedidos",
         # Santuario de la Forja (elección de imbuir y registro)
         "forge_shrine_title": "Santuario de la Forja — imbue tu arma",
         "forge_shrine_arrive": (
@@ -2994,6 +3108,56 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "gamblers_chest_left": (
             "Te alejas del Cofre del Apostador. Sigue listo."
+        ),
+        # Pozo de los Deseos (elección del deseo y registro)
+        "wishing_well_title": "Pozo de los Deseos — una bendición segura",
+        "wishing_well_arrive": (
+            "Un Pozo de los Deseos (°) brilla con agua quieta. "
+            "Ofrece una bendición."
+        ),
+        "wishing_well_offer": (
+            "Arroja {cost} de oro al pozo: una bendición es "
+            "segura — curación, vigor, espinas, flechas o un "
+            "piso cartografiado — pero su clase es el secreto "
+            "del pozo. Tienes {gold}."
+        ),
+        "wishing_well_wish": (
+            "1. Arroja {cost} de oro y pide un deseo."
+        ),
+        "wishing_well_decline": (
+            "Esc se aleja — no se gasta nada y el pozo "
+            "sigue listo."
+        ),
+        "wishing_well_poor": (
+            "El pozo quiere una moneda de {cost} de oro; "
+            "tienes {gold}. No se gasta nada."
+        ),
+        "wishing_well_left": (
+            "Te alejas del Pozo de los Deseos. Sigue listo."
+        ),
+        "wishing_well_blessing_healing": (
+            "Tu moneda se hunde. Un calor sube por tu brazo: "
+            "el pozo restaura {healed} de salud. El pozo se seca."
+        ),
+        "wishing_well_blessing_regeneration": (
+            "Tu moneda se hunde. Un brillo verde se posa en "
+            "tu piel: el pozo concede regeneración. El pozo se seca."
+        ),
+        "wishing_well_blessing_adrenaline": (
+            "Tu moneda se hunde. Tu corazón martillea y el "
+            "mundo se frena: el pozo concede adrenalina. El pozo se seca."
+        ),
+        "wishing_well_blessing_thorns": (
+            "Tu moneda se hunde. Zarzas se enroscan en tu "
+            "equipo: el pozo concede espinas. El pozo se seca."
+        ),
+        "wishing_well_blessing_arrows": (
+            "Tu moneda se hunde. Un haz de {arrows} flechas "
+            "sube sobre el agua, seco como un hueso. El pozo se seca."
+        ),
+        "wishing_well_blessing_charting": (
+            "Tu moneda se hunde. El agua se aplana en un mapa "
+            "de este piso, cada pasillo dibujado. El pozo se seca."
         ),
         # El Remendón (elección de quitar/cambiar encantamiento y registro)
         "tinker_title": "El Remendón — rehace el encantamiento de tu arma",
@@ -3311,6 +3475,11 @@ STRINGS: dict[str, dict[str, str]] = {
             "quedan bloqueadas hasta que el jefe caiga."
         ),
         "class.choose": "Elige clase",
+        "class.paladin": "Paladín",
+        "class.paladin.desc": "Guardián blindado; égida por piso.",
+        "class.paladin.trait": (
+            "égida: 5 de escudo/piso, +1 cada 5 profundidades"
+        ),
         "class.pyromancer": "Piromante",
         "class.pyromancer.desc": "Arquero de brasas frágil; mochila más profunda.",
         "class.pyromancer.trait": "flechas de brasa +{bonus} de daño de arco",
