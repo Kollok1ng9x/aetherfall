@@ -6,6 +6,81 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-31
+
+### Added
+
+- **Voidbrand** — a fourth proc weapon enchantment, peer to
+  Frostbrand, Stormbrand, and Venombrand: from level 4,
+  elite/boss/vault drops, the Forge Shrine, and the Tinker's
+  reroll pool can all carry it (it joins both pools through the
+  shared `choose_enchantment` pick, like every enchantment).
+  Each melee hit through the bump/reach funnel — bow, knives,
+  and whirlwind never proc it — has a 20% chance to weaken a
+  surviving target with the new `weakened` status (attack -2
+  for 3 turns). No attack-down status existed (fatigue cuts
+  defense, not attack), so the status system gains a carried
+  `attack_delta` beside `defense_delta`: it folds into the
+  fighter's effective attack, refreshes by reassertion instead
+  of stacking, saves additively, and validates in the modding
+  schema. The application goes through the status system, so a
+  ward turns the weaken aside like any other status. There is
+  no boss modifier. The roll rides its own seeded stream
+  (level seed + 44, mixed with turn count and target tile like
+  the other brand rolls), so save/reload can never re-roll a
+  hit. Item, fighter, and save fields are additive; older
+  saves load unenchanted. The Tinker's weapon write-back and
+  the Forge Shrine imbue snapshot the void chance too, so a
+  strip or reroll never leaves a stale proc behind.
+- **The Alchemist** — a fourth service NPC in the
+  merchant/Tinker/Cartographer family (`Æ`, some floors from
+  level 3, on his own RNG stream, level seed + 44): bump into
+  him to open his bench and transmute potions. Hand over ANY
+  TWO carried drinkables — item templates of kind `potion` or
+  `consumable` (the health, greater health, vigor,
+  regeneration, antidote, and sunblood potions, the hearty
+  feast, and the haste, stone skin, adrenaline, ward, and
+  briar draughts; the two need not match, and offering the
+  same kind twice needs two copies) — plus a small gold fee
+  (10 + 2 per depth), and he brews ONE fine draught from a
+  weighted pool of the rarer drinkables. The pool holds no
+  plain health potion and no antidote, so the result is
+  always a step up in rarity from the cheapest inputs. The
+  brew is drawn from the floor's own seeded stream (level
+  seed + 45, the Tinker-reroll mechanism): it is fixed for
+  the floor and independent of the inputs offered, so
+  declining, reopening, or save/reloading cannot fish for a
+  better result. One transmutation per Alchemist; afterwards
+  his flasks are stoppered and still. Carrying fewer than two
+  drinkables, or too little gold when the second offering is
+  made, is refused plainly and free and consumes nothing.
+  Placement, saves, minimap (a new flask marker), HUD, and
+  localization (en/pt/es) follow the family pattern; older
+  saves load with no alchemist.
+- **Four more weekly challenge modifiers** — the weekly
+  rotation grows from six to ten. **Glass Cannon**: the hero
+  starts with +2 attack and -1 defense (floored at 0), applied
+  to the starting hero at the daily Fragile's application
+  point, so it is baked into the saved stats. **Hoarder's
+  Dream**: treasure-chest consumables and arrows double at
+  roll time (boss and cursed chests; the gear piece stays
+  singular, and chests hold no gold). **Swift Descent**: every
+  enemy floor generation spawns — room spawns, the boss, and
+  the vault guardian — carries +1 speed (mid-floor summons and
+  mimic reveals keep their template speed; split foes inherit
+  their parent's). **Second Wind**: descending the stairs
+  restores the hero to full HP in place of the usual descend
+  heal. All four reuse existing systems and are named in
+  English, Portuguese, and Spanish like the original six.
+  Rotation compatibility is an epoch change, not a silent
+  remap: the index was `monday // 7 % len(rotation)`, so every
+  week through 2026-W53 keeps the modifier the original
+  six-rotation gave it (recomputed by that same formula), and
+  from 2027-W01 the ten-modifier cycle starts at Glass Cannon
+  and covers the set every ten weeks. Only unplayed future
+  weeks changed schedule; recorded weekly runs store their
+  modifier key and are untouched.
+
 ## [0.54.0] - 2026-12-31
 
 ### Added
