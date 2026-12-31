@@ -45,6 +45,18 @@
       "suffix": "+1",
       "weight": 3
     },
+    "reaperbrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "50% chance on a melee hit to execute a foe at or under 20% health",
+      "min_level": 4,
+      "prefix": "Reaperbrand",
+      "reaper_chance": 0.5,
+      "reaper_threshold": 0.2,
+      "score_bonus": 1,
+      "weight": 2
+    },
     "riftbrand": {
       "applies_to": [
         "melee_weapon"
