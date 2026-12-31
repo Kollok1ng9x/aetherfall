@@ -1,11 +1,11 @@
 """Elite enemy variants: rarer, tougher, guaranteed potion drop.
 
 Each elite also rolls one **affix** (vampiric, thorns, swift,
-armored, explosive, barbed) from ``data/elites.json``. The affix is named in
+armored, explosive, barbed, regenerating) from ``data/elites.json``. The affix is named in
 the enemy's name (``Vampiric Elite Goblin Skirmisher``) so every log
 line, target label, and inspect title carries it, and a distinct
 shape badge is drawn on the elite ring (droplet / spikes / chevrons /
-shield / burst / spiked ball — never color alone). In exchange for the affix
+shield / burst / spiked ball / cross — never color alone). In exchange for the affix
 ability, an affixed elite keeps only part of the plain elite stat
 bonus (lower HP multiplier and attack bonus, per-affix in the data),
 so affixes add variety without making Normal harder overall. The
@@ -175,6 +175,11 @@ class AffixSettings:
     blast_damage: int = 0
     blast_radius: int = 1
     fuse_turns: int = 2
+    # HP mended at the start of the bearer's own turn (see
+    # ``affix_regen_tick``): never above max HP, never on the turn
+    # the bearer spawns, and suppressed while a damaging status
+    # (poison/venom) is in its veins.
+    regen_per_turn: int = 0
 
 
 # Built-in affixes, mirroring data/elites.json; used when the data
@@ -217,9 +222,19 @@ DEFAULT_AFFIXES: tuple[AffixSettings, ...] = (
         ),
         thorns_fraction=0.5, thorns_cap=5,
     ),
+    AffixSettings(
+        key="regenerating", name="Regenerating", marker="cross",
+        description=(
+            "Mends 2 HP at the start of its turn. Poison or venom "
+            "in its veins stops the mending."
+        ),
+        regen_per_turn=2,
+    ),
 )
 
-AFFIX_MARKERS = ("droplet", "spikes", "chevrons", "shield", "burst", "barbs")
+AFFIX_MARKERS = (
+    "droplet", "spikes", "chevrons", "shield", "burst", "barbs", "cross",
+)
 
 
 def affixes_from_template(template: object) -> tuple[AffixSettings, ...]:
@@ -336,6 +351,9 @@ def affixes_from_template(template: object) -> tuple[AffixSettings, ...]:
                 fuse_turns=_int(
                     "fuse_turns", base.fuse_turns if base else 2, 1, 9
                 ),
+                regen_per_turn=_int(
+                    "regen_per_turn", base.regen_per_turn if base else 0, 0, 99
+                ),
             )
         )
     return tuple(affixes)
@@ -399,6 +417,11 @@ def apply_elite(
         fighter.affix_blast_damage = affix.blast_damage
         fighter.affix_blast_radius = affix.blast_radius
         fighter.affix_fuse_turns = affix.fuse_turns
+        fighter.affix_regen_per_turn = affix.regen_per_turn
+        # Spawn grace: the mending never lands on the turn the
+        # elite appears; its first tick only spends this delay
+        # (see ``affix_regen_tick``).
+        fighter.affix_regen_delay = 1 if affix.regen_per_turn > 0 else 0
         fighter.defense += affix.defense_bonus
         fighter.speed += affix.speed_bonus
     if not fighter.name.startswith(prefix):
@@ -421,6 +444,46 @@ def blast_tiles(
         for dy in range(-radius, radius + 1)
         for dx in range(-radius, radius + 1)
     ]
+
+
+def affix_regen_tick(fighter: Fighter, *, dosed: bool = False) -> str:
+    """Start-of-turn mending for a Regenerating elite; log line or ``""``.
+
+    Mirrors ``core.enemy_wave2.shield_regen_tick``: the caller logs
+    the line only when the bearer is visible, so the heal itself
+    never leaks an unseen enemy. Rules:
+
+    * Only a living bearer with ``affix_regen_per_turn`` > 0 mends.
+    * The spawn turn never mends: ``affix_regen_delay`` (set to 1
+      when the affix is applied) is spent by the first tick, so a
+      hero who wounds the elite with the floor's first action is
+      not answered by an instant mend.
+    * A damaging status in the bearer's veins — poison or venom,
+      the game's damage-over-time statuses — holds the mending
+      shut while it lasts. (There is no burning status; the
+      poison-tipped bow is the readable counter.) ``dosed`` lets
+      the caller report a dose that was active at the very start
+      of the turn but already ticked its last and expired before
+      the mend is resolved (the front end ticks statuses first):
+      that turn's mending stays shut too.
+    * The mend never exceeds max HP, and a bearer already at full
+      HP mends nothing: no line, and the frame observer sees no HP
+      change, so no heal floater either.
+    """
+    if fighter.affix_regen_per_turn <= 0 or not fighter.is_alive:
+        return ""
+    if fighter.affix_regen_delay > 0:
+        fighter.affix_regen_delay -= 1
+        return ""
+    if dosed or any(
+        status.damage_per_turn > 0 for status in fighter.statuses
+    ):
+        return ""
+    healed = min(fighter.affix_regen_per_turn, fighter.max_hp - fighter.hp)
+    if healed <= 0:
+        return ""
+    fighter.hp += healed
+    return f"{fighter.name} regenerates {healed} HP."
 
 
 def affix_marker_shapes(
@@ -480,6 +543,18 @@ def affix_marker_shapes(
             )),
             ("lines", (
                 (cx, cy - r), (cx, cy + r),
+            )),
+        ]
+    if marker == "cross":  # regenerating: a mending cross
+        w = r * 0.38
+        return [
+            ("polygon", (
+                (cx - w, cy - r), (cx + w, cy - r),
+                (cx + w, cy - w), (cx + r, cy - w),
+                (cx + r, cy + w), (cx + w, cy + w),
+                (cx + w, cy + r), (cx - w, cy + r),
+                (cx - w, cy + w), (cx - r, cy + w),
+                (cx - r, cy - w), (cx - w, cy - w),
             )),
         ]
     # burst (explosive, and the fallback): eight-point star

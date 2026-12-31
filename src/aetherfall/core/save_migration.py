@@ -136,6 +136,8 @@ def _fighter_defaults(fighter: object) -> None:
             "affix_fuse_turns": 0,
             "affix_fuse": 0,
             "affix_primed_turn": 0,
+            "affix_regen_per_turn": 0,
+            "affix_regen_delay": 0,
             "stun_immunity": 0,
             "armor_bonus": 0,
             "armor_key": "",

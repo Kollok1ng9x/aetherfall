@@ -7,8 +7,9 @@ only lays them out as ``Label: value`` rows, so the layout is
 testable without a Game and every word lives in the string table.
 
 The optional-feature rows (Aether Fonts channeled, Sealed Vaults
-opened, cursed floors survived) appear only when the run actually
-met the feature, and the score row only for scored runs (a
+opened, cursed floors survived, Forge Shrine imbues, secret rooms
+found) appear only when the run actually met the feature, and the
+score row only for scored runs (a
 non-default mode or a banked victory) — the same rule the share
 line follows. Everything else is always shown, zeroes included:
 a quiet run's summary should still read as a complete report.
@@ -51,6 +52,8 @@ class RunSummary:
     footer: str
     # Additive: older constructions (and older tests) omit it.
     forge_imbues: int = 0
+    # Additive: secret rooms discovered this run.
+    secrets_found: int = 0
     # Pre-localized "Daily run: <date> (seed <seed>)" line for a
     # daily run; replaces the plain seed row when set.
     daily_line: str | None = None
@@ -85,6 +88,8 @@ def run_summary_lines(
         )
     if summary.forge_imbues > 0:
         lines.append(f"{labels['imbues']}: {summary.forge_imbues}")
+    if summary.secrets_found > 0:
+        lines.append(f"{labels['secrets']}: {summary.secrets_found}")
     lines.append(summary.hero_level_line)
     if summary.score is not None:
         lines.append(f"{labels['score']}: {summary.score}")

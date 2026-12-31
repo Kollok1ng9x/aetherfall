@@ -188,6 +188,10 @@ def fighter_to_dict(fighter: Fighter) -> JsonObject:
         "affix_fuse_turns": fighter.affix_fuse_turns,
         "affix_fuse": fighter.affix_fuse,
         "affix_primed_turn": fighter.affix_primed_turn,
+        # Additive (regenerating affix); older saves omit both
+        # and load with no mending and no spawn grace.
+        "affix_regen_per_turn": fighter.affix_regen_per_turn,
+        "affix_regen_delay": fighter.affix_regen_delay,
         "is_champion": fighter.is_champion,
         "champion_drop": fighter.champion_drop,
         "champion_drop_claimed": fighter.champion_drop_claimed,
@@ -665,6 +669,8 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         ("affix_blast_radius", 3),
         ("affix_fuse_turns", 9),
         ("affix_fuse", 9),
+        ("affix_regen_per_turn", 99),
+        ("affix_regen_delay", 9),
     ):
         value = data.get(affix_field, 0)  # type: ignore[union-attr]
         _require(
@@ -869,6 +875,14 @@ def fighter_from_dict(data: JsonObject, field: str) -> Fighter:
         affix_primed_turn=_as_int(
             data.get("affix_primed_turn", 0),  # type: ignore[union-attr]
             f"{field}.affix_primed_turn", minimum=0,
+        ),
+        affix_regen_per_turn=_as_int(
+            data.get("affix_regen_per_turn", 0),  # type: ignore[union-attr]
+            f"{field}.affix_regen_per_turn", minimum=0,
+        ),
+        affix_regen_delay=_as_int(
+            data.get("affix_regen_delay", 0),  # type: ignore[union-attr]
+            f"{field}.affix_regen_delay", minimum=0,
         ),
         is_champion=is_champion,
         champion_drop=champion_drop,

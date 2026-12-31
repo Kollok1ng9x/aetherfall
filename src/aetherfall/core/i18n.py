@@ -374,6 +374,29 @@ STRINGS: dict[str, dict[str, str]] = {
         "trap.disarm.fail": (
             "Your hand slips disarming the {name} — it springs!"
         ),
+        # Secret rooms (draft hint, reveal, door, chest)
+        "secret.hint": (
+            "A cold draft slips from a crack in a nearby wall..."
+        ),
+        "secret.inspect_reveal": (
+            "Up close, this wall is cracked and hollow "
+            "— a secret door! Walk into it to open it."
+        ),
+        "secret.open_known": (
+            "The cracked wall grinds aside — a secret room!"
+        ),
+        "secret.open_new": (
+            "The wall gives way — a secret room hides behind it!"
+        ),
+        "secret.mimic": (
+            "The chest sprouts teeth — it's a mimic! "
+            "Kill it for the loot it guards."
+        ),
+        "secret.cache": (
+            "A treasure cache! Inside: {loot}. "
+            "Step in to claim it."
+        ),
+        "secret.cache_empty": "dust",
         "log_elites": (
             "From level 3, star-marked Elite enemies are tougher "
             "and always drop a health potion."
@@ -466,6 +489,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Esc closes; {restart} restarts, {records} shows past runs."
         ),
         "summary_imbues": "Forge Shrine imbues",
+        "summary_secrets": "Secret rooms found",
         # Forge Shrine (imbue choice overlay and log)
         "forge_shrine_title": "Forge Shrine — imbue your weapon",
         "forge_shrine_arrive": (
@@ -573,6 +597,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "affix.armored": "Armored",
         "affix.barbed": "Barbed",
         "affix.explosive": "Explosive",
+        "affix.regenerating": "Regenerating",
         "affix.swift": "Swift",
         "affix.thorns": "Thorned",
         "affix.vampiric": "Vampiric",
@@ -1002,6 +1027,30 @@ STRINGS: dict[str, dict[str, str]] = {
         "trap.disarm.fail": (
             "Sua mão escorrega desarmando uma {name} — ela dispara!"
         ),
+        # Salas secretas (pista da corrente de ar, revelação, porta, baú)
+        "secret.hint": (
+            "Uma corrente de ar frio escapa de uma fenda "
+            "numa parede próxima..."
+        ),
+        "secret.inspect_reveal": (
+            "De perto, esta parede é rachada e oca "
+            "— uma porta secreta! Avance contra ela para abri-la."
+        ),
+        "secret.open_known": (
+            "A parede rachada range e se abre — uma sala secreta!"
+        ),
+        "secret.open_new": (
+            "A parede cede — uma sala secreta se esconde atrás dela!"
+        ),
+        "secret.mimic": (
+            "O baú cria dentes — é um mímico! "
+            "Mate-o pelo saque que ele guarda."
+        ),
+        "secret.cache": (
+            "Um tesouro escondido! Dentro: {loot}. "
+            "Entre para recolher."
+        ),
+        "secret.cache_empty": "poeira",
         "log_elites": (
             "Do nível 3, Elites com estrela são mais fortes e "
             "sempre derrubam poção de cura."
@@ -1092,6 +1141,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Esc fecha; {restart} recomeça, {records} mostra partidas."
         ),
         "summary_imbues": "Imbuições do Santuário da Forja",
+        "summary_secrets": "Salas secretas encontradas",
         # Santuário da Forja (escolha de imbuição e registro)
         "forge_shrine_title": "Santuário da Forja — imbua sua arma",
         "forge_shrine_arrive": (
@@ -1201,6 +1251,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "affix.armored": "Blindado",
         "affix.barbed": "Farpado",
         "affix.explosive": "Explosivo",
+        "affix.regenerating": "Regenerante",
         "affix.swift": "Veloz",
         "affix.thorns": "Espinhoso",
         "affix.vampiric": "Vampírico",
@@ -1663,6 +1714,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "trap.disarm.fail": (
             "Tu mano resbala al desarmar una {name} — ¡se activa!"
         ),
+        # Salas secretas (pista de la corriente, revelación, puerta, cofre)
+        "secret.hint": (
+            "Una corriente de aire frío se escapa de una grieta "
+            "en una pared cercana..."
+        ),
+        "secret.inspect_reveal": (
+            "De cerca, esta pared está agrietada y hueca "
+            "— ¡una puerta secreta! Camina contra ella para abrirla."
+        ),
+        "secret.open_known": (
+            "La pared agrietada se aparta rechinando "
+            "— ¡una sala secreta!"
+        ),
+        "secret.open_new": (
+            "La pared cede — ¡una sala secreta se esconde tras ella!"
+        ),
+        "secret.mimic": (
+            "¡Al cofre le salen dientes — es un mímico! "
+            "Mátalo por el botín que guarda."
+        ),
+        "secret.cache": (
+            "¡Un tesoro escondido! Dentro: {loot}. "
+            "Entra para recogerlo."
+        ),
+        "secret.cache_empty": "polvo",
         "log_elites": (
             "Desde el piso 3, los enemigos de élite con estrella son "
             "más duros y siempre dejan caer una poción de salud."
@@ -1755,6 +1831,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Esc cierra; {restart} reinicia, {records} muestra las partidas."
         ),
         "summary_imbues": "Imbuidas del Santuario de la Forja",
+        "summary_secrets": "Salas secretas encontradas",
         # Santuario de la Forja (elección de imbuir y registro)
         "forge_shrine_title": "Santuario de la Forja — imbue tu arma",
         "forge_shrine_arrive": (
@@ -1863,6 +1940,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "affix.armored": "Blindado",
         "affix.barbed": "Con púas",
         "affix.explosive": "Explosivo",
+        "affix.regenerating": "Regenerante",
         "affix.swift": "Veloz",
         "affix.thorns": "Espinoso",
         "affix.vampiric": "Vampírico",

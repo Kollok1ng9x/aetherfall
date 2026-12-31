@@ -183,6 +183,7 @@ LORE: dict[str, dict[str, str]] = {
         "item.adrenaline_draught": "Five turns of thunder, then the bill.",
         "item.stone_skin_elixir": "Tastes of quarry dust and patience.",
         "item.reveal_scroll": "Every secret, announced at full volume.",
+        "item.mapping_scroll": "It charts every hall, but keeps their secrets.",
         "item.poison_arrows": "Handle by the fletching. Only the fletching.",
         "item.antidote": "Bitter, green, and mercifully fast.",
         "item.ward_charm": "It hums when the dark leans close.",
@@ -344,6 +345,7 @@ LORE: dict[str, dict[str, str]] = {
         "item.adrenaline_draught": "Cinco turnos de trovão, depois a conta.",
         "item.stone_skin_elixir": "Tem gosto de poeira de pedreira e paciência.",
         "item.reveal_scroll": "Cada segredo, anunciado em volume máximo.",
+        "item.mapping_scroll": "Ele mapeia cada corredor, mas guarda os segredos deles.",
         "item.poison_arrows": "Segure pelas penas. Só pelas penas.",
         "item.antidote": "Amargo, verde e misericordiosamente rápido.",
         "item.ward_charm": "Ele zumbe quando o escuro se aproxima.",
@@ -498,6 +500,7 @@ LORE: dict[str, dict[str, str]] = {
             "Agárralas por las plumas. Solo por las plumas."
         ),
         "item.reveal_scroll": "Cada secreto, anunciado a todo volumen.",
+        "item.mapping_scroll": "Dibuja cada pasillo, pero guarda sus secretos.",
         "item.stone_skin_elixir": "Sabe a polvo de cantera y paciencia.",
         "item.sunblood_tonic": (
             "Cálido como el mediodía, y el doble de amable."

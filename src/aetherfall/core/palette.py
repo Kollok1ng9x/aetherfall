@@ -142,6 +142,9 @@ _COLORBLIND_ITEMS: dict[str, Color] = {
     "haste_draught": (120, 230, 255),
     "stone_skin_elixir": (170, 165, 150),
     "reveal_scroll": (255, 240, 170),
+    # Chart blue: cooler and deeper than the reveal scroll's pale
+    # yellow and the frost bomb's near-white blue.
+    "mapping_scroll": (100, 160, 255),
     "poison_arrows": (150, 220, 0),
     "ward_charm": (200, 200, 255),
     "hearty_feast": (230, 160, 90),
@@ -257,6 +260,7 @@ _HIGH_CONTRAST_ITEMS: dict[str, Color] = {
     "haste_draught": (0, 255, 255),
     "stone_skin_elixir": (220, 220, 220),
     "reveal_scroll": (255, 255, 0),
+    "mapping_scroll": (160, 200, 255),
     "poison_arrows": (173, 255, 47),
     "ward_charm": (200, 200, 255),
     "hearty_feast": (255, 165, 0),

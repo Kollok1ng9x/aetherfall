@@ -94,6 +94,13 @@ class Fighter:
     affix_fuse_turns: int = 0
     affix_fuse: int = 0
     affix_primed_turn: int = 0
+    # Regenerating affix (see core/elites.py): HP mended at the
+    # start of the bearer's turn, snapshotted like the other affix
+    # parameters. ``affix_regen_delay`` is the spawn grace: set to
+    # 1 when the affix is applied and spent by the first tick, so
+    # the mending never lands on the turn the elite spawns.
+    affix_regen_per_turn: int = 0
+    affix_regen_delay: int = 0
     # Champion variant (see core/endgame.py): the depth-16+ tier
     # above elites — scaled stats, prefixed name, crown marker, and
     # a guaranteed Greater Health Potion drop, exactly once via

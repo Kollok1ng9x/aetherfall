@@ -1,5 +1,6 @@
 """Item wave 2: six tradeoff consumables (haste, stone skin, reveal,
-poison arrows, ward, feast) — plus the wave-3 Adrenaline Draught.
+poison arrows, ward, feast) — plus the wave-3 Adrenaline Draught
+and the Scroll of Mapping.
 
 Pure rules only: the catalog, the numbers, the spawn rotation, and
 the attack/defense modifier math. The game layer owns the counters
@@ -19,6 +20,14 @@ the item is described so the trade is never a silent number change:
   (stairs/shrines/doors mark on the minimap), but the flash alerts
   every living enemy for ``REVEAL_ALERT_TURNS`` turns. Hidden traps
   stay hidden and enemies still only show while visible.
+* **Scroll of Mapping** — the quiet cartographer: the whole
+  floor's layout (walls and halls) is charted on the minimap, but
+  as geometry only. The tiles join a separate mapped set, never
+  explored memory, so no marker the map draws from explored tiles
+  (stairs, doors, shrines, chests, the merchant) appears, no
+  enemy is alerted, hidden traps stay hidden, and the main
+  board's dimmed-memory rendering is untouched. It trades the
+  Reveal scroll's marked intel for silence.
 * **Poison Arrows** — a bundle of coated arrows spent before plain
   ones; hits inflict venom (stronger than the bow's usual poison)
   but the coating costs ``POISON_ARROW_DAMAGE_PENALTY`` direct
@@ -53,8 +62,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Catalog order is the use-item overlay's numbering (1-7); it is
-# stable so muscle memory survives balance tweaks.
+# Catalog order is the use-item overlay's numbering (1-8); it is
+# stable so muscle memory survives balance tweaks. New entries
+# append at the end so existing numbers never move.
 CONSUMABLE_ORDER = (
     "haste_draught",
     "stone_skin_elixir",
@@ -63,6 +73,7 @@ CONSUMABLE_ORDER = (
     "ward_charm",
     "hearty_feast",
     "adrenaline_draught",
+    "mapping_scroll",
 )
 
 # Items used from the overlay. Poison arrows are ammunition: they
@@ -198,6 +209,16 @@ CONSUMABLES: dict[str, ConsumableSpec] = {
             f"foes act every other turn for {ADRENALINE_TURNS} "
             f"turns; then fatigue -{FATIGUE_DEFENSE_PENALTY} "
             f"defense for {FATIGUE_TURNS} turns"
+        ),
+    ),
+    "mapping_scroll": ConsumableSpec(
+        key="mapping_scroll",
+        name="Scroll of Mapping",
+        kind="scroll",
+        effect="mapping",
+        summary=(
+            "chart the floor's layout — geometry only, "
+            "no markers, no alarm"
         ),
     ),
 }
