@@ -6,6 +6,66 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-31
+
+### Added
+
+- **Stormbrand** — a second proc weapon enchantment, peer to
+  Frostbrand: from level 4, elite/boss/vault drops, the Forge
+  Shrine, and the Tinker's reroll pool can all carry it (it
+  joins both pools through the shared `choose_enchantment`
+  pick, like every enchantment). Each melee hit through the
+  bump/reach funnel — bow, knives, and whirlwind never proc
+  it — has a 20% chance to arc a flat 4 lightning damage to
+  the nearest other living enemy within 3 tiles of the struck
+  target. The damage never scales and follows the secondary
+  damage path the Stormcaller's chain lightning and thorns
+  use: defense does not reduce it, a shield-bearer's shield
+  absorbs it first, and there is no boss modifier. With no
+  second foe in range nothing arcs and nothing is logged.
+  The roll rides its own seeded stream (level seed + 42,
+  mixed with turn count and target tile like the frost roll),
+  so save/reload can never re-roll a hit. Item, fighter, and
+  save fields are additive; older saves load unenchanted.
+  The Tinker's weapon write-back now also refreshes the
+  Frostbrand chance it rebuilds, so a strip or reroll can no
+  longer leave a stale freeze chance behind.
+- **Ascension 7 — Fading Light**: a new top rung on the
+  ascension ladder, unlocked at a best recorded depth of 35.
+  Your vision radius is 1 less. The penalty is taken off the
+  radius after the darkness caps (the Darkness depth event, the
+  Gloom curse, and the darkness the Eternal Night weekly forces
+  on every floor), so it stacks with darkness instead of being
+  swallowed by a cap — a darkness floor is seen at radius 4, not
+  5 — and the result is floored at a radius of 2, so the hero is
+  never blind. The Aether Lens still pierces it, exactly as it
+  pierces the darkness caps. It stacks on every lower tier as
+  usual, is recorded per difficulty and tier like the other
+  tiers, and shows in the menu, help, records, share line, and
+  run summary. Generation is untouched: the same seed builds the
+  same dungeon at every tier. Records and saves written by older
+  builds keep loading unchanged.
+- **Mimic treasure chests** — mimics have escaped the secret
+  rooms. From level 5, about 1 in 12 (8%) of the ordinary
+  treasure chests — a boss chest, or a cursed floor's extra
+  chest — is a mimic in disguise, rolled as a pure function of
+  the level seed on its own stream (level seed + 42), so no
+  seed's layout, spawns, or loot ever change; only the chest's
+  saved `mimic` flag differs, and older saves load with no
+  mimic. It looks exactly like a real chest until stepped on:
+  then it sprouts teeth, knocks the hero back to a free
+  neighbouring tile, and fights instead of paying out. Its
+  stats scale modestly with depth (18 HP / attack 6 at depth
+  5, +2 HP per depth and +1 attack per five depths after,
+  plus the difficulty's enemy bonuses; defense 1, speed 9),
+  and killing it leaves the real chest where it fell, holding
+  the full would-be loot — step onto it to claim as usual.
+  The mimic joins the codex (a code-side template, like the
+  Embermancer's, kept out of `data/enemies.json` and flagged
+  `no_spawn` so it never appears as a random spawn) and can be
+  inspected once woken. The Gambler's Chest is still never a
+  mimic, and secret-room cache mimics are unchanged.
+
 ## [0.52.0] - 2026-12-31
 
 ### Added
