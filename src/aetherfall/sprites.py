@@ -58,8 +58,8 @@ pauldrons, scale diamonds) and items carry glints and material
 shading; every shade derives from the palette color, so silhouettes
 and the colorblind remap are unchanged and shapes mode is untouched.
 Per-class hero sprites (math/table in ``core/class_sprites.py``):
-Wanderer/Warden/Pyromancer/Shadow/Stormcaller each get their own
-cloak tint and
+Wanderer/Warden/Pyromancer/Shadow/Stormcaller/Ranger each get
+their own cloak tint and
 pattern, body silhouette, headwear, emblem, off-hand prop, signature
 weapon, and class-styled dagger/sword/axe tiers; shapes mode keeps
 the ``H`` glyph and adds a shape-coded class badge.
@@ -162,6 +162,7 @@ from aetherfall.core.palette import (
     status_color,
     trap_color,
 )
+from aetherfall.core.portals import PortalPair
 from aetherfall.core.sealed_vault import SealedVault
 from aetherfall.core.secret_rooms import SecretRoom
 from aetherfall.core.shrines import Shrine
@@ -3030,6 +3031,48 @@ def draw_gamblers_chest(
     )
 
 
+def draw_portal(
+    screen: pygame.Surface,
+    pair: PortalPair,
+    position: tuple[int, int],
+    font: pygame.font.Font,
+    *,
+    tile: int,
+    mode: str,
+    dimmed: bool = False,
+    palette: str = PALETTE_DEFAULT,
+) -> None:
+    """One end of a portal pair: a teal ring gate (``Θ`` glyph).
+
+    Both ends draw identically — same ring, same ``portal``
+    semantic color, same glyph — so the pair reads as a pair at
+    a glance. Sprites mode draws two concentric rings with a
+    bright core; shapes mode draws the Θ in a ringed frame.
+    Portals never spend, so there is no spent state to draw.
+    """
+    center = _center(position, tile)
+    base = semantic_color(palette, "portal")
+    color = dim(base, 2) if dimmed else base
+    if mode == RENDERER_SPRITES:
+        try:
+            pygame.draw.circle(
+                screen, dim(color, 2), center, tile // 2 - 2
+            )
+            pygame.draw.circle(screen, color, center, tile // 2 - 2, 2)
+            pygame.draw.circle(screen, _lit(color, 1.3), center, tile // 4, 2)
+            pygame.draw.circle(screen, color, center, 2)
+            return
+        except Exception:  # noqa: BLE001, S110 - fall back to glyph below
+            pass
+    pygame.draw.circle(screen, color, center, tile // 2 - 3, 2)
+    glyph = font.render(pair.glyph, True, color)
+    screen.blit(
+        glyph,
+        (center[0] - glyph.get_width() // 2,
+         center[1] - glyph.get_height() // 2),
+    )
+
+
 def draw_shrine(
     screen: pygame.Surface,
     shrine: Shrine,
@@ -4564,6 +4607,13 @@ def _hero_body_points(profile, x: int, y: int):
             (x + 10, y + 10), (x + 3, y + 9), (x - 1, y + 11),
             (x - 8, y + 8),
         ]
+    if profile.key == "ranger":
+        # Lean traveling cloak: narrow shoulders, the hem kicked
+        # forward on the quiver side like a walker mid-stride.
+        return [
+            (x - 6, y - 4), (x + 6, y - 3), (x + 8, y + 9),
+            (x + 1, y + 11), (x - 4, y + 8), (x - 8, y + 10),
+        ]
     return [(x, y - 4), (x + 8, y + 10), (x - 8, y + 10)]
 
 
@@ -4601,6 +4651,20 @@ def _draw_cloak_pattern(screen, profile, colors, x: int, y: int) -> None:
             [(x - 5, y + 9), (x - 2, y + 11), (x + 1, y + 9),
              (x + 4, y + 11)], 1,
         )
+    elif profile.cloak_pattern == "stitch":
+        # Cross-stitching down the fall: a mended traveling cloak.
+        for row_y, inset in ((5, 6), (8, 5)):
+            for dash_x in range(-inset, inset, 4):
+                pygame.draw.line(
+                    screen, colors.trim,
+                    (x + dash_x, y + row_y), (x + dash_x + 2, y + row_y + 2),
+                    1,
+                )
+                pygame.draw.line(
+                    screen, colors.accent,
+                    (x + dash_x + 2, y + row_y), (x + dash_x, y + row_y + 2),
+                    1,
+                )
     else:  # Wanderer chevrons.
         pygame.draw.lines(
             screen, colors.trim, False,
@@ -4643,6 +4707,15 @@ def _draw_class_emblem(screen, emblem: str, center, colors, cutout) -> None:
         pygame.draw.polygon(screen, colors.accent, bolt)
         pygame.draw.polygon(screen, COLOR_OUTLINE, bolt, 1)
         pygame.draw.line(screen, colors.trim, (x + 1, y - 4), (x, y), 1)
+    elif emblem == "arrow":
+        # A broadhead arrow pointing up-right: shaft, head, and
+        # two fletching ticks at the tail.
+        pygame.draw.line(screen, colors.trim, (x - 3, y + 4), (x + 2, y - 1), 2)
+        head = [(x + 4, y - 4), (x + 4, y), (x, y - 4)]
+        pygame.draw.polygon(screen, colors.accent, head)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, head, 1)
+        pygame.draw.line(screen, colors.accent, (x - 4, y + 1), (x - 1, y + 2), 1)
+        pygame.draw.line(screen, colors.accent, (x - 1, y + 4), (x - 2, y + 1), 1)
     else:  # Compass rose.
         pygame.draw.circle(screen, colors.trim, (x, y), 3, 1)
         pygame.draw.line(screen, colors.accent, (x, y - 3), (x, y + 3), 1)
@@ -4706,6 +4779,30 @@ def _draw_hero_offhand(screen, profile, colors, x: int, y: int) -> None:
             screen, colors.accent, False,
             [(x - 5, y - 3), (x - 7, y - 1), (x - 5, y + 1)], 1,
         )
+    elif profile.offhand == "quiver":
+        # A hip quiver: dark tube, pale rim, and three arrow
+        # shafts with fletching ticks rising past the shoulder.
+        quiver = [
+            (x - 12, y + 2), (x - 6, y + 2), (x - 7, y + 11),
+            (x - 11, y + 11),
+        ]
+        pygame.draw.polygon(screen, _dark(colors.cloak, 0.6), quiver)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, quiver, 1)
+        pygame.draw.line(
+            screen, colors.trim, (x - 12, y + 2), (x - 6, y + 2), 2
+        )
+        for shaft_x, top in ((-11, -4), (-9, -6), (-7, -3)):
+            pygame.draw.line(
+                screen, COLOR_WOOD, (x + shaft_x, y + 2), (x + shaft_x, y + top), 1
+            )
+            pygame.draw.line(
+                screen, colors.accent,
+                (x + shaft_x - 1, y + top + 2), (x + shaft_x, y + top), 1,
+            )
+            pygame.draw.line(
+                screen, colors.accent,
+                (x + shaft_x + 1, y + top + 2), (x + shaft_x, y + top), 1,
+            )
 
 
 def _draw_hero_head(screen, profile, colors, hero_color, x: int, y: int) -> None:
@@ -4800,6 +4897,17 @@ def _draw_hero_head(screen, profile, colors, hero_color, x: int, y: int) -> None
             screen, _lit(hero_color, 1.5), (x - 5, y - 12, 10, 8),
             0.7, 2.4, 1,
         )
+    elif profile.headwear == "feathered_hood":
+        # A cloak-colored hood arc with a single feather pinned
+        # at the crown, angled back like a trail marker.
+        pygame.draw.arc(screen, colors.cloak, (x - 5, y - 12, 10, 8), 0, 3.2, 3)
+        pygame.draw.arc(
+            screen, _lit(colors.cloak, 1.5), (x - 5, y - 12, 10, 8),
+            0.7, 2.4, 1,
+        )
+        pygame.draw.line(screen, colors.trim, (x + 2, y - 11), (x + 7, y - 16), 2)
+        pygame.draw.line(screen, colors.accent, (x + 3, y - 12), (x + 8, y - 15), 1)
+        pygame.draw.line(screen, colors.accent, (x + 4, y - 10), (x + 8, y - 13), 1)
 
 
 def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
@@ -4862,6 +4970,27 @@ def _draw_hero_weapon(screen, variant, colors, x: int, y: int) -> None:
                 screen, colors.accent, (x + spark[0], y + spark[1]), 1
             )
         _glint(screen, (x + 12, y - 11))
+        return
+    if variant.kind == "bow":
+        # The hunting bow: a tall curved limb, a taut string, and
+        # an arrow nocked along the draw line.
+        pygame.draw.arc(
+            screen, COLOR_WOOD, (x + 6, y - 14, 14, 30), -1.2, 1.2, 3
+        )
+        pygame.draw.line(
+            screen, colors.trim, (x + 17, y - 11), (x + 17, y + 11), 1
+        )
+        pygame.draw.line(screen, edge, (x + 8, y), (x + 18, y), 1)
+        pygame.draw.polygon(
+            screen, edge, [(x + 18, y - 2), (x + 21, y), (x + 18, y + 2)]
+        )
+        pygame.draw.line(
+            screen, colors.accent, (x + 8, y - 2), (x + 10, y), 1
+        )
+        pygame.draw.line(
+            screen, colors.accent, (x + 8, y + 2), (x + 10, y), 1
+        )
+        _glint(screen, (x + 19, y - 1))
         return
     if variant.kind == "axe":
         pygame.draw.line(screen, COLOR_WOOD, (x + 5, y + 7), (x + 10, y - 6), 2)
@@ -4999,6 +5128,14 @@ def _draw_class_badge(screen, profile, colors, center, hero_color) -> None:
         pygame.draw.polygon(screen, colors.cloak, points)
         pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
         pygame.draw.circle(screen, colors.trim, (x + 3, y + 4), 1)
+        return
+    elif profile.badge == "arrow":
+        # A downward broadhead: head triangle over a short shaft.
+        points = [(x - 4, y - 1), (x + 4, y - 1), (x, y + 5)]
+        pygame.draw.polygon(screen, colors.cloak, points)
+        pygame.draw.polygon(screen, COLOR_OUTLINE, points, 1)
+        pygame.draw.line(screen, colors.trim, (x, y - 5), (x, y - 1), 2)
+        pygame.draw.line(screen, colors.trim, (x - 3, y - 5), (x + 3, y - 5), 1)
         return
     else:  # Diamond.
         points = [(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)]
@@ -5998,6 +6135,53 @@ def _draw_herald_sprite(screen, fighter, center, tile, color, palette):
     _glint(screen, (x + 10, y - 8))
 
 
+def _draw_embermancer_sprite(screen, fighter, center, tile, color, palette):
+    x, y = center
+    # The Embermancer: a slender ember-robed caster, narrower than
+    # the tyrant's armor and bare-headed unlike the herald's hood,
+    # carrying a tall staff crowned with a brazier flame — the
+    # silhouette no other sprite carries.
+    robe = [(x, y - 6), (x + 8, y + 12), (x - 8, y + 12)]
+    pygame.draw.polygon(screen, _dark(color, 0.7), robe)
+    pygame.draw.polygon(
+        screen, _dark(_dark(color, 0.7), 0.6),
+        [(x + 2, y - 3), (x + 8, y + 12), (x + 1, y + 12)],
+    )
+    pygame.draw.line(
+        screen, _lit(_dark(color, 0.7), 1.6), (x, y - 6), (x - 8, y + 12), 2
+    )
+    _fold_lines(screen, _dark(color, 0.7), [((x - 4, y + 3), (x - 5, y + 10)),
+                                            ((x + 4, y + 3), (x + 5, y + 10))])
+    pygame.draw.polygon(screen, COLOR_OUTLINE, robe, 1)
+    # Kindled hem: three ember sparks rising off the robe's edge.
+    for dx in (-6, 0, 6):
+        pygame.draw.circle(screen, _lit(color, 1.5), (x + dx, y + 13), 1)
+    # Bare head with a circlet of embers: the face is pale and lit,
+    # read by the circlet and staff, never by color alone.
+    pygame.draw.circle(screen, _lit(color, 1.25), (x, y - 9), 4)
+    _rim_arc(screen, (x - 4, y - 13, 8, 8), _lit(color, 1.25), 1)
+    pygame.draw.circle(screen, COLOR_OUTLINE, (x, y - 9), 4, 1)
+    for dx in (-3, 0, 3):
+        pygame.draw.circle(screen, _lit(color, 1.8), (x + dx, y - 13), 1)
+    for side in (-1, 1):
+        pygame.draw.circle(screen, (30, 16, 8), (x + side * 2, y - 9), 1)
+    # Raised arm and the tall brazier staff at upper right.
+    pygame.draw.line(screen, _dark(color, 0.75), (x + 4, y + 1), (x + 11, y - 5), 3)
+    pygame.draw.line(screen, (74, 52, 30), (x + 12, y + 12), (x + 12, y - 10), 2)
+    pygame.draw.line(screen, COLOR_OUTLINE, (x + 12, y - 10), (x + 12, y - 12), 2)
+    # Brazier cup and its flame: a dark cup, a bright teardrop.
+    cup = [(x + 9, y - 12), (x + 15, y - 12), (x + 14, y - 8),
+           (x + 10, y - 8)]
+    pygame.draw.polygon(screen, (58, 40, 24), cup)
+    pygame.draw.polygon(screen, COLOR_OUTLINE, cup, 1)
+    flame = [(x + 12, y - 20), (x + 15, y - 13), (x + 12, y - 11),
+             (x + 9, y - 13)]
+    pygame.draw.polygon(screen, _lit(color, 1.6), flame)
+    pygame.draw.polygon(screen, COLOR_OUTLINE, flame, 1)
+    pygame.draw.circle(screen, (255, 240, 200), (x + 12, y - 13), 1)
+    _glint(screen, (x + 13, y - 17))
+
+
 _FIGHTER_SPRITES = {
     "cave_bat": _draw_bat_sprite,
     "goblin_skirmisher": _draw_goblin_sprite,
@@ -6016,6 +6200,7 @@ _FIGHTER_SPRITES = {
     "rift_caller": _draw_rift_caller_sprite,
     "frost_revenant": _draw_revenant_sprite,
     "gloom_herald": _draw_herald_sprite,
+    "embermancer": _draw_embermancer_sprite,
 
     "mimic": _draw_mimic_sprite,
 
@@ -6765,6 +6950,18 @@ def draw_minimap(
                 marker_points("tinker", center, 5),
                 2,
             )
+
+    for position in markers.get("portals", []):
+        center = marker_center(position)
+        # Hourglass outline: a portal gate. Portals never spend,
+        # so the marker is always the bright full-size form —
+        # and both ends of the pair draw identically.
+        pygame.draw.polygon(
+            screen,
+            semantic_color(palette, "minimap_portal"),
+            marker_points("portal", center, 5),
+            2,
+        )
 
     for position, spent in markers.get("campfires", []):
         center = marker_center(position)

@@ -300,6 +300,15 @@ from aetherfall.core.elites import (
     roll_affix,
     should_spawn_elite,
 )
+from aetherfall.core.embermancer import (
+    EMBERMANCER_KEY,
+    EMBERMANCER_TEMPLATE,
+    choose_ember_zones,
+)
+from aetherfall.core.embermancer import (
+    ERUPTION_DAMAGE_BONUS as EMBER_ERUPTION_DAMAGE_BONUS,
+)
+from aetherfall.core.embermancer import ZONE_COOLDOWN as EMBER_ZONE_COOLDOWN
 from aetherfall.core.enchantments import (
     FROST_STREAM_OFFSET,
     EnchantDropSettings,
@@ -621,6 +630,12 @@ from aetherfall.core.palette import (
 from aetherfall.core.parallax import resolve_parallax
 from aetherfall.core.pathfinding import astar
 from aetherfall.core.pickup_fly import PickupFlyTracker, hud_target_px
+from aetherfall.core.portals import (
+    PORTAL_STREAM_OFFSET,
+    PortalPair,
+    place_portals,
+    portal_exit,
+)
 from aetherfall.core.profile_bundle import (
     ProfileBundleError,
     default_bundle_path,
@@ -755,6 +770,8 @@ from aetherfall.core.savegame import (
     merchant_to_dict,
     npc_from_dict,
     npc_to_dict,
+    portal_pair_from_dict,
+    portal_pair_to_dict,
     quest_from_dict,
     quest_to_dict,
     require_floor,
@@ -1044,6 +1061,7 @@ from aetherfall.sprites import (
     draw_panel,
     draw_particles,
     draw_pillar,
+    draw_portal,
     draw_pup,
     draw_sealed_door,
     draw_secret_door,
@@ -1175,11 +1193,20 @@ def load_enemy_templates() -> dict:
 
     Falls back to a single built-in template when the data file is not
     present (for example, when running from an installed wheel).
+    The Embermancer boss is defined in code (core/embermancer.py)
+    rather than in the data file — that file's roster is the
+    contributor good-first-issue surface — so its template is
+    merged in here on both paths; a data/mod entry of the same
+    key, if one ever appears, wins over the built-in.
     """
     templates = _load_data("enemies.json")
     if templates is not None:
-        return templates
-    return {
+        # The loaded mapping is cached and shared: copy before
+        # merging so the cache is never mutated.
+        merged = dict(templates)
+        merged.setdefault(EMBERMANCER_KEY, dict(EMBERMANCER_TEMPLATE))
+        return merged
+    fallback = {
         "goblin_skirmisher": {
             "name": "Goblin Skirmisher",
             "hp": 10,
@@ -1351,6 +1378,8 @@ def load_enemy_templates() -> dict:
 
         },
     }
+    fallback.setdefault(EMBERMANCER_KEY, dict(EMBERMANCER_TEMPLATE))
+    return fallback
 
 
 def load_item_templates() -> dict:
@@ -2628,6 +2657,7 @@ class Game:
         # saved additively; its wager outcome is fixed at
         # placement, so a reload can never re-roll it.
         self.gamblers_chest: GamblersChest | None = None
+        self.portals: PortalPair | None = None
         # Floor layout (core/map_gen.py): classic rooms, cavern,
         # ring arena, or corridor maze; rolled in _generate_level
         # on its own stream (level seed + 21), saved additively.
@@ -3826,7 +3856,7 @@ class Game:
     def choose_hero_class(
         self, hero_class: str, player_index: int = 0
     ) -> bool:
-        """Pick a hero class from the start menu (4/5/6/7/8, P2: 7/8/9).
+        """Pick a hero class from the start menu (4/5/6/7/8/9, P2: 7/8/9).
 
         Only valid while the menu is open, so class can never be
         changed mid-run. The floor is not regenerated: generation
@@ -4407,6 +4437,8 @@ class Game:
             claimed.add(self.aether_font.position)
         if self.gamblers_chest is not None:
             claimed.add(self.gamblers_chest.position)
+        if self.portals is not None:
+            claimed.update(self.portals.positions())
         return claimed
 
     def _place_seasonal_offering(self) -> None:
@@ -7018,7 +7050,7 @@ class Game:
             ),
             (
                 "Menu keys are fixed: 1/2/3 difficulty, S seed, "
-                "D daily, W weekly, 0 tutorial, A arena, 4/5/6/7/8 class,"
+                "D daily, W weekly, 0 tutorial, A arena, 4/5/6/7/8/9 class,"
             ),
             (
                 "F1 help, F2 lighting, F3 motion, F4 fx, "
@@ -7350,6 +7382,12 @@ class Game:
                     "Its gloom marks hatch around you and erupt "
                     "next turn — step off them or stun it."
                 )
+            elif enemy.key == EMBERMANCER_KEY:
+                lines.append(
+                    "At 2/3 and 1/3 HP: stronger, summons aid. "
+                    "Its ember zones hatch in a cross around you "
+                    "and erupt next turn — step off them or stun it."
+                )
             else:
                 lines.append(
                     "At 2/3 and 1/3 HP: stronger, summons aid. "
@@ -7371,6 +7409,18 @@ class Game:
             if enemy.herald_marks:
                 lines.append(
                     "Intent: gloom marks are laid — the hatched "
+                    "tiles erupt next turn!"
+                )
+        if enemy.key == EMBERMANCER_KEY:
+            lines.append(
+                "Ember zones: every few turns it kindles a cross "
+                "of tiles around you; the kindled tiles erupt at "
+                "the start of its next turn. One tile beside you "
+                "is always left unkindled."
+            )
+            if enemy.ember_marks:
+                lines.append(
+                    "Intent: ember zones are kindled — the hatched "
                     "tiles erupt next turn!"
                 )
         if enemy.key == FROST_REVENANT_KEY:
@@ -8875,7 +8925,7 @@ class Game:
         selectable class/difficulty lines (drawn as panels), header
         rows are the step/section headings (drawn bold), and the
         selected row is the one the arrow-key cursor rests on (the
-        seed-entry line while typing a seed). Keys 4/5/6/7/8 still pick
+        seed-entry line while typing a seed). Keys 4/5/6/7/8/9 still pick
         the class and 1/2/3 still start at once; both selections
         carry a ``[selected]`` marker in text, never color alone.
         """
@@ -9056,7 +9106,7 @@ class Game:
         else:
             add(
                 "Arrows + Enter start. "
-                "Keys: 4/5/6/7/8 class, 1/2/3 diff., A arena, "
+                "4/5/6/7/8/9 class, 1/2/3 diff., A arena, "
                 "O achievements. "
                 f"{self._key_text('settings')} settings. "
                 f"{self._key_text('codex')} codex."
@@ -9229,6 +9279,12 @@ class Game:
             "gamblers_chest": (
                 gamblers_chest_to_dict(self.gamblers_chest)
                 if self.gamblers_chest is not None
+                else None
+            ),
+            # Additive: older saves omit it and load with no pair.
+            "portals": (
+                portal_pair_to_dict(self.portals)
+                if self.portals is not None
                 else None
             ),
             "shrines": [shrine_to_dict(shrine) for shrine in self.shrines],
@@ -10391,6 +10447,48 @@ class Game:
                     "Save has a gambler's chest on an impossible tile."
                 )
 
+        # Portal pair is additive: older saves load with none.
+        # Placement guarantees both gates are plain room floor
+        # tiles nothing else claimed, so overlap with the stairs,
+        # a trap, a door/alcove, a shrine, a secret room, the
+        # sealed vault, the font, or the gambler's chest means a
+        # corrupt save. (Sharing with the hero, an enemy, or an
+        # item is reachable in play.)
+        game.portals = portal_pair_from_dict(
+            data.get("portals"), "portals"
+        )
+        if game.portals is not None:
+            vault_tiles = (
+                set(game.sealed_vault.tiles)
+                if game.sealed_vault is not None
+                else set()
+            )
+            for gate in game.portals.positions():
+                require_floor(game.grid, gate, "portals.gate")
+                if (
+                    gate == game.stairs
+                    or gate in trap_positions
+                    or gate in door_tiles
+                    or gate in shrine_positions
+                    or gate in secret_tiles
+                    or gate in vault_tiles
+                    or (
+                        game.sealed_vault is not None
+                        and gate == game.sealed_vault.door
+                    )
+                    or (
+                        game.aether_font is not None
+                        and gate == game.aether_font.position
+                    )
+                    or (
+                        game.gamblers_chest is not None
+                        and gate == game.gamblers_chest.position
+                    )
+                ):
+                    raise SaveError(
+                        "Save has a portal on an impossible tile."
+                    )
+
         # Merchant is an additive field: older saves load with none.
         # Placement guarantees the tile is never the stairs, a trap,
         # a door/alcove, or a shrine, so overlap means a corrupt
@@ -11273,6 +11371,7 @@ class Game:
         self.floor_curse = None
         self.cursed_chest = None
         self.gamblers_chest = None
+        self.portals = None
         self.floor_layout = LAYOUT_CLASSIC
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
@@ -11505,6 +11604,7 @@ class Game:
         self.floor_curse = None
         self.cursed_chest = None
         self.gamblers_chest = None
+        self.portals = None
         self.grid = [[WALL] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
         room = Room(
             x=ARENA_ROOM_X,
@@ -11629,6 +11729,7 @@ class Game:
             )
         self.cursed_chest = None
         self.gamblers_chest = None
+        self.portals = None
         if event_yields_to_curse(
             self.floor_event, cursed=self.floor_curse is not None
         ):
@@ -11970,6 +12071,28 @@ class Game:
                 occupied=gambler_occupied,
                 boss_floor=self.level % 5 == 0,
             )
+
+        # Portal pair (own stream, level seed + 41), placed after
+        # the font, the cursed chest, and the gambler's chest on
+        # tiles nothing else claimed, so it never moves a seed's
+        # layout or spawns either. The two gates land in
+        # different rooms beyond the spawn room; see
+        # core/portals.py.
+        portal_occupied = set(font_occupied)
+        if self.aether_font is not None:
+            portal_occupied.add(self.aether_font.position)
+        if self.cursed_chest is not None:
+            portal_occupied.add(self.cursed_chest["position"])
+        if self.gamblers_chest is not None:
+            portal_occupied.add(self.gamblers_chest.position)
+        self.portals = place_portals(
+            self.grid,
+            self.rooms,
+            seed=self._level_seed() + PORTAL_STREAM_OFFSET,
+            level=self.level,
+            occupied=portal_occupied,
+            boss_floor=self.level % 5 == 0,
+        )
 
         if self.coop:
             self._place_partner()
@@ -12633,13 +12756,15 @@ class Game:
         """Place the fifth-level boss near the stairs, deterministically.
 
         Bosses are excluded from the normal spawn pool and rotate
-        by their data ``boss_cycle`` order: the first boss floor
+        by their ``boss_cycle`` order: the first boss floor
         (level 5) gets cycle 0 (the Aether Warden), level 10 cycle 1
         (the Pyre Tyrant), level 15 cycle 2 (the Rime Revenant),
-        level 25 cycle 3 (the Gloom Herald), and so on, so
-        consecutive boss fights never repeat the same enemy (depth
-        20/40/... is the final boss instead, unless opted out, and
-        those floors do not consume a rotation slot). A boss
+        level 25 cycle 3 (the Gloom Herald), level 30 cycle 4 (the
+        Embermancer), then the cycle repeats (35 Warden, 45 Tyrant,
+        50 Revenant, 55 Herald, 65 Embermancer), so consecutive
+        boss fights never repeat the same enemy (depth 20/40/...
+        is the final boss instead, unless opted out, and those
+        floors do not consume a rotation slot). A boss
 
         template without ``boss_cycle`` sorts first (cycle 0), and
         the key breaks ties, keeping selection deterministic for any
@@ -12761,6 +12886,8 @@ class Game:
             return []
         if boss.key == GLOOM_HERALD_KEY and boss.herald_marks:
             return list(boss.herald_marks)
+        if boss.key == EMBERMANCER_KEY and boss.ember_marks:
+            return list(boss.ember_marks)
         if not boss.boss_telegraph_kind:
             return []
         return danger_tiles(
@@ -12776,6 +12903,8 @@ class Game:
         # a wound-up special (stun, phase change, the boss falling)
         # clears them, so they can never erupt unannounced.
         boss.herald_marks = ()
+        # Pending ember zones likewise.
+        boss.ember_marks = ()
 
     def _spawn_boss_adds(self, boss: Fighter, phase: int) -> list[str]:
         """Summon the phase's fixed add pair beside the boss.
@@ -12877,7 +13006,7 @@ class Game:
             or boss.alerted_turns > 0
         )
         if not engaged and not boss.boss_telegraph_kind \
-                and not boss.herald_marks:
+                and not boss.herald_marks and not boss.ember_marks:
             return False
         if engaged:
             boss.boss_fight_turns += 1
@@ -12928,6 +13057,11 @@ class Game:
             # The Herald never slams or charges: its special is
             # the gloom-mark cycle in core/gloom_herald.py.
             return self._herald_mechanics_turn(boss)
+        if boss.key == EMBERMANCER_KEY:
+            # The Embermancer never slams or charges either: its
+            # special is the ember-zone cycle in
+            # core/embermancer.py.
+            return self._embermancer_mechanics_turn(boss)
         if boss.boss_telegraph_kind:
             self._resolve_boss_special(boss)
             return True
@@ -13040,6 +13174,73 @@ class Game:
         boss.aiming = False
         self.log.append(
             f"{boss.name} tolls its bell — gloom pools on the "
+            "hatched tiles around you! Step clear before they erupt!"
+        )
+        self._play("aim")
+        return True
+
+    def _embermancer_mechanics_turn(self, boss: Fighter) -> bool:
+        """The Embermancer's kindle/erupt cycle for one enemy phase.
+
+        Pending zones erupt first (the hero had a full turn to
+        step clear); otherwise the Embermancer cools down, and
+        only kindles while the hero can see it, so the hatched
+        tiles are always a fair, readable warning. Returns True
+        when the Embermancer's action is spent (eruption or
+        wind-up); False lets the normal ranged/melee logic run.
+        See core/embermancer.py.
+        """
+        if boss.ember_marks:
+            zones = boss.ember_marks
+            boss.ember_marks = ()
+            boss.boss_special_cooldown = EMBER_ZONE_COOLDOWN
+            hero = self.player.position
+            if hero in zones and not self._dash_i_frames:
+                hp_before = self.player.hp
+                message = resolve_attack(
+                    boss,
+                    self.player,
+                    damage_value=boss.attack + EMBER_ERUPTION_DAMAGE_BONUS,
+                    verb="calls the embers down on",
+                )
+                self.log.append(message)
+                self._note_hero_damage(boss, hp_before)
+                self._note_attack(boss, self.player)
+                self._play("player_hurt")
+            elif hero in zones:
+                self.log.append(
+                    f"{boss.name}'s embers erupt — and whistle "
+                    "past your dash!"
+                )
+                self._play("aim")
+            else:
+                self.log.append(
+                    f"{boss.name}'s embers erupt on empty floor!"
+                )
+            return True
+        if boss.boss_special_cooldown > 0:
+            boss.boss_special_cooldown -= 1
+            return False
+        if boss.position not in self.visible:
+            return False
+        walkable = {
+            (x, y)
+            for y, row in enumerate(self.grid)
+            for x, tile in enumerate(row)
+            if tile == FLOOR
+        }
+        blocked = {
+            enemy.position for enemy in self.enemies if enemy.is_alive
+        }
+        boss.ember_marks = choose_ember_zones(
+            self.player.position,
+            walkable,
+            blocked,
+            boss.boss_fight_turns,
+        )
+        boss.aiming = False
+        self.log.append(
+            f"{boss.name} kindles a cross of embers on the "
             "hatched tiles around you! Step clear before they erupt!"
         )
         self._play("aim")
@@ -14440,6 +14641,53 @@ class Game:
         self.overlay = None
         self.log.append(self.t("forge_shrine_left"))
         return True
+
+    def _step_on_portal(self) -> None:
+        """Fold through a portal pair the hero just stepped onto.
+
+        The move that stepped here is the turn (enemies act in
+        ``_finish_player_turn`` as usual), exactly like a teleport
+        trap. The exit must be free — the teleport precedent is
+        that a teleport never lands the hero on an occupied tile
+        (the trap's picker excludes enemy tiles outright) — so a
+        twin blocked by an enemy, a wanderer, the merchant, the
+        tinker, or the co-op partner refuses with a plain line
+        and the hero stays on the gate they stepped onto.
+        Enemies never trigger portals: this check lives only in
+        the hero's own move, so a foe standing on a gate is just
+        standing on floor.
+        """
+        destination = portal_exit(self.portals, self.player.position)
+        if destination is None:
+            return
+        blocked = (
+            any(
+                enemy.is_alive and enemy.position == destination
+                for enemy in self.enemies
+            )
+            or any(
+                hero is not self.player
+                and hero.is_alive
+                and hero.position == destination
+                for hero in self.heroes[: self.player_count]
+            )
+            or any(npc.position == destination for npc in self.npcs)
+            or (
+                self.merchant is not None
+                and self.merchant.position == destination
+            )
+            or (
+                self.tinker is not None
+                and self.tinker.position == destination
+            )
+        )
+        if blocked:
+            self.log.append(self.t("portal.blocked"))
+            return
+        self.player.position = destination
+        self.visual_effects.snap(self.player)
+        self.log.append(self.t("portal.enter"))
+        self._play("descend")
 
     def _offer_gamblers_chest(self) -> None:
         """Offer the wager when the hero stands on the chest.
@@ -16172,7 +16420,10 @@ class Game:
                 bow = item_from_template(
                     key, template, self.player.position
                 )
-                bow.range += self._talent_bonus("longshot")
+                bow.range += (
+                    self._talent_bonus("longshot")
+                    + self.class_settings.bow_range_bonus
+                )
                 return bow
         return None
 
@@ -17571,6 +17822,8 @@ class Game:
                 self._step_on_god_shrine(god_shrine)
             if self.player.is_alive:
                 self._step_on_seasonal_offering()
+            if self.player.is_alive:
+                self._step_on_portal()
         else:
             return  # Bumped into a wall: no turn is spent.
         if not self.player.is_alive:
@@ -19615,6 +19868,7 @@ class Game:
                 enemy.aiming
                 or enemy.boss_telegraph_kind
                 or enemy.herald_marks
+                or enemy.ember_marks
             ):
                 # Blood Moon bonus phase: a telegraph raised
                 # earlier this same hero turn — an archer's aim, a
@@ -20125,6 +20379,16 @@ class Game:
                 if self.tinker is not None
                 and self.tinker.position in self.explored
                 else None
+            ),
+            # Portal gates mark once explored, each end on its
+            # own tile (both ends share the hourglass marker);
+            # unexplored gates are never hinted at.
+            "portals": sorted(
+                position
+                for position in (
+                    self.portals.positions() if self.portals else ()
+                )
+                if position in self.explored
             ),
             "campfires": sorted(
                 (fire.position, fire.spent)
@@ -22369,6 +22633,23 @@ def draw(
             ),
         ))
 
+    if game.portals is not None:
+        # Both gates draw once explored (dimmed from memory, like
+        # shrines); unexplored gates draw nothing. The pair wears
+        # one glyph and color, so the two ends read as a pair.
+        for portal_position in game.portals.positions():
+            if portal_position in game.explored:
+                entities.append((
+                    portal_position[1], portal_position[0], 1,
+                    functools.partial(
+                        draw_portal,
+                        board, game.portals, portal_position, font,
+                        tile=TILE_SIZE, mode=mode,
+                        dimmed=portal_position not in game.visible,
+                        palette=palette,
+                    ),
+                ))
+
     for npc in game.npcs:
         # Visible only: wanderers drift, so explored memory would
         # draw them on floor they have already left.
@@ -23660,7 +23941,7 @@ def _draw_difficulty_menu(
     is a three-step flow (hero, difficulty, Enter) navigable with
     the arrow keys: the marked row is the one the cursor rests on
     (also named ``[selected]`` in its text), or the seed-entry
-    row while typing a seed. 4/5/6/7/8 and 1/2/3 remain as shortcuts.
+    row while typing a seed. 4/5/6/7/8/9 and 1/2/3 remain as shortcuts.
     The panel is laid out over the full window height, since the
     menu is modal and the HUD underneath it is not in play.
     """
@@ -23773,7 +24054,7 @@ def handle_key(
     a turn or waste a stunned/frozen recovery. While the
     difficulty menu is open, Up/Down move the highlight between
     the hero classes and difficulties (landing on a row selects
-    it), Left/Right cycle within the current section, 4/5/6/7/8 pick
+    it), Left/Right cycle within the current section, 4/5/6/7/8/9 pick
     the hero class, 1/2/3 start on a difficulty at once, and
     Enter/Esc start on the highlighted difficulty (Normal until
     the highlight moves), S opens seed entry (digits, Backspace, Enter to
@@ -23791,7 +24072,7 @@ def handle_key(
     brightness, animation speed, log export, fullscreen) also work
     on the menu and in seed entry unless their key
     collides with a fixed menu key. The remaining fixed keys are
-    deliberate anti-soft-lock fallbacks: 1/2/3 difficulty, 4/5/6/7/8
+    deliberate anti-soft-lock fallbacks: 1/2/3 difficulty, 4/5/6/7/8/9
     class, S seed, D daily, W weekly, digits/Backspace in seed entry, Esc,
     and **F11** fullscreen (also the remappable ``fullscreen``
     action's default). Fullscreen toggles in every state as a free
@@ -24340,6 +24621,7 @@ def handle_key(
             pygame.K_6: "pyromancer",
             pygame.K_7: "shadow",
             pygame.K_8: "stormcaller",
+            pygame.K_9: "ranger",
         }
         fixed_menu_keys = {
             *menu_keys, *class_keys, pygame.K_s, pygame.K_d,
@@ -25496,8 +25778,9 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "hero class selected on the run-start menu (wanderer, "
-            "warden, pyromancer, shadow, or stormcaller). Pressing "
-            "4/5/6/7/8 on "
+            "warden, pyromancer, shadow, stormcaller, or ranger). "
+            "Pressing "
+            "4/5/6/7/8/9 on "
             "the menu "
             "changes it before the run starts."
         ),
