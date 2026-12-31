@@ -12,9 +12,16 @@ enemies and items you have personally discovered.
 Find the stairs (`>`) on each floor and descend. Every fifth floor a
 boss guards the stairs and seals them until defeated. In the default
 Expedition mode, clearing depth 15 — defeating its boss and taking
-the stairs down — wins the run: finish there with the victory
-recorded, or bank the win and keep descending as deep as you can.
-(Endless mode skips the victory and simply scores the descent.)
+the stairs down — wins the run: claim the victory there and end
+the run, or bank the win and **descend into the loop**. Each loop
+re-arms the same choice 15 depths deeper (30, 45, ...): clear that
+depth's boss, take its stairs, and claim the victory or loop
+again. Falling in a loop still records the run as a victory — the
+first win already happened — with the loop reached and your final
+depth, and the end-of-run summary shows the loop. Depth keeps
+paying score the whole way down, so a looped run outscores a
+claimed one. (Endless mode skips the victory and simply scores
+the descent.)
 Otherwise the run ends when you fall, and your depth, kills, and
 seed are recorded so the run can be shared or retried.
 
@@ -39,6 +46,18 @@ day. A finished daily's end-of-run summary names it a daily run
 with its date, and the records screen shows today's daily status —
 not attempted yet, your best depth, or a victory — alongside the
 best daily result per past date.
+
+The daily's sibling is the **weekly challenge**: press **W** on
+the menu (or launch with `--weekly`) for this week's shared seed —
+the ISO year and week as `YYYYWW`, the same dungeon for everyone
+all week. Each week carries one rotating challenge modifier of
+its own: a blood moon rises on every floor, every floor is
+cursed, darkness falls on every floor, foes drop gold twice as
+often, potions heal half, or every room holds an extra enemy.
+A finished weekly's end-of-run summary names it a weekly run
+with its week, and the records screen shows this week's weekly
+status alongside the best weekly result per past week. A run is
+never both daily and weekly.
 
 ## How a turn works
 
@@ -87,7 +106,8 @@ shows your active bindings.
 | Esc | Cancel targeting/dash, close overlays |
 
 Menu keys are fixed: **4/5/6/7/8** pick a class, **1/2/3** start on
-Story/Normal/Hard, **S** seed entry, **D** daily, **0** tutorial.
+Story/Normal/Hard, **S** seed entry, **D** daily, **W** weekly,
+**0** tutorial.
 
 ## Hero classes
 
