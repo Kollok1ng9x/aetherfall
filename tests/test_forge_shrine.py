@@ -227,7 +227,7 @@ def test_place_forge_shrine_rules():
     }
     assert offers == {
         "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand",
-        "voidbrand", "dawnbrand", "riftbrand",
+        "voidbrand", "dawnbrand", "riftbrand", "reaperbrand",
     }
     # No legal enchantment at all: no shrine, rather than a dead one.
     assert (
@@ -314,6 +314,7 @@ def test_generation_forge_shrines_from_level_three():
                 "voidbrand",
                 "dawnbrand",
                 "riftbrand",
+                "reaperbrand",
             )
     # 30% chance: some floors, not every floor.
     assert 30 <= present <= 90
@@ -672,7 +673,7 @@ def test_save_load_preserves_forge_shrine_offer_and_state():
     altar = next(s for s in loaded.shrines if s.effect == "forge")
     assert altar.offered_enchant in (
         "plus_one", "lifesteal", "frostbrand", "stormbrand", "venombrand",
-        "voidbrand", "dawnbrand", "riftbrand",
+        "voidbrand", "dawnbrand", "riftbrand", "reaperbrand",
     )
     assert not altar.spent and not altar.offer_rerolled
 

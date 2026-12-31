@@ -70,7 +70,7 @@ def test_stormcaller_profile_trades_defense_and_hp_for_the_arc():
     wanderer = HERO_CLASSES["wanderer"]
     assert HERO_CLASS_ORDER == (
         "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
-        "ranger",
+        "ranger", "paladin",
     )
     # The signature is paid for: thinner skin and fewer HP than
     # the Wanderer, in exchange for duelist speed and full attack.
@@ -372,6 +372,6 @@ def test_save_round_trip_and_old_saves_load_unchanged():
         assert loaded.hero_class == key
         assert loaded.class_settings.chain_arc_divisor == 0
     # An unknown class in a save is still rejected, not guessed.
-    data["hero_class"] = "paladin"
+    data["hero_class"] = "necromancer"
     with pytest.raises(SaveError, match="hero_class"):
         Game.from_save_data(data)

@@ -85,6 +85,7 @@ def test_legend_names_every_marker_shape():
         "alchemist": "flask",
         "beastmaster": "claw",
         "jeweler": "gem",
+        "wishing_well": "drop",
     }
     # Every current shape kind is accounted for above.
     assert set(shape_words) == set(MARKER_SHAPES)

@@ -96,7 +96,7 @@ def test_enchantments_load_from_data_file():
         "lifesteal", "plus_one", "thorns",
     ] or {e.key for e in enchantments} == {
         "plus_one", "lifesteal", "thorns", "frostbrand", "stormbrand",
-        "venombrand", "voidbrand", "dawnbrand", "riftbrand",
+        "venombrand", "voidbrand", "dawnbrand", "riftbrand", "reaperbrand",
     }
     by_key = {e.key: e for e in enchantments}
     assert by_key["plus_one"].bonus == 1
@@ -179,6 +179,7 @@ def test_choose_enchantment_respects_kind_and_level():
         ).key in (
             "plus_one", "lifesteal", "frostbrand", "stormbrand",
             "venombrand", "voidbrand", "dawnbrand", "riftbrand",
+            "reaperbrand",
         )
     assert choose_enchantment(rng, enchantments, kind="armor", level=1) is None
     assert gear_base_key("armor", 2) == "leather_armor"

@@ -122,7 +122,7 @@ def test_invalid_entries_are_skipped_on_load(tmp_path):
     }
     bad_variants = [
         {**good, "difficulty": "nightmare"},
-        {**good, "hero_class": "paladin"},
+        {**good, "hero_class": "necromancer"},
         {**good, "hero_level": 0},
         {**good, "depth": 0},
         {**good, "date": "31-12-2026"},
@@ -145,7 +145,7 @@ def test_append_rejects_unknown_run_identity(tmp_path):
     path = tmp_path / "records.json"
     for kwargs in (
         {"difficulty": "nightmare"},
-        {"hero_class": "paladin"},
+        {"hero_class": "necromancer"},
         {"mode": "blitz"},
         {"daily_modifier": "unknown"},
     ):

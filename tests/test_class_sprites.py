@@ -1,7 +1,7 @@
 """Per-class hero sprites/tints (presentation only).
 
-Wanderer/Warden/Pyromancer/Shadow/Stormcaller/Ranger each render
-with their own
+Wanderer/Warden/Pyromancer/Shadow/Stormcaller/Ranger/Paladin each
+render with their own
 silhouette, headwear, emblem, off-hand prop, cloak tint/pattern,
 signature weapon, class-styled equipped tiers, cloak-ribbon
 colors, and shapes-fallback badge. Shadow is renderable ahead of
@@ -37,7 +37,7 @@ from aetherfall.main import GRID_HEIGHT, GRID_WIDTH, HUD_HEIGHT, TILE_SIZE, Game
 BACKGROUND = (12, 12, 20)
 CLASSES = (
     "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
-    "ranger",
+    "ranger", "paladin",
 )
 
 
@@ -100,7 +100,7 @@ def test_profiles_are_shape_distinct_and_shadow_ready():
     assert widths["pyromancer"] == widths["shadow"]
     # Shadow resolves as itself; junk/missing means Wanderer.
     assert normalize_hero_sprite_class("shadow") == "shadow"
-    for junk in (None, "", "paladin", 7, ["shadow"]):
+    for junk in (None, "", "necromancer", 7, ["shadow"]):
         assert normalize_hero_sprite_class(junk) == "wanderer"
         assert hero_sprite_profile(junk).key == "wanderer"
 
@@ -135,6 +135,7 @@ def test_weapon_variants_signature_and_equipped_tiers():
     assert signatures["shadow"].kind == "paired_daggers"
     assert signatures["stormcaller"].kind == "spear"
     assert signatures["ranger"].kind == "bow"
+    assert signatures["paladin"].kind == "longsword"
     assert all(variant.tier == 0 for variant in signatures.values())
 
     expected_labels = {
@@ -144,6 +145,7 @@ def test_weapon_variants_signature_and_equipped_tiers():
         "shadow": ("curved dagger", "curved sword", "hooked axe"),
         "stormcaller": ("charged dagger", "charged sword", "charged axe"),
         "ranger": ("honed dagger", "honed sword", "honed axe"),
+        "paladin": ("guarded dagger", "guarded sword", "guarded axe"),
     }
     for key in CLASSES:
         variants = [hero_weapon_variant(key, tier) for tier in (1, 2, 3)]
@@ -183,7 +185,7 @@ def test_shapes_badges_distinct_and_unknown_is_wanderer(screen, font):
             for key in CLASSES
         }
         assert len(set(signatures.values())) == len(CLASSES), palette
-    assert render_hero(screen, font, "paladin") == render_hero(
+    assert render_hero(screen, font, "necromancer") == render_hero(
         screen, font, "wanderer"
     )
     assert render_hero(screen, font, None, mode="shapes") == render_hero(

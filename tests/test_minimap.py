@@ -102,6 +102,8 @@ def test_markers_only_reveal_explored_stairs():
 
         "aether_font",
 
+        "wishing_well",
+
         "npcs",
     }
     assert markers["chest"] is None

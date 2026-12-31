@@ -542,7 +542,7 @@ def test_menu_taps_pick_class_then_difficulty(large_text):
     assert game.handle_pointer(*menu_row_center(game, class_start + 1))
     assert game.hero_class == "warden"
     assert game.choosing_difficulty  # menu stays open for difficulty
-    difficulty_start = class_start + 6  # six classes since Ranger
+    difficulty_start = class_start + 7  # seven classes since Paladin
     assert game.handle_pointer(*menu_row_center(game, difficulty_start + 1))
     assert not game.choosing_difficulty
     assert game.difficulty == "normal"

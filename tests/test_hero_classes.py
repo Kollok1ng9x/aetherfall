@@ -72,8 +72,8 @@ def test_class_profiles_are_tradeoffs_not_upgrades():
     assert pyro.starting_inventory["arrows"] > 12
     assert pyro.starting_inventory["smoke_bomb"] == 1
     # Unknown keys fall back to the Wanderer in memory.
-    assert hero_class_settings("paladin").key == "wanderer"
-    assert Game(seed=1, hero_class="paladin").hero_class == "wanderer"
+    assert hero_class_settings("necromancer").key == "wanderer"
+    assert Game(seed=1, hero_class="necromancer").hero_class == "wanderer"
 
 
 def test_warden_and_pyromancer_starting_state():
@@ -167,7 +167,7 @@ def test_save_round_trip_and_old_save_defaults_to_wanderer():
     del data["hero_class"]
     assert Game.from_save_data(data).hero_class == "wanderer"
     # Corrupt class values are rejected, never guessed.
-    data["hero_class"] = "paladin"
+    data["hero_class"] = "necromancer"
     with pytest.raises(SaveError, match="hero_class"):
         Game.from_save_data(data)
     data["hero_class"] = 5
@@ -236,7 +236,7 @@ def test_corrupt_class_records_are_skipped(tmp_path):
                 "class_records": {
                     "normal": {
                         "warden": {"depth": 2, "kills": 4},
-                        "paladin": {"depth": 9, "kills": 9},
+                        "necromancer": {"depth": 9, "kills": 9},
                         "pyromancer": {"depth": "deep", "kills": 1},
                     },
                     "nightmare": {"warden": {"depth": 9, "kills": 9}},
@@ -293,7 +293,7 @@ def test_cli_class_flag():
     assert parse_cli_args([]).hero_class is None
     assert parse_cli_args(["--class", "warden"]).hero_class == "warden"
     with pytest.raises(SystemExit):
-        parse_cli_args(["--class", "paladin"])
+        parse_cli_args(["--class", "necromancer"])
 
 
 def test_hud_and_menu_lines_fit_both_text_sizes():

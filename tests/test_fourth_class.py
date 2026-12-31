@@ -41,7 +41,7 @@ def test_shadow_profile_is_frail_with_blink_start():
     shadow = HERO_CLASSES["shadow"]
     assert HERO_CLASS_ORDER == (
         "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
-        "ranger",
+        "ranger", "paladin",
     )
     # Frailest hero, few arrows: first strike is not a free upgrade.
     assert shadow.max_hp < HERO_CLASSES["pyromancer"].max_hp

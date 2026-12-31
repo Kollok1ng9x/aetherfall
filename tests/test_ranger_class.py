@@ -68,7 +68,7 @@ def test_ranger_profile_trades_melee_and_hide_for_the_bow():
     wanderer = HERO_CLASSES["wanderer"]
     assert HERO_CLASS_ORDER == (
         "wanderer", "warden", "pyromancer", "shadow", "stormcaller",
-        "ranger",
+        "ranger", "paladin",
     )
     # The signature is paid for: thinner skin, fewer HP, and a
     # softer melee hit than the Wanderer, in exchange for
@@ -217,6 +217,6 @@ def test_save_round_trip_and_old_saves_load_unchanged():
         assert loaded.hero_class == key
         assert loaded.class_settings.bow_range_bonus == 0
     # An unknown class in a save is still rejected, not guessed.
-    data["hero_class"] = "paladin"
+    data["hero_class"] = "necromancer"
     with pytest.raises(SaveError, match="hero_class"):
         Game.from_save_data(data)
