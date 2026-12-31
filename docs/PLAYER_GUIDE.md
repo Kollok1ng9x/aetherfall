@@ -305,6 +305,14 @@ automatically and drop what they replaced.
   spot the cracks first. Nothing marks the spot until you find
   it. Bump the chest inside to open it, and the end-of-run
   summary counts the secret rooms you found.
+- **Gambler's chests** (level 2+, rare): a violet chest (`¢`)
+  that holds no loot — it offers a wager. Step onto it to stake
+  gold (30 + 10 per depth, the Forge Shrine's price) on one roll,
+  or walk away free and leave it ready. The roll is fixed when
+  the floor is made: it can pay back triple, half again, or your
+  stake — or keep your gold, and the worst roll also curses you
+  (Fatigue: -2 defense for 4 turns). It is never a mimic; mimics
+  only ever guard secret-room caches.
 - **Traps** hide until you step beside one: spikes (6 damage),
   snares (stun), dart traps (click, then fire down their row next
   turn — step up or down), alarm bells (alert nearby enemies), and
@@ -321,7 +329,12 @@ automatically and drop what they replaced.
   equipped melee weapon with the enchantment the forge names,
   once. If your weapon already carries that enchantment the forge
   re-rolls its offer once; replacing a different enchantment
-  always asks first, and declining costs nothing.
+  always asks first, and declining costs nothing. One offer is
+  **Frostbrand** (weapons, level 4+): a 25% chance on each melee
+  hit — spear reach included — to freeze the foe solid for 2
+  turns. Bosses resist at half chance, hitting a frozen foe
+  shatters the ice, and a thawed foe always gets a turn before
+  it can freeze again, so a freeze is a breather, never a lock.
 - **The Merchant** (`$`, some floors from level 2): bump into the
   merchant (or press ] beside them) to shop with the gold foes
   drop; number keys buy, and buying is free. Press Tab in the shop
@@ -329,6 +342,15 @@ automatically and drop what they replaced.
   (potions, scrolls, bombs, smoke bombs, draughts) at half their
   value, credited at once. Gear, relics, arrows, and keys can
   never be sold, and sold items do not restock the shop.
+- **The Tinker** (`¶`, some floors from level 3): bump into the
+  tinker to open his bench. For gold he reworks your equipped
+  melee weapon's enchantment: strip it away entirely (15 + 5 per
+  depth, no refund — the point is clearing a bad imbue) or reroll
+  it into a different enchantment (40 + 10 per depth — never the
+  one it already carries, and at depths where no other enchantment
+  exists he says so and charges nothing). One service per tinker;
+  afterwards his bench goes quiet. With no enchantment on your
+  weapon he has nothing to work on, and declining is free.
 - **Aether Fonts** (level 2+, non-boss floors): stand on the font
   (`Ω`) and wait to channel for 3 turns while enemies keep acting.
   Taking damage or doing anything else breaks the channel; finishing
