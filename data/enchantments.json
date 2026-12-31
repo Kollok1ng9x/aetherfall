@@ -67,6 +67,17 @@
       "score_bonus": 1,
       "venom_chance": 0.3,
       "weight": 2
+    },
+    "voidbrand": {
+      "applies_to": [
+        "melee_weapon"
+      ],
+      "description": "20% chance to weaken on a melee hit (-2 attack for 3 turns)",
+      "min_level": 4,
+      "prefix": "Voidbrand",
+      "score_bonus": 1,
+      "void_chance": 0.2,
+      "weight": 2
     }
   },
   "drops": {

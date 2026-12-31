@@ -39,5 +39,10 @@
     "name": "Thorns",
     "duration": 5,
     "reflect_damage": 2
+  },
+  "weakened": {
+    "name": "Weakened",
+    "duration": 3,
+    "attack_delta": -2
   }
 }
