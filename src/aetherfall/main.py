@@ -285,6 +285,7 @@ from aetherfall.core.elite_aura import resolve_auras
 from aetherfall.core.elites import (
     AffixSettings,
     EliteSettings,
+    affix_regen_tick,
     affixes_from_template,
     apply_elite,
     blast_tiles,
@@ -1447,6 +1448,12 @@ def load_item_templates() -> dict:
             "effect": "reveal",
             "color": [255, 240, 170],
         },
+        "mapping_scroll": {
+            "name": "Scroll of Mapping",
+            "kind": "scroll",
+            "effect": "mapping",
+            "color": [140, 200, 255],
+        },
         "poison_arrows": {
             "name": "Poison Arrows",
             "kind": "ammo",
@@ -2484,6 +2491,15 @@ class Game:
         self.stairs: tuple[int, int] = (0, 0)
         self.visible: set[tuple[int, int]] = set()
         self.explored: set[tuple[int, int]] = set()
+        # Scroll of Mapping memory: tiles whose layout the map
+        # charts without the hero ever seeing them. Deliberately
+        # separate from ``explored`` — minimap markers, the main
+        # board's dimmed memory, click-to-move, and companion
+        # hints all key off true explored, so mapped tiles show
+        # geometry only and surface nothing else. Per-floor like
+        # explored: reset wherever a floor's explored is reset,
+        # and saved additively so a mid-floor save keeps the chart.
+        self.mapped_tiles: set[tuple[int, int]] = set()
         self._floor_cleared_announced = False
         self._death_announced = False
         # Low-HP warning cue: warned once per dip into the HP bar's
@@ -5358,10 +5374,8 @@ class Game:
                         and reveal_secret(secret)
                     ):
                         secret.hinted = True
-                        self.log.append(
-                            "Up close, this wall is cracked and hollow "
-                            "— a secret door! Walk into it to open it."
-                        )
+                        self.run_stats.secrets_found += 1
+                        self.log.append(self.t("secret.inspect_reveal"))
                         self._play("pickup")
             self._play("ui_click")
 
@@ -6265,6 +6279,11 @@ class Game:
                 f"{self._key_text('use_item')} use: map the whole "
                 f"floor; every foe is alerted for "
                 f"{REVEAL_ALERT_TURNS} turns (costs a turn)."
+            )
+        if kind == "scroll" and template.get("effect") == "mapping":
+            return (
+                f"{self._key_text('use_item')} use: chart the "
+                "floor — no markers, no alarm."
             )
         if kind == "scroll" and template.get("effect") == "blink":
             text = (
@@ -7737,6 +7756,7 @@ class Game:
             "vaults": self.t("summary_vaults"),
             "cursed": self.t("summary_cursed"),
             "imbues": self.t("summary_imbues"),
+            "secrets": self.t("summary_secrets"),
             "score": self.t("summary_score"),
             "seed": self.t("summary_seed"),
         }
@@ -7760,6 +7780,7 @@ class Game:
                 vaults_opened=stats.vaults_opened,
                 cursed_floors_survived=stats.cursed_floors_survived,
                 forge_imbues=stats.forge_imbues,
+                secrets_found=stats.secrets_found,
                 hero_level_line=self.t(
                     "summary_hero_level",
                     level=self.hero_level,
@@ -8862,6 +8883,11 @@ class Game:
             ),
             "inventory": dict(self.inventory),
             "explored": sorted(list(position) for position in self.explored),
+            # Additive: Scroll of Mapping memory. Older saves
+            # have no field and load with an empty chart.
+            "mapped_tiles": sorted(
+                list(position) for position in self.mapped_tiles
+            ),
             "log": list(self.log[-50:]),
             "floor_cleared_announced": self._floor_cleared_announced,
             "death_announced": self._death_announced,
@@ -10241,6 +10267,26 @@ class Game:
             position = (entry[0], entry[1])
             require_in_bounds(game.grid, position, f"explored[{index}]")
             game.explored.add(position)
+        # Additive: a mapped chart from a Scroll of Mapping,
+        # validated exactly like explored; older saves omit the
+        # field and load with nothing charted.
+        mapped_data = data.get("mapped_tiles", [])
+        if not isinstance(mapped_data, list) or len(mapped_data) > 65536:
+            raise SaveError("Save field 'mapped_tiles' must be a list of reasonable size.")
+        game.mapped_tiles = set()
+        for index, entry in enumerate(mapped_data):
+            if not (
+                isinstance(entry, list)
+                and len(entry) == 2
+                and all(
+                    isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                    for v in entry
+                )
+            ):
+                raise SaveError(f"Save field 'mapped_tiles[{index}]' must be an [x, y] pair.")
+            position = (entry[0], entry[1])
+            require_in_bounds(game.grid, position, f"mapped_tiles[{index}]")
+            game.mapped_tiles.add(position)
         log = data.get("log", [])
         if not isinstance(log, list) or len(log) > 1000 or not all(
             isinstance(message, str) for message in log
@@ -10721,6 +10767,7 @@ class Game:
         self.seasonal_offering = None
         self.seasonal_offering_claimed = False
         self.explored = set()
+        self.mapped_tiles = set()
         self.first_strike_ready = True
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
@@ -10942,6 +10989,7 @@ class Game:
         )
         self.vault_tiles = set()
         self.explored = set()
+        self.mapped_tiles = set()
         self._floor_cleared_announced = False
         self._boss_reward_claimed = False
         self._counted_kills = set()
@@ -11321,6 +11369,7 @@ class Game:
         self.companion.hint_level = 0
         self.companion.hint_position = None
         self.explored = set()
+        self.mapped_tiles = set()
         # Optional objective last, own RNG stream (level seed + 12),
         # only among kinds this floor can satisfy (elite/vault/
         # merchant gated on presence), so spawns never move.
@@ -14020,12 +14069,13 @@ class Game:
         """Use one wave-2 consumable; costs it and a turn on success.
 
         Refusals spend nothing: none carried, a feast at full
-        health with no poison to cure, or a reveal scroll on an
-        already-mapped floor. While stunned/frozen the attempt is
-        the lost action and the item is kept, like every other
-        turn-spending action. Buffs refresh to full duration on
-        re-use, never stack with themselves, and persist across
-        floors (counters tick in ``_tick_consumable_buffs``).
+        health with no poison to cure, or a reveal/mapping
+        scroll on an already-mapped floor. While stunned/frozen
+        the attempt is the lost action and the item is kept,
+        like every other turn-spending action. Buffs refresh to
+        full duration on re-use, never stack with themselves,
+        and persist across floors (counters tick in
+        ``_tick_consumable_buffs``).
         """
         spec = consumable_spec(key)
         if spec is None or key not in USABLE_CONSUMABLES:
@@ -14052,6 +14102,18 @@ class Game:
             if whole_floor <= self.explored:
                 self.log.append(
                     "This floor is already mapped. "
+                    "(Scroll kept.)"
+                )
+                return False
+        if key == "mapping_scroll":
+            whole_floor = {
+                (x, y)
+                for y, row in enumerate(self.grid)
+                for x in range(len(row))
+            }
+            if whole_floor <= self.explored | self.mapped_tiles:
+                self.log.append(
+                    "This floor is already charted. "
                     "(Scroll kept.)"
                 )
                 return False
@@ -14119,6 +14181,22 @@ class Game:
                 f"mapped, but the flash alerts {alerted} "
                 f"{'foe' if alerted == 1 else 'foes'} for "
                 f"{REVEAL_ALERT_TURNS} turns!"
+            )
+            self._play("descend")
+        elif key == "mapping_scroll":
+            # Geometry only: the tiles join mapped memory, never
+            # explored, so no minimap marker (stairs, doors,
+            # shrines, chests, merchant) can surface from them,
+            # hidden traps stay hidden, and no foe is alerted.
+            self.mapped_tiles |= {
+                (x, y)
+                for y, row in enumerate(self.grid)
+                for x in range(len(row))
+            }
+            self.log.append(
+                f"You read a {spec.name} — the floor's layout "
+                "is charted on your map: walls and halls only, "
+                "no markers, and no foe is the wiser."
             )
             self._play("descend")
         elif key == "ward_charm":
@@ -15988,12 +16066,17 @@ class Game:
             # door. An ordinary wall bump still spends nothing.
             was_revealed = secret.revealed
             open_secret_door(self.grid, secret)
+            if not was_revealed:
+                # Bumping an unspotted fake wall is the discovery;
+                # a door already revealed by inspecting was
+                # counted when its cracks were found.
+                self.run_stats.secrets_found += 1
             self.cancel_targeting(log=False)
             self.player.position = target
             self.log.append(
-                "The cracked wall grinds aside — a secret room!"
+                self.t("secret.open_known")
                 if was_revealed
-                else "The wall gives way — a secret room hides behind it!"
+                else self.t("secret.open_new")
             )
             self._play("pickup")
             self.visual_effects.queue_burst("pickup", target)
@@ -16204,9 +16287,7 @@ class Game:
                 == 1
             ):
                 secret.hinted = True
-                self.log.append(
-                    "A cold draft slips from a crack in a nearby wall..."
-                )
+                self.log.append(self.t("secret.hint"))
 
     def _open_chest(self, secret: SecretRoom) -> None:
         """Bump-open a secret-room chest: cache loot or a mimic.
@@ -16231,10 +16312,7 @@ class Game:
                 **stats,
             )
             self.enemies.append(mimic)
-            self.log.append(
-                "The chest sprouts teeth — it's a mimic! "
-                "Kill it for the loot it guards."
-            )
+            self.log.append(self.t("secret.mimic"))
             self._play("hit")
             self.visual_effects.queue_burst("hit", secret.chest)
         else:
@@ -16248,9 +16326,14 @@ class Game:
                 self.items.append(item)
                 names.append(item.name)
             self.log.append(
-                "A treasure cache! Inside: "
-                + (" and ".join(names) if names else "dust")
-                + ". Step in to claim it."
+                self.t(
+                    "secret.cache",
+                    loot=(
+                        " and ".join(names)
+                        if names
+                        else self.t("secret.cache_empty")
+                    ),
+                )
             )
             self._play("pickup")
             self.visual_effects.queue_burst("pickup", secret.chest)
@@ -18069,6 +18152,11 @@ class Game:
             # Regeneration/poison tick at the start of the enemy's turn,
             # even if it is too far away to notice the hero; it may die
             # before acting. Stun is consumed right after those ticks.
+            # A dose active now holds the Regenerating affix shut for
+            # the whole turn, even if it expires in this very tick.
+            dosed = any(
+                status.damage_per_turn > 0 for status in enemy.statuses
+            )
             messages = tick_statuses(enemy)
             if messages:
                 self.log.extend(messages)
@@ -18083,6 +18171,11 @@ class Game:
             regen_line = shield_regen_tick(enemy)
             if regen_line and enemy.position in self.visible:
                 self.log.append(regen_line)
+            # Regenerating affix: mends at the start of its turn,
+            # on the same visibility rule as the shield regen.
+            affix_line = affix_regen_tick(enemy, dosed=dosed)
+            if affix_line and enemy.position in self.visible:
+                self.log.append(affix_line)
             # Poison can cross the gravefrost threshold at the
             # start of the Revenant's own turn; shatter before
             # it acts so the phase is never a silent buff.
@@ -18384,6 +18477,14 @@ class Game:
         active and the marked elite is currently visible, its
         exact tile carries the crosshair (it moves, so memory
         would lie, exactly like the boss rule).
+
+        The ``explored`` tile set the renderer paints from is
+        true explored memory unioned with ``mapped_tiles`` (the
+        Scroll of Mapping's chart): mapped tiles paint as layout
+        geometry, but every marker above gates on true explored
+        alone, so a charted floor shows its walls and halls and
+        nothing else — no stairs, door, shrine, chest, or
+        merchant marker can surface from mapping.
         """
         boss = self.living_boss()
         boss_marker = None
@@ -18405,7 +18506,7 @@ class Game:
             if target is not None and target.position in self.visible:
                 bounty_marker = target.position
         markers = {
-            "explored": set(self.explored),
+            "explored": set(self.explored) | self.mapped_tiles,
             "visible": set(self.visible),
             "hero": self.player.position,
             "stairs": (
