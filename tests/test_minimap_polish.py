@@ -76,6 +76,7 @@ def test_legend_names_every_marker_shape():
         "secret": "secret",
         "campfire": "kite",
         "seasonal": "octagon",
+        "aether_font": "basin",
     }
     # Every current shape kind is accounted for above.
     assert set(shape_words) == set(MARKER_SHAPES)
@@ -108,6 +109,7 @@ def test_unexplored_content_stays_unmarked():
     assert markers["boss"] in (None, hero)
     assert markers["chest"] in (None, hero)
     assert markers["merchant"] in (None, hero)
+    assert markers["aether_font"] in (None, hero)
     for key in (
         "traps",
         "doors",

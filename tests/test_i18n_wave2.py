@@ -25,7 +25,7 @@ from aetherfall.main import GRID_HEIGHT, GRID_WIDTH, HUD_HEIGHT, TILE_SIZE, Game
 
 
 def test_tables_have_exact_key_parity_and_full_coverage():
-    assert set(STRINGS) == set(LANGUAGES) == {"en", "pt"}
+    assert set(STRINGS) == set(LANGUAGES) == {"en", "pt", "es"}
     assert set(STRINGS["pt"]) == set(STRINGS["en"])
     assert all(value.strip() for value in STRINGS["pt"].values())
     assert coverage("pt") == 1.0

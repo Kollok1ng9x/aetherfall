@@ -8,6 +8,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 import pytest
 
+from aetherfall.core.aether_font import AetherFont
 from aetherfall.core.biomes import BIOMES, biome_for_depth
 from aetherfall.core.minimap import (
     COLOR_BORDER,
@@ -86,6 +87,8 @@ def test_markers_only_reveal_explored_stairs():
 
         "god_shrines",
 
+        "aether_font",
+
         "npcs",
     }
     assert markers["chest"] is None
@@ -98,6 +101,9 @@ def test_markers_only_reveal_explored_stairs():
     assert markers["features"] == []  # Stone Crypt has none
 
     assert markers["god_shrines"] == []
+
+    # Fonts start at level 2: no marker on the first floor.
+    assert markers["aether_font"] is None
 
     # No seasonal event by default: no offering marker.
     assert markers["seasonal"] == []
@@ -558,4 +564,81 @@ def test_seasonal_markers_render_ready_and_claimed():
                 screen,
                 claimed_position,
                 semantic_color(palette, "minimap_seasonal_spent"),
+            )
+
+
+def test_aether_font_marker_gates_on_explored_and_unspent():
+    """Font parity with the other one-use features: the marker
+    appears once the font's tile is explored and only while the
+    font is unspent; a spent font is inert scenery and, like an
+    opened chest, drops off the map entirely."""
+    game = Game(seed=42)
+    # Level 1 never holds a font.
+    assert game.minimap_markers()["aether_font"] is None
+    position = (5, 5)
+    assert position != game.player.position
+    game.aether_font = AetherFont(position=position, boon="attack")
+    # Unexplored font tile: no marker, no leak.
+    game.explored = {game.player.position}
+    game.visible = {game.player.position}
+    assert game.minimap_markers()["aether_font"] is None
+    # Explored and unspent: marked at the font's tile.
+    game.explored.add(position)
+    assert game.minimap_markers()["aether_font"] == position
+    # Spent: unmarked, even though the tile stays explored.
+    game.aether_font.spent = True
+    assert game.minimap_markers()["aether_font"] is None
+
+
+def test_aether_font_basin_geometry_is_a_bowl():
+    # Wide rim, narrow foot — and not the door's square.
+    points = marker_points("aether_font", (50, 50), 5)
+    xs = [point[0] for point in points]
+    top = [point for point in points if point[1] == 45]
+    bottom = [point for point in points if point[1] == 55]
+    assert max(xs) - min(xs) == 10
+    assert max(point[0] for point in top) - min(
+        point[0] for point in top
+    ) > max(point[0] for point in bottom) - min(
+        point[0] for point in bottom
+    )
+    assert points != marker_points("door", (50, 50), 5)
+
+
+def test_aether_font_marker_renders_in_both_palettes_and_modes():
+    grid = [[0] * GRID_WIDTH for _ in range(GRID_HEIGHT)]
+    font = pygame.font.SysFont(None, 20)
+    rect = minimap_rect(
+        GRID_WIDTH, GRID_HEIGHT, GRID_WIDTH * TILE_SIZE, GRID_HEIGHT * TILE_SIZE
+    )
+    markers = _synthetic_markers()
+    position = (40, 5)
+    markers["aether_font"] = position
+
+    def region_has_color(screen, position, color):
+        cx, cy = _center(rect, position)
+        return any(
+            screen.get_at((cx + dx, cy + dy))[:3] == color
+            for dx in range(-6, 7)
+            for dy in range(-6, 7)
+        )
+
+    for palette in ("default", "colorblind", "high_contrast"):
+        for mode in ("sprites", "shapes"):
+            screen = make_screen()
+            draw_minimap(
+                screen,
+                grid,
+                markers,
+                font,
+                rect=rect,
+                mode=mode,
+                palette=palette,
+                biome=biome_for_depth(5),
+                now_ms=400,
+            )
+            assert region_has_color(
+                screen,
+                position,
+                semantic_color(palette, "minimap_aether_font"),
             )
